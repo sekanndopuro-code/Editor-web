@@ -278,7 +278,23 @@ const StripView: React.FC<{
   compact: boolean;
   fontBoost: number;
 }> = ({ state, designHeight, designScale, compact, fontBoost }) => {
-  const dragRef = useRef<{ startY: number; origin: number; scrollBeats: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startY: number; origin: number; scrollBeats: number } | null>(null);
+  const stripElRef = useRef<HTMLDivElement | null>(null);
+  const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
+  wheelHandlerRef.current = (e: WheelEvent) => {
+    e.preventDefault();
+    if (state.isPlaying) state.pause();
+    const ppb = designHeight / state.stripScrollBeats;
+    state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
+  };
+
+  useEffect(() => {
+    const el = stripElRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => wheelHandlerRef.current(e);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const layout = StripButtonLayout.resolve(
     state.stripWidth / UIAdjustConstants.stripWidthDefault,
@@ -289,37 +305,47 @@ const StripView: React.FC<{
 
   return (
     <div
+      ref={stripElRef}
       onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (dragRef.current !== null) return;
         if (state.isPlaying) state.pause();
         dragRef.current = {
+          pointerId: e.pointerId,
           startY: e.clientY,
           origin: state.viewBeat,
           scrollBeats: state.stripScrollBeats,
         };
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore Safari pointer capture edge cases
+        }
       }}
       onPointerMove={(e) => {
         const d = dragRef.current;
-        if (!d) return;
+        if (!d || d.pointerId !== e.pointerId) return;
         const dyDesign = (e.clientY - d.startY) / designScale;
         if (dyDesign === 0) return;
         const ppb = designHeight / d.scrollBeats;
         state.scrollViewBeat(d.origin + dyDesign / ppb);
       }}
       onPointerUp={(e) => {
-        dragRef.current = null;
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
+        if (dragRef.current?.pointerId === e.pointerId) {
+          dragRef.current = null;
+        }
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore Safari pointer capture release errors
         }
       }}
-      onPointerCancel={() => {
-        dragRef.current = null;
-      }}
-      onWheel={(e) => {
-        e.preventDefault();
-        if (state.isPlaying) state.pause();
-        const ppb = designHeight / state.stripScrollBeats;
-        state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
+      onPointerCancel={(e) => {
+        if (dragRef.current?.pointerId === e.pointerId) {
+          dragRef.current = null;
+        }
       }}
       style={{
         position: 'relative',
@@ -411,7 +437,7 @@ const SeekPanel: React.FC<{
   const [seeking, setSeeking] = useState(false);
   const [pressed, setPressed] = useState(false);
   const seekDivRef = useRef<HTMLDivElement | null>(null);
-  const seekDragRef = useRef(false);
+  const seekPointerIdRef = useRef<number | null>(null);
 
   const H = designHeight;
   const btnH = Math.min(H / 5, Math.max(60, H - 340)); // EditorView.swift :: SeekPanel
@@ -447,29 +473,39 @@ const SeekPanel: React.FC<{
         <div
           ref={seekDivRef}
           onPointerDown={(e) => {
-            seekDragRef.current = true;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (seekPointerIdRef.current !== null) return;
+            seekPointerIdRef.current = e.pointerId;
             setSeeking(true);
             state.seekBegin();
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore Safari pointer capture edge cases
+            }
             updateSeekFromClientY(e.clientY);
           }}
           onPointerMove={(e) => {
-            if (!seekDragRef.current) return;
+            if (seekPointerIdRef.current !== e.pointerId) return;
             updateSeekFromClientY(e.clientY);
           }}
           onPointerUp={(e) => {
-            if (seekDragRef.current) {
-              seekDragRef.current = false;
+            if (seekPointerIdRef.current === e.pointerId) {
+              seekPointerIdRef.current = null;
               setSeeking(false);
               state.seekEnd();
             }
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // Ignore Safari pointer capture release errors
             }
           }}
-          onPointerCancel={() => {
-            if (seekDragRef.current) {
-              seekDragRef.current = false;
+          onPointerCancel={(e) => {
+            if (seekPointerIdRef.current === e.pointerId) {
+              seekPointerIdRef.current = null;
               setSeeking(false);
               state.seekEnd();
             }
@@ -600,7 +636,7 @@ const LaneWidthSlider: React.FC<{
   const value = state.snapWidth(state.widthUnits);
   const hx = trackL + (value / 255.0) * trackW;
 
-  const grabRef = useRef<number | null>(null);
+  const grabRef = useRef<{ pointerId: number; offset: number } | null>(null);
   const activeAreaRef = useRef<HTMLDivElement | null>(null);
 
   const toLocalX = (clientX: number): number => {
@@ -625,35 +661,47 @@ const LaneWidthSlider: React.FC<{
       <div
         ref={activeAreaRef}
         onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
           e.stopPropagation();
+          if (grabRef.current !== null) return;
           const lx = toLocalX(e.clientX);
           const tx = trackL + (state.snapWidth(state.widthUnits) / 255.0) * trackW;
-          grabRef.current = Math.abs(lx - tx) <= 26 ? tx - lx : 0; // EditorView.swift :: LaneWidthSlider (26pt)
+          const offset = Math.abs(lx - tx) <= 26 ? tx - lx : 0; // EditorView.swift :: LaneWidthSlider (26pt)
+          grabRef.current = { pointerId: e.pointerId, offset };
           state.widthSliderBegan();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const u = Math.round(((lx + grabRef.current - trackL) / trackW) * 255.0);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore Safari pointer capture edge cases
+          }
+          const u = Math.round(((lx + offset - trackL) / trackW) * 255.0);
           const nv = Math.min(255, Math.max(1, u));
           if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
         }}
         onPointerMove={(e) => {
-          if (grabRef.current === null) return;
+          const g = grabRef.current;
+          if (!g || g.pointerId !== e.pointerId) return;
           const lx = toLocalX(e.clientX);
-          const px = lx + grabRef.current;
+          const px = lx + g.offset;
           const u = Math.round(((px - trackL) / trackW) * 255.0);
           const nv = Math.min(255, Math.max(1, u));
           if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
         }}
         onPointerUp={(e) => {
-          if (grabRef.current !== null) {
+          if (grabRef.current?.pointerId === e.pointerId) {
             grabRef.current = null;
             state.widthSliderEnded();
           }
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // Ignore Safari pointer capture release errors
           }
         }}
-        onPointerCancel={() => {
-          if (grabRef.current !== null) {
+        onPointerCancel={(e) => {
+          if (grabRef.current?.pointerId === e.pointerId) {
             grabRef.current = null;
             state.widthSliderEnded();
           }
@@ -729,6 +777,30 @@ const LaneView: React.FC<{
   const TAP_MAX_DURATION_MS = 550;
   const CONCURRENT_JOIN_WINDOW_MS = 350;
 
+  const hitSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
+  wheelHandlerRef.current = (e: WheelEvent) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      if (!state.laneToolActive) {
+        const factor = Math.exp(-e.deltaY * 0.004);
+        state.pinchZoom(state.visibleBeats, factor);
+      }
+      return;
+    }
+    if (state.isPlaying) state.pause();
+    const ppb = designHeight / state.visibleBeats;
+    state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
+  };
+
+  useEffect(() => {
+    const el = hitSurfaceRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => wheelHandlerRef.current(e);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const toLocalPt = (clientX: number, clientY: number) => {
     const el = laneRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -758,12 +830,16 @@ const LaneView: React.FC<{
       state.holdCancel();
       const p = toLocalPt(e.clientX, e.clientY);
       if (ps.session === 'tool') {
-        state.laneTouch(
-          { x: ps.startX, y: ps.startY },
-          p,
-          { width: laneWidth, height: designHeight },
-          'ended'
-        );
+        if (isCancel) {
+          state.cancelLaneTouch();
+        } else {
+          state.laneTouch(
+            { x: ps.startX, y: ps.startY },
+            p,
+            { width: laneWidth, height: designHeight },
+            'ended'
+          );
+        }
       }
       pointerStateRef.current = {
         pointerId: null,
@@ -840,7 +916,9 @@ const LaneView: React.FC<{
 
       {/* Hit testing surface strictly inside Lane bounds */}
       <div
+        ref={hitSurfaceRef}
         onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
           const p = toLocalPt(e.clientX, e.clientY);
           const now = performance.now();
           const mt = multiTapRef.current;
@@ -875,6 +953,7 @@ const LaneView: React.FC<{
             if (pointerStateRef.current.session === 'tool') {
               state.cancelLaneTouch();
             } else if (
+              mt.eligible &&
               pointerStateRef.current.session === 'pan' &&
               pointerStateRef.current.scrollOrigin !== null
             ) {
@@ -981,19 +1060,6 @@ const LaneView: React.FC<{
         }}
         onPointerUp={(e) => endActivePointer(e, false)}
         onPointerCancel={(e) => endActivePointer(e, true)}
-        onWheel={(e) => {
-          e.preventDefault();
-          if (e.ctrlKey || e.metaKey) {
-            if (!state.laneToolActive) {
-              const factor = Math.exp(-e.deltaY * 0.004);
-              state.pinchZoom(state.visibleBeats, factor);
-            }
-            return;
-          }
-          if (state.isPlaying) state.pause();
-          const ppb = designHeight / state.visibleBeats;
-          state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
-        }}
         style={{
           position: 'absolute',
           inset: 0,
@@ -1046,6 +1112,10 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
   }, [targetAdvW]);
+
+  useEffect(() => {
+    state.emitFrame();
+  }, [state, animAdvW]);
 
   useEffect(() => {
     const flush = () => state.flushPendingSave();
@@ -1778,6 +1848,7 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
         action: () => {
           state.popup = 'none';
           state.tool = 'slideModify';
+          state.emitUI();
         },
       })}
       {moreItem('Slide to Wipe', 'slideToWipe', {

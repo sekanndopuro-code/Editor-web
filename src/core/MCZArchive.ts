@@ -21,12 +21,36 @@ const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif',
 export type ImportFileKind = 'mc' | 'audio' | 'image' | 'mcz';
 
 export function detectFileKind(fileName: string, mimeType = ''): ImportFileKind | null {
-  const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
+  const dot = fileName.lastIndexOf('.');
+  const ext = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : '';
   if (ext === 'mc') return 'mc';
   if (ext === 'mcz') return 'mcz';
   if (AUDIO_EXTS.has(ext) || mimeType.startsWith('audio/')) return 'audio';
   if (IMAGE_EXTS.has(ext) || mimeType.startsWith('image/')) return 'image';
   return null;
+}
+
+/**
+ * ZIP 内に安全な単一ファイル名だけを書くためのサニタイズ (Zip Slip / パストラバーサル防止)
+ */
+function sanitizeZipEntryName(raw: string, fallback: string): string {
+  const leaf = raw
+    .split(/[/\\]/)
+    .filter(Boolean)
+    .pop() ?? '';
+  const cleaned = leaf
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[:*?"<>|]/g, '_')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.startsWith('..')) {
+    return fallback;
+  }
+  return cleaned;
+}
+
+function sanitizeZipFolderName(raw: string, fallback: string): string {
+  const base = sanitizeZipEntryName(raw, fallback).replace(/^\.+/, '');
+  return base || fallback;
 }
 
 function chartLabel(text: string): string {
@@ -68,7 +92,7 @@ export async function unpackMCZ(data: ArrayBuffer | Uint8Array, mczName: string)
   const fileNames = Array.from(files.keys()).sort((a, b) => a.localeCompare(b));
   charts.sort((a, b) => a.name.localeCompare(b.name));
 
-  const folderName = mczName.replace(/\.[^.]+$/, '') || 'chart';
+  const folderName = sanitizeZipFolderName(mczName.replace(/\.[^.]+$/, ''), 'chart');
   return { folderName, files, fileNames, charts };
 }
 
@@ -110,22 +134,25 @@ export async function exportMCZBlob(params: {
   bgFileName?: string;
 }): Promise<{ blob: Blob; fileName: string }> {
   const zip = new JSZip();
-  const base = params.mcName.replace(/\.[^.]+$/, '') || 'chart';
+  const safeMcName = sanitizeZipEntryName(params.mcName, 'chart.mc');
+  const base = sanitizeZipFolderName(safeMcName.replace(/\.[^.]+$/, ''), 'chart');
   const folder = zip.folder(base)!;
 
-  folder.file(params.mcName, params.chart.serialized());
+  folder.file(safeMcName, params.chart.serialized());
 
   if (params.audioData) {
-    const n = params.chart.soundFile || params.audioFileName || 'song.ogg';
-    folder.file(n, params.audioData);
+    const rawAudioName = params.chart.soundFile || params.audioFileName || 'song.ogg';
+    const safeAudioName = sanitizeZipEntryName(rawAudioName, 'song.ogg');
+    folder.file(safeAudioName, params.audioData);
   }
   if (params.bgData) {
-    const bn = params.chart.metaString(['background']) || params.bgFileName || 'bg.jpg';
-    folder.file(bn, params.bgData);
+    const rawBgName = params.chart.metaString(['background']) || params.bgFileName || 'bg.jpg';
+    const safeBgName = sanitizeZipEntryName(rawBgName, 'bg.jpg');
+    folder.file(safeBgName, params.bgData);
   }
 
   let title = params.chart.metaString(['song', 'title']) || base;
-  title = title.replace(/[/\\:*?"<>|]/g, '_');
+  title = title.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, '_').trim() || base;
 
   // JSZip の 'blob' 出力は MIME が application/zip になり、Safari などが
   // ダウンロード時に ".mcz.zip" と拡張子を足してしまう。

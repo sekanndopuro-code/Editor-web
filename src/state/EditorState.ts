@@ -405,6 +405,11 @@ export class EditorState {
     }
     this.recomputeTotal();
     this.loadPersistedSettings();
+    try {
+      window.localStorage.removeItem('malody_slide_editor.lastChart');
+    } catch {
+      // Ignore storage access errors
+    }
     this.audioVisuals = new AudioVisualCache(
       () => this.emitFrame(),
       (msg) => this.showToast(msg)
@@ -1384,8 +1389,17 @@ export class EditorState {
     this.undoCount = this.undoStack.length;
   }
 
+  private guardPluginEditing(showNotice = true): boolean {
+    if (!this.pluginRunning) return false;
+    if (showNotice) {
+      this.showToast('プラグイン実行中は編集できません。終了または停止してから操作してください');
+    }
+    return true;
+  }
+
   undo(): void {
     // EditorState.swift :: EditorState.undo()
+    if (this.guardPluginEditing()) return;
     const s = this.undoStack.pop();
     if (!s) return;
     this.modifySegIndex = null;
@@ -1400,6 +1414,7 @@ export class EditorState {
 
   redo(): void {
     // EditorState.swift :: EditorState.redo()
+    if (this.guardPluginEditing()) return;
     const s = this.redoStack.pop();
     if (!s) return;
     this.modifySegIndex = null;
@@ -1519,13 +1534,14 @@ export class EditorState {
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
-      const serialized = this.chart.serialized();
-      try {
-        localStorage.setItem('malody_slide_editor.lastChart', serialized);
-      } catch {
-        // Ignore small localStorage cap; IndexedDB handles large charts
-      }
       if (!this.sessionPersistenceEnabled) return;
+      let serialized: string;
+      try {
+        serialized = this.chart.serialized();
+      } catch (e) {
+        this.reportSessionSaveError(`譜面の書き出しに失敗しました: ${String(e)}`);
+        return;
+      }
       this.emitUI();
       void EditorSessionStorage.saveChart({
         mcText: serialized,
@@ -1542,13 +1558,14 @@ export class EditorState {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    const serialized = this.chart.serialized();
-    try {
-      localStorage.setItem('malody_slide_editor.lastChart', serialized);
-    } catch {
-      // Ignore small localStorage cap; IndexedDB handles large charts
-    }
     if (!this.sessionPersistenceEnabled) return;
+    let serialized: string;
+    try {
+      serialized = this.chart.serialized();
+    } catch (e) {
+      this.reportSessionSaveError(`譜面の書き出しに失敗しました: ${String(e)}`);
+      return;
+    }
     this.emitUI();
     void EditorSessionStorage.saveChart({
       mcText: serialized,
@@ -1567,6 +1584,7 @@ export class EditorState {
   dispose(): void {
     this.sessionPersistenceEnabled = false;
     this.stopPlugin();
+    this.stopInteractivePlugin();
     if (this.isPlaying) this.pause();
     KeySound.shared.cancelScheduled();
     this.audioVisuals.dispose();
@@ -1807,6 +1825,7 @@ export class EditorState {
 
   fixOverflowNotes(): void {
     // EditorState+Meta.swift :: EditorState.fixOverflowNotes()
+    if (this.guardPluginEditing()) return;
     const { count } = this.overflowNotes();
     if (count === 0) {
       this.showToast('はみ出しているノーツはありません', 2.6);
@@ -1851,7 +1870,7 @@ export class EditorState {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       this.showToast(`エクスポートしました (${fileName})`);
     } catch (e) {
       this.showToast(`エクスポートに失敗しました: ${String(e)}`);
@@ -1880,6 +1899,7 @@ export class EditorState {
    */
   fixDuplicateSegBeats(): void {
     this.popup = 'none';
+    if (this.guardPluginEditing()) return;
     const STEP_DEN = 65_536; // 2^16
     const STEP_DEN_BIG = 65_536n;
     const MAX_EXACT_DEN_BIG = 1_099_511_627_776n; // 2^40 (Beat.ts :: commonDen upper bound)
@@ -2047,8 +2067,15 @@ export class EditorState {
   loadChartJSON(jsonText: string, mcName = 'chart.mc'): void {
     const parsed = ChartData.parse(jsonText);
     parsed.times.sort((a, b) => Beat.compare(a.beat, b.beat));
+    this.stopPlugin();
+    this.stopInteractivePlugin();
     if (this.isPlaying) this.pause();
     this.chart = parsed;
+    this.noteIndexCache = new NoteIndex();
+    this.noteIndexRevision = -1;
+    this.memoID = -1;
+    this.memoPos = -1;
+    this.keyDirty = true;
     this.mcName = mcName;
     this.timeMap = new TimeMap(parsed.times);
     const d = parsed.testInt('divide');
@@ -2197,6 +2224,7 @@ export class EditorState {
   }
 
   removeSelected(): boolean {
+    if (this.guardPluginEditing()) return false;
     if (this.isPlaying) {
       this.showToast('再生中は編集できません。停止してから操作してください');
       return false;
@@ -2219,6 +2247,10 @@ export class EditorState {
 
   laneTouch(start: Point2D, current: Point2D, size: { width: number; height: number }, phase: LanePhase): void {
     // EditorState+Tools.swift :: laneTouch(start:current:size:phase:)
+    if (this.pluginRunning) {
+      if (phase === 'ended') this.guardPluginEditing(true);
+      return;
+    }
     const g = this.geo(size.width, size.height);
 
     if (this._tool === 'plugin') {
@@ -2680,6 +2712,7 @@ export class EditorState {
   widthSliderBegan(): void {
     this.widthSliderEnded();
     if (this.selectedIDs.size === 0) return;
+    if (this.guardPluginEditing()) return;
     if (this.isPlaying) {
       this.showToast('再生中は選択中のノーツの幅を変えられません。停止してから操作してください');
       return;
@@ -2693,7 +2726,7 @@ export class EditorState {
 
   widthSliderMoved(v: number): void {
     this.widthUnits = v;
-    if (this.widthTargets.length === 0) {
+    if (this.widthTargets.length === 0 || this.pluginRunning) {
       this.emitUI();
       return;
     }
@@ -2998,6 +3031,7 @@ export class EditorState {
   }
 
   paste(): void {
+    if (this.guardPluginEditing()) return;
     if (this.clip.length === 0) {
       this.showToast('コピーされたノーツがありません');
       return;
@@ -3027,6 +3061,7 @@ export class EditorState {
 
   flipHorizontal(): void {
     // EditorState+Tools.swift :: flipHorizontal()
+    if (this.guardPluginEditing()) return;
     const targets = this.selectedIndices();
     if (targets.length === 0) {
       this.showToast('ノーツが選択されていません。反転するノーツを選択してください');
@@ -3063,6 +3098,7 @@ export class EditorState {
 
   slideToWipe(): void {
     // EditorState+Tools.swift :: slideToWipe()
+    if (this.guardPluginEditing()) return;
     const r = this.selectedIndices();
     if (r.length === 0) {
       this.showToast('先にノーツを選択してください (Time range で範囲選択もできます)');
@@ -3099,6 +3135,7 @@ export class EditorState {
 
   wipeToSlide(): void {
     // EditorState+Tools.swift :: wipeToSlide()
+    if (this.guardPluginEditing()) return;
     const r = this.selectedIndices();
     if (r.length === 0) {
       this.showToast('先にノーツを選択してください (Time range で範囲選択もできます)');
@@ -3370,6 +3407,7 @@ export class EditorState {
     this.emitUI();
 
     const title = item.title;
+    const chartAtStart = this.chart;
     const snapshot = this.buildPluginSnapshot();
     const handle = LuaEngine.run({
       source: item.source,
@@ -3390,10 +3428,18 @@ export class EditorState {
     this.activePluginHandle = handle;
 
     void handle.promise.then((outcome) => {
-      if (this.activePluginHandle === handle) {
+      const isCurrent = this.activePluginHandle === handle;
+      if (isCurrent) {
         this.activePluginHandle = null;
+        this.pluginRunning = false;
+      } else {
+        return;
       }
-      this.pluginRunning = false;
+
+      if (this.chart !== chartAtStart) {
+        this.emitUI();
+        return;
+      }
 
       let log = outcome.log;
       const unsupported = outcome.unsupported;
@@ -3740,6 +3786,7 @@ export class EditorState {
 
   addOrReplaceBPM(beat: Beat, bpm: number): void {
     // EditorState+Tools.swift :: EditorState.addOrReplaceBPM(beat:bpm:)
+    if (this.guardPluginEditing()) return;
     if (this._clampChartRange && beat.value < 0) return;
     const v = Math.max(10, Math.min(3000, bpm)); // EditorState+Tools.swift :: addOrReplaceBPM (10...3000)
     this.pushUndo();
@@ -3755,6 +3802,7 @@ export class EditorState {
 
   removeBPM(idx: number): void {
     // EditorState+Tools.swift :: EditorState.removeBPM(at:)
+    if (this.guardPluginEditing()) return;
     if (!(idx > 0 && idx < this.chart.times.length)) {
       this.showToast('先頭のBPMは削除できません');
       return;
@@ -3768,6 +3816,7 @@ export class EditorState {
 
   addOrReplaceEffect(beat: Beat, kind: EffectKind, value: number): void {
     // EditorState+Tools.swift :: EditorState.addOrReplaceEffect(beat:kind:value:)
+    if (this.guardPluginEditing()) return;
     if (!Number.isFinite(value)) return;
     this.pushUndo();
     const idx = this.chart.effects.findIndex((e) => e.beat.equals(beat) && e.kind === kind);
@@ -3782,6 +3831,7 @@ export class EditorState {
 
   removeEffect(idx: number): void {
     // EditorState+Tools.swift :: EditorState.removeEffect(at:)
+    if (this.guardPluginEditing()) return;
     if (!(idx >= 0 && idx < this.chart.effects.length)) return;
     this.pushUndo();
     this.chart.effects.splice(idx, 1);

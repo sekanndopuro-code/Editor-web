@@ -11,11 +11,14 @@ export class NoteIndex {
   private maxHi: number[] = [];
   private spatialBuilt = false;
   private builtCount = -1; // NoteIndex.swift :: NoteIndex.builtCount
+  private builtNotes: Note[] | null = null;
   private idMap: Map<NoteID, number> | null = null;
+  private idMapNotes: Note[] | null = null;
 
   private buildSpatial(notes: Note[]): void {
     this.spatialBuilt = true;
     this.builtCount = notes.length;
+    this.builtNotes = notes;
 
     const ents: { lo: number; hi: number; idx: number }[] = new Array(notes.length);
     for (let i = 0; i < notes.length; i++) {
@@ -53,7 +56,7 @@ export class NoteIndex {
   indices(lo: number, hi: number, notes: Note[]): number[] {
     const out: number[] = [];
     if (notes.length === 0 || hi < lo || Number.isNaN(lo) || Number.isNaN(hi)) return out;
-    if (!this.spatialBuilt || this.builtCount !== notes.length) {
+    if (!this.spatialBuilt || this.builtCount !== notes.length || this.builtNotes !== notes) {
       this.buildSpatial(notes);
     }
     this.collect(0, notes.length, lo, hi, out);
@@ -72,12 +75,13 @@ export class NoteIndex {
   }
 
   positionOfID(id: NoteID, notes: Note[]): number | undefined {
-    if (!this.idMap) {
+    if (!this.idMap || this.idMapNotes !== notes || this.idMap.size !== notes.length) {
       const m = new Map<NoteID, number>();
       for (let i = notes.length - 1; i >= 0; i--) {
         m.set(notes[i].id, i);
       }
       this.idMap = m;
+      this.idMapNotes = notes;
     }
     return this.idMap.get(id);
   }

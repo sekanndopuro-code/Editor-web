@@ -6,8 +6,6 @@ import { EditorSessionStorage, type SessionStorageSummary } from '../state/Edito
 import { SwiftColors, panelLabelFontCss } from '../state/EditorConstants';
 import type { EditorState } from '../state/EditorState';
 
-const LAST_CHART_KEY = 'malody_slide_editor.lastChart'; // EditorState.scheduleSave のバックアップ
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -20,15 +18,6 @@ function formatTime(ms: number): string {
   const d = new Date(ms);
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function readLastChartBytes(): number | null {
-  try {
-    const raw = window.localStorage.getItem(LAST_CHART_KEY);
-    return raw === null ? null : new Blob([raw]).size;
-  } catch {
-    return null;
-  }
 }
 
 function countSettingKeys(): number {
@@ -60,7 +49,6 @@ export const StorageManager: React.FC<{
   const [session, setSession] = useState<SessionStorageSummary | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
-  const [lastChartBytes, setLastChartBytes] = useState<number | null>(null);
   const [settingKeys, setSettingKeys] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -75,7 +63,6 @@ export const StorageManager: React.FC<{
 
   const refreshAll = useCallback(async () => {
     refreshPlugins();
-    setLastChartBytes(readLastChartBytes());
     setSettingKeys(countSettingKeys());
     const s = await EditorSessionStorage.getSummary();
     if (aliveRef.current) {
@@ -397,13 +384,6 @@ export const StorageManager: React.FC<{
           )}
         </>
       )}
-      {lastChartBytes !== null &&
-        row(
-          'local:lastChart',
-          '譜面のバックアップ (localStorage)',
-          `${formatBytes(lastChartBytes)} · 今のところ復元には使われていません`,
-          []
-        )}
       {note(
         '譜面は、編集するたびに自動で上書き保存されるので、ここからは消せません (消してもすぐ書き直されます)。曲と背景は、消しても今の編集には影響しませんが、ページを開き直したときに復元されなくなります。'
       )}

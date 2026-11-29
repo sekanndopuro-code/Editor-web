@@ -568,9 +568,17 @@ const SeekPanel: React.FC<{
         }}
         onPointerUp={(e) => {
           setPressed(false);
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
+          state.nudgeAudioFromGesture();
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // Ignore Safari pointer capture release errors
           }
+        }}
+        onClick={() => {
+          state.nudgeAudioFromGesture();
         }}
         onPointerCancel={() => setPressed(false)}
         style={{
@@ -1122,12 +1130,53 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   }, [state, animAdvW]);
 
   useEffect(() => {
-    const flush = () => state.flushPendingSave();
-    window.addEventListener('pagehide', flush);
-    window.addEventListener('beforeunload', flush);
+    let gestureArmed = false;
+    const onGestureWake = () => {
+      if (!gestureArmed) return;
+      gestureArmed = false;
+      window.removeEventListener('touchend', onGestureWake, true);
+      window.removeEventListener('click', onGestureWake, true);
+      state.nudgeAudioFromGesture();
+    };
+    const armGestureWake = () => {
+      if (gestureArmed) return;
+      gestureArmed = true;
+      window.addEventListener('touchend', onGestureWake, true);
+      window.addEventListener('click', onGestureWake, true);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        state.handleAppBackground();
+      } else {
+        state.handleAppForeground();
+        armGestureWake();
+      }
+    };
+    const onPageHide = () => {
+      state.handleAppBackground();
+    };
+    const onPageShow = () => {
+      state.handleAppForeground();
+      armGestureWake();
+    };
+    const onBeforeUnload = () => {
+      state.flushPendingSave();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('pagehide', flush);
-      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      if (gestureArmed) {
+        window.removeEventListener('touchend', onGestureWake, true);
+        window.removeEventListener('click', onGestureWake, true);
+      }
     };
   }, [state]);
 

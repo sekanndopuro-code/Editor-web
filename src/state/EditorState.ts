@@ -21,7 +21,13 @@ import { SeekDensity } from '../core/SeekDensity';
 import { createDemoChartJSON } from '../core/DemoChart';
 import { detectImageMime, replaceExtWithJpg } from '../core/ImageNormalize';
 import { exportMCZBlob } from '../core/MCZArchive';
-import { GameAudio, SongPCM, getSharedAudioContext, unlockAudioContext } from '../audio/AudioEngine';
+import {
+  GameAudio,
+  SongPCM,
+  getSharedAudioContext,
+  markAudioContextNeedsUnlock,
+  unlockAudioContext,
+} from '../audio/AudioEngine';
 import { AudioVisualCache } from '../audio/AudioVisualCache';
 import { DEFAULT_NOTE_SOUND, KeySound, isNoteSoundId, type NoteSoundId } from '../audio/KeySound';
 import { LuaEngine, type RunningPluginHandle } from '../plugins/LuaEngine';
@@ -1092,6 +1098,31 @@ export class EditorState {
     this.isPlaying = false;
     this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat);
     this.emitUI();
+  }
+
+  /** Called when the browser tab/app moves to background (iPad app switch / lock screen). */
+  handleAppBackground(): void {
+    this.flushPendingSave();
+    markAudioContextNeedsUnlock();
+    if (this.isPlaying) {
+      this.pause();
+    }
+  }
+
+  /** Called when returning to the browser tab/app from background on iPad Safari. */
+  handleAppForeground(): void {
+    markAudioContextNeedsUnlock();
+    unlockAudioContext();
+  }
+
+  /** Called on touchend / pointerup / click to wake an iOS-interrupted AudioContext. */
+  nudgeAudioFromGesture(): void {
+    if (this.engineAudio) {
+      this.engineAudio.nudgeFromUserGesture();
+    } else {
+      unlockAudioContext();
+    }
+    KeySound.shared.prepare();
   }
 
   private rebuildKeyTimes(): void {

@@ -7,17 +7,58 @@ import type {
 
 let sharedAudioCtx: AudioContext | null = null;
 let audioUnlocked = false;
+let audioNeedsFreshUnlock = false;
+
+function createAudioContextInstance(): AudioContext {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error('このブラウザは Web Audio API に対応していません');
+  }
+  const ctx = new AudioCtx({ latencyHint: 'interactive' });
+  ctx.addEventListener?.('statechange', () => {
+    const st = ctx.state as string;
+    if (st === 'running') {
+      audioUnlocked = true;
+      audioNeedsFreshUnlock = false;
+    } else {
+      audioUnlocked = false;
+    }
+  });
+  return ctx;
+}
 
 /** Shared AudioContext aligned with AudioSessionSetup (interactive low-latency playback) */
 export function getSharedAudioContext(): AudioContext {
-  if (!sharedAudioCtx) {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) {
-      throw new Error('このブラウザは Web Audio API に対応していません');
-    }
-    sharedAudioCtx = new AudioCtx({ latencyHint: 'interactive' });
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = createAudioContextInstance();
+    audioUnlocked = sharedAudioCtx.state === 'running';
+  }
+  return sharedAudioCtx;
+}
+
+/** Mark that the app returned from background and audio may need re-unlocking on iPad Safari */
+export function markAudioContextNeedsUnlock(): void {
+  audioNeedsFreshUnlock = true;
+  if (sharedAudioCtx && sharedAudioCtx.state !== 'running') {
+    audioUnlocked = false;
+  }
+}
+
+/**
+ * Recreate the shared AudioContext when iOS/iPadOS Safari permanently wedges the previous
+ * context in 'interrupted' / 'suspended' after backgrounding the browser.
+ */
+export function recreateSharedAudioContext(): AudioContext {
+  const prev = sharedAudioCtx;
+  sharedAudioCtx = createAudioContextInstance();
+  audioUnlocked = sharedAudioCtx.state === 'running';
+  audioNeedsFreshUnlock = false;
+  if (prev && prev !== sharedAudioCtx && prev.state !== 'closed') {
+    void prev.close().catch(() => {
+      // Ignore close errors on already-interrupted contexts
+    });
   }
   return sharedAudioCtx;
 }
@@ -42,7 +83,10 @@ export function unlockAudioContext(): void {
       void ctx
         .resume()
         .then(() => {
-          if (ctx.state === 'running') audioUnlocked = true;
+          if (ctx.state === 'running') {
+            audioUnlocked = true;
+            audioNeedsFreshUnlock = false;
+          }
         })
         .catch(() => {
           // Ignore resume rejection outside user gesture
@@ -50,8 +94,8 @@ export function unlockAudioContext(): void {
     } else if (state === 'running') {
       audioUnlocked = true;
     }
-    if (!audioUnlocked) {
-      audioUnlocked = true;
+    if (!audioUnlocked || audioNeedsFreshUnlock) {
+      audioNeedsFreshUnlock = false;
       const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -64,6 +108,9 @@ export function unlockAudioContext(): void {
         }
       };
       src.start(0);
+      if (ctx.state === 'running') {
+        audioUnlocked = true;
+      }
     }
   } catch {
     // Ignore unlock errors when AudioContext cannot be initialized yet
@@ -101,7 +148,8 @@ export class SongPCM {
   readonly left: Float32Array;
   readonly right: Float32Array;
   readonly info: string;
-  readonly audioBuffer: AudioBuffer;
+  audioBuffer: AudioBuffer;
+  private bufferCtx: AudioContext | null;
 
   get duration(): number {
     // AudioController.swift :: SongPCM.duration
@@ -114,7 +162,8 @@ export class SongPCM {
     frames: number,
     sampleRate: number,
     info: string,
-    audioBuffer: AudioBuffer
+    audioBuffer: AudioBuffer,
+    bufferCtx: AudioContext | null = null
   ) {
     this.left = left;
     this.right = right ?? left; // AudioController.swift :: mono shares left without doubling memory
@@ -122,6 +171,26 @@ export class SongPCM {
     this.sampleRate = sampleRate;
     this.info = info;
     this.audioBuffer = audioBuffer;
+    this.bufferCtx = bufferCtx;
+  }
+
+  /**
+   * Return an AudioBuffer compatible with `ctx`. Rebuilds from raw Float32 PCM in ~1-2ms
+   * without re-decoding if the AudioContext was recreated after an iOS background interruption.
+   */
+  audioBufferFor(ctx: AudioContext): AudioBuffer {
+    if (this.bufferCtx === ctx && this.audioBuffer) {
+      return this.audioBuffer;
+    }
+    const channels = this.right === this.left ? 1 : 2;
+    const buf = ctx.createBuffer(channels, this.frames, this.sampleRate);
+    buf.getChannelData(0).set(this.left);
+    if (channels > 1) {
+      buf.getChannelData(1).set(this.right);
+    }
+    this.audioBuffer = buf;
+    this.bufferCtx = ctx;
+    return buf;
   }
 
   /**
@@ -149,7 +218,7 @@ export class SongPCM {
       const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
       const ms = Math.round(performance.now() - t0);
       const info = `Web Audio API で展開 (${Math.round(buffer.sampleRate)} Hz・${buffer.numberOfChannels}ch・${ms} ms)`;
-      return new SongPCM(left, right, buffer.length, buffer.sampleRate, info, buffer);
+      return new SongPCM(left, right, buffer.length, buffer.sampleRate, info, buffer, ctx);
     } catch (err) {
       if (err instanceof SongValidationError) {
         throw new Error(err.message);
@@ -182,7 +251,7 @@ export class SongPCM {
         const right = channels > 1 ? audioBuffer.getChannelData(1) : null;
         const ms = Math.round(performance.now() - t0);
         const info = `ogg-vorbis で展開 (${Math.round(sr)} Hz・${channels}ch・${ms} ms)`;
-        return new SongPCM(left, right, frames, sr, info, audioBuffer);
+        return new SongPCM(left, right, frames, sr, info, audioBuffer, ctx);
       } catch (oggErr) {
         const msg = oggErr instanceof Error ? oggErr.message : String(oggErr);
         throw new Error(`ogg を読み込めませんでした (${msg})`);
@@ -215,18 +284,33 @@ export class GameAudio {
   lastBeginMs = 0;
   lastBeginWarm = false;
 
-  private readonly ctx: AudioContext;
-  private readonly gainNode: GainNode;
+  private ctx: AudioContext;
+  private gainNode: GainNode;
   private readonly activeSources = new Set<AudioBufferSourceNode>();
   private volume = 1.0;
   private playing = false;
   private playGen = 0;
+  private waitingAudioResume = false;
   private waitingFirstChunk = false;
   private stretcherActive = false;
   private streamEOF = false;
   private anchorChartTime = 0;
   private anchorCtxTime = 0;
   private hostToCtxOffset = 0;
+
+  // Pending deferred start when AudioContext is suspended/interrupted (iPad Safari background recovery)
+  private pendingStart: {
+    gen: number;
+    chartTime: number;
+    offsetTotal: number;
+    t0: number;
+  } | null = null;
+  private resumeTimer: number | null = null;
+  private stateChangeCleanup: (() => void) | null = null;
+  private launchedAtPerfMs = 0;
+  private launchedAtCtxTime = 0;
+  private clockVerified = false;
+  private clockRecovered = false;
 
   // Worker streaming & rapid-switch debouncing (rate < 1.0).
   // Lazily initialized on first rate < 1.0 playback to avoid doubling PCM RAM on iPad Safari.
@@ -250,6 +334,30 @@ export class GameAudio {
     this.gainNode = this.ctx.createGain();
     this.gainNode.gain.value = this.volume;
     this.gainNode.connect(this.ctx.destination);
+  }
+
+  private bindContext(ctx: AudioContext): void {
+    if (this.ctx === ctx) return;
+    try {
+      this.gainNode.disconnect();
+    } catch {
+      // Ignore disconnect errors on stale context
+    }
+    this.ctx = ctx;
+    this.gainNode = ctx.createGain();
+    this.gainNode.gain.value = this.volume;
+    this.gainNode.connect(ctx.destination);
+  }
+
+  private clearResumeWaiters(): void {
+    if (this.resumeTimer !== null) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = null;
+    }
+    if (this.stateChangeCleanup) {
+      this.stateChangeCleanup();
+      this.stateChangeCleanup = null;
+    }
   }
 
   get outputLatency(): number {
@@ -291,7 +399,7 @@ export class GameAudio {
   /** ChartTime at the given AudioContext time (EditorState.swift :: chartTime(atUptime:)) */
   chartTimeAtCtx(ctxTime: number): number {
     if (!this.playing) return this.anchorChartTime;
-    if (this.waitingFirstChunk) return this.anchorChartTime - 0.001;
+    if (this.waitingAudioResume || this.waitingFirstChunk) return this.anchorChartTime - 0.001;
     if (ctxTime <= this.anchorCtxTime) return this.anchorChartTime;
     return this.anchorChartTime + (ctxTime - this.anchorCtxTime) * this.rate;
   }
@@ -353,28 +461,207 @@ export class GameAudio {
   begin(chartTime: number, offsetTotal: number): void {
     const t0 = performance.now();
     this.halt();
-    unlockAudioContext();
 
-    const lead = 0.05; // EditorState.swift :: EditorState.playLead
-    const startCtxTime = this.ctx.currentTime + lead;
-    const songTime = chartTime - offsetTotal;
+    const shared = getSharedAudioContext();
+    if (this.ctx !== shared || this.ctx.state === 'closed') {
+      this.bindContext(shared);
+    }
+    unlockAudioContext();
 
     const gen = this.playGen;
     this.anchorChartTime = chartTime;
-    this.anchorCtxTime = startCtxTime;
+    this.anchorCtxTime = this.ctx.currentTime + 0.05;
     this.playing = true;
+    this.waitingAudioResume = false;
     this.waitingFirstChunk = false;
+    this.clockVerified = false;
+    this.clockRecovered = false;
     this.stretcherActive = false;
     this.streamEOF = false;
     this.reachedTarget = false;
     this.minQueuedChunks = -1;
     this.refreshHostClock();
 
+    if (this.ctx.state === 'running') {
+      this.launchPlayback(gen, chartTime, offsetTotal, t0);
+      return;
+    }
+
+    // iPad Safari often puts AudioContext into 'interrupted'/'suspended' after backgrounding.
+    // Wait for ctx to reach 'running' (or recreate it from a touchend/click gesture) before
+    // scheduling AudioBufferSourceNode.start() so the source isn't dropped by WebKit.
+    this.waitingAudioResume = true;
+    this.pendingStart = { gen, chartTime, offsetTotal, t0 };
+    this.lastBeginWarm = this.rate >= 0.999 ? true : this.workerWarmed;
+    this.lastBeginMs = performance.now() - t0;
+    this.attemptResume(gen, false);
+  }
+
+  /**
+   * Called from touchend / pointerup / click gestures to wake an iOS/iPadOS AudioContext
+   * that was interrupted while the browser was backgrounded.
+   */
+  nudgeFromUserGesture(): void {
+    const shared = getSharedAudioContext();
+    if (this.ctx !== shared || this.ctx.state === 'closed') {
+      this.bindContext(shared);
+    }
+
+    if (!this.playing || !this.waitingAudioResume || !this.pendingStart) {
+      const st = this.ctx.state as string;
+      if (st === 'interrupted') {
+        // Recreating inside a touchend/click gesture reliably resets a wedged iOS audio session.
+        const fresh = recreateSharedAudioContext();
+        this.bindContext(fresh);
+        unlockAudioContext();
+      } else if (st !== 'running') {
+        unlockAudioContext();
+      }
+      return;
+    }
+
+    const gen = this.pendingStart.gen;
+    const st = this.ctx.state as string;
+    if (st === 'running') {
+      this.completePendingStart(gen);
+      return;
+    }
+
+    if (st === 'interrupted' || st === 'closed') {
+      // An interrupted iOS AudioContext frequently ignores resume() after app switching;
+      // creating a fresh AudioContext directly inside touchend/click restores CoreAudio immediately.
+      this.recreateAndResume(gen);
+      return;
+    }
+
+    this.attemptResume(gen, true);
+  }
+
+  private attemptResume(gen: number, allowRecreate: boolean): void {
+    if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
+    if (this.ctx.state === 'running') {
+      this.completePendingStart(gen);
+      return;
+    }
+
+    this.clearResumeWaiters();
+    const ctxRef = this.ctx;
+    const onState = () => {
+      if (ctxRef.state === 'running') {
+        this.completePendingStart(gen);
+      }
+    };
+    ctxRef.addEventListener?.('statechange', onState);
+    this.stateChangeCleanup = () => {
+      ctxRef.removeEventListener?.('statechange', onState);
+    };
+
+    try {
+      void ctxRef
+        .resume()
+        .then(() => {
+          if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
+          if (ctxRef.state === 'running') {
+            this.completePendingStart(gen);
+          } else if (allowRecreate) {
+            this.recreateAndResume(gen);
+          }
+        })
+        .catch(() => {
+          if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
+          if (allowRecreate) {
+            this.recreateAndResume(gen);
+          }
+        });
+    } catch {
+      if (allowRecreate) {
+        this.recreateAndResume(gen);
+      }
+    }
+
+    // Safety timeout: if resume() hangs silently on a wedged iOS context, recreate and retry.
+    this.resumeTimer = window.setTimeout(() => {
+      this.resumeTimer = null;
+      if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
+      if (this.ctx.state === 'running') {
+        this.completePendingStart(gen);
+      } else {
+        this.recreateAndResume(gen);
+      }
+    }, allowRecreate ? 180 : 320);
+  }
+
+  private recreateAndResume(gen: number): void {
+    if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
+    this.clearResumeWaiters();
+    const fresh = recreateSharedAudioContext();
+    this.bindContext(fresh);
+    unlockAudioContext();
+
+    if (fresh.state === 'running') {
+      this.completePendingStart(gen);
+      return;
+    }
+
+    const onState = () => {
+      if (fresh.state === 'running') {
+        this.completePendingStart(gen);
+      }
+    };
+    fresh.addEventListener?.('statechange', onState);
+    this.stateChangeCleanup = () => {
+      fresh.removeEventListener?.('statechange', onState);
+    };
+
+    try {
+      void fresh
+        .resume()
+        .then(() => {
+          if (fresh.state === 'running') {
+            this.completePendingStart(gen);
+          }
+        })
+        .catch(() => {
+          // Wait for next user tap (nudgeFromUserGesture)
+        });
+    } catch {
+      // Ignore
+    }
+  }
+
+  private completePendingStart(gen: number): void {
+    if (!this.playing || this.playGen !== gen || !this.waitingAudioResume || !this.pendingStart) {
+      return;
+    }
+    const pending = this.pendingStart;
+    this.pendingStart = null;
+    this.waitingAudioResume = false;
+    this.clearResumeWaiters();
+    this.launchPlayback(pending.gen, pending.chartTime, pending.offsetTotal, pending.t0);
+  }
+
+  private lastOffsetTotal = 0;
+
+  private launchPlayback(gen: number, chartTime: number, offsetTotal: number, t0: number): void {
+    if (!this.playing || this.playGen !== gen) return;
+
+    const lead = 0.05; // EditorState.swift :: EditorState.playLead
+    const startCtxTime = this.ctx.currentTime + lead;
+    const songTime = chartTime - offsetTotal;
+
+    this.lastOffsetTotal = offsetTotal;
+    this.anchorChartTime = chartTime;
+    this.anchorCtxTime = startCtxTime;
+    this.launchedAtPerfMs = performance.now();
+    this.launchedAtCtxTime = this.ctx.currentTime;
+    this.clockVerified = false;
+    this.refreshHostClock();
+
     if (this.rate >= 0.999) {
       this.lastBeginWarm = true;
       if (songTime < this.song.duration) {
         const src = this.ctx.createBufferSource();
-        src.buffer = this.song.audioBuffer;
+        src.buffer = this.song.audioBufferFor(this.ctx);
         src.connect(this.gainNode);
 
         if (songTime >= 0) {
@@ -540,12 +827,57 @@ export class GameAudio {
 
   /** EditorState.swift :: onFrame engineAudio?.refreshAnchor() */
   refreshAnchor(): void {
+    if (this.waitingAudioResume && this.pendingStart && this.ctx.state === 'running') {
+      this.completePendingStart(this.pendingStart.gen);
+    }
+    if (
+      this.playing &&
+      !this.waitingAudioResume &&
+      !this.waitingFirstChunk &&
+      !this.clockVerified
+    ) {
+      if (this.ctx.currentTime > this.launchedAtCtxTime + 0.001) {
+        this.clockVerified = true;
+      } else if (!this.clockRecovered && performance.now() - this.launchedAtPerfMs > 350) {
+        // iOS Safari zombie AudioContext: claims 'running' after app switch but currentTime never advances.
+        this.clockRecovered = true;
+        const chartTime = this.anchorChartTime;
+        const offsetTotal = this.lastOffsetTotal;
+        const gen = this.playGen;
+        for (const src of this.activeSources) {
+          try {
+            src.onended = null;
+            src.stop();
+          } catch {
+            // Ignore
+          }
+          try {
+            src.disconnect();
+          } catch {
+            // Ignore
+          }
+        }
+        this.activeSources.clear();
+        const fresh = recreateSharedAudioContext();
+        this.bindContext(fresh);
+        unlockAudioContext();
+        if (fresh.state === 'running') {
+          this.launchPlayback(gen, chartTime, offsetTotal, performance.now());
+        } else {
+          this.waitingAudioResume = true;
+          this.pendingStart = { gen, chartTime, offsetTotal, t0: performance.now() };
+          this.attemptResume(gen, false);
+        }
+        return;
+      }
+    }
     this.refreshHostClock();
     if (
       this.playing &&
       this.stretcherActive &&
       !this.streamEOF &&
       !this.waitingFirstChunk &&
+      !this.waitingAudioResume &&
       this.worker
     ) {
       if (this.reachedTarget) {
@@ -573,7 +905,9 @@ export class GameAudio {
 
   /** EditorState.swift :: a.chartTime(atUptime: h) */
   chartTime(hostSec: number): number {
-    if (!this.playing || this.waitingFirstChunk) return this.anchorChartTime;
+    if (!this.playing || this.waitingAudioResume || this.waitingFirstChunk) {
+      return this.anchorChartTime;
+    }
     if (this.ctx.state !== 'running') return this.anchorChartTime;
     const audibleCtx = hostSec - this.hostToCtxOffset;
     if (audibleCtx <= this.anchorCtxTime) return this.anchorChartTime;
@@ -583,6 +917,9 @@ export class GameAudio {
   /** EditorState.swift :: a.halt() */
   halt(): void {
     this.playGen += 1;
+    this.pendingStart = null;
+    this.waitingAudioResume = false;
+    this.clearResumeWaiters();
     if (this.debounceTimer !== null) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;

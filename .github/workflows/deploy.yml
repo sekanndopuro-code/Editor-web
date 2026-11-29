@@ -26,6 +26,10 @@ jobs:
           node-version: 22
       - name: Install
         run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Typecheck
+        run: npm run lint
+      - name: Test
+        run: npm test
       - name: Build (relative paths so it works under /<repo>/)
         run: npx vite build --base=./
       - name: Upload artifact

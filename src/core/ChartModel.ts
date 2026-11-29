@@ -44,6 +44,13 @@ export function noteSpan(n: Note): { lo: number; hi: number } {
   return { lo, hi };
 }
 
+function cloneExtra(extra: Record<string, unknown>): Record<string, unknown> {
+  for (const _ in extra) {
+    return structuredClone(extra);
+  }
+  return {};
+}
+
 export function cloneNote(n: Note, newId = false): Note {
   return {
     beat: n.beat,
@@ -51,7 +58,7 @@ export function cloneNote(n: Note, newId = false): Note {
     w: n.w,
     type: n.type,
     segs: n.segs.map((s) => ({ beat: s.beat, x: s.x })),
-    extra: structuredClone(n.extra),
+    extra: cloneExtra(n.extra),
     id: newId ? nextNoteID() : n.id,
   };
 }
@@ -160,7 +167,16 @@ function noteFromJSON(dict: Record<string, unknown>): Note | null {
   }
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(dict)) {
-    if (k !== 'beat' && k !== 'x' && k !== 'w' && k !== 'type' && k !== 'seg') {
+    if (
+      k !== 'beat' &&
+      k !== 'x' &&
+      k !== 'w' &&
+      k !== 'type' &&
+      k !== 'seg' &&
+      k !== '__proto__' &&
+      k !== 'constructor' &&
+      k !== 'prototype'
+    ) {
       extra[k] = v;
     }
   }
@@ -366,7 +382,7 @@ export class ChartData {
         beat: e.beat,
         kind: e.kind,
         value: e.value,
-        extra: structuredClone(e.extra),
+        extra: cloneExtra(e.extra),
       })),
     };
   }

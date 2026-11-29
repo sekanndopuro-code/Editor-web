@@ -58,9 +58,9 @@ export class Beat {
   readonly d: number;
 
   constructor(m: number, n: number, d: number) {
-    this.m = Math.trunc(m);
-    this.n = Math.trunc(n);
-    this.d = Math.max(1, Math.trunc(d)); // Beat.swift :: Beat.init(m:n:d:)
+    this.m = Number.isFinite(m) ? Math.trunc(m) : 0;
+    this.n = Number.isFinite(n) ? Math.trunc(n) : 0;
+    this.d = Number.isFinite(d) ? Math.max(1, Math.trunc(d)) : 1; // Beat.swift :: Beat.init(m:n:d:)
   }
 
   static readonly zero = new Beat(0, 0, 1); // Beat.swift :: Beat.zero
@@ -90,14 +90,15 @@ export class Beat {
   }
 
   static ticks(t: number, den: number): Beat {
-    const dd = Math.max(1, Math.trunc(den)); // Beat.swift :: Beat.ticks(_:den:)
-    const ti = Math.trunc(t);
+    const dd = Number.isFinite(den) ? Math.max(1, Math.trunc(den)) : 1; // Beat.swift :: Beat.ticks(_:den:)
+    const ti = Number.isFinite(t) ? Math.trunc(t) : 0;
     const q = Math.floor(ti / dd);
     return new Beat(q, ti - q * dd, dd);
   }
 
   static nearest(v: number, den: number): Beat {
-    const dd = Math.max(1, Math.trunc(den)); // Beat.swift :: Beat.nearest(_:den:)
+    const dd = Number.isFinite(den) ? Math.max(1, Math.trunc(den)) : 1; // Beat.swift :: Beat.nearest(_:den:)
+    if (!Number.isFinite(v)) return new Beat(0, 0, dd);
     return Beat.ticks(Math.round(v * dd), dd);
   }
 
@@ -115,12 +116,17 @@ export class Beat {
   static parse(s: string): Beat | null {
     const t = normalizeNumberInput(s);
     if (!t) return null;
-    const parts = t.split(/[:/]/);
-    if (parts.length === 0 || parts.some((p) => !/^[+-]?\d+$/.test(p))) return null;
-    const nums = parts.map((p) => Number.parseInt(p, 10));
-    if (nums.some((v) => !Number.isSafeInteger(v))) return null;
-    if (nums.length === 1) return new Beat(nums[0], 0, 1); // Beat.swift :: Beat.parse(_:)
-    if (nums.length === 3 && nums[1] >= 0 && nums[2] > 0) return new Beat(nums[0], nums[1], nums[2]); // Beat.swift :: Beat.parse(_:)
+    if (/^[+-]?\d+$/.test(t)) {
+      const m = Number.parseInt(t, 10);
+      return Number.isSafeInteger(m) ? new Beat(m, 0, 1) : null; // Beat.swift :: Beat.parse(_:)
+    }
+    const match = /^([+-]?\d+):(\+?\d+)\/(\+?\d+)$/.exec(t);
+    if (!match) return null;
+    const m = Number.parseInt(match[1], 10);
+    const n = Number.parseInt(match[2], 10);
+    const d = Number.parseInt(match[3], 10);
+    if (!Number.isSafeInteger(m) || !Number.isSafeInteger(n) || !Number.isSafeInteger(d)) return null;
+    if (n >= 0 && d > 0) return new Beat(m, n, d); // Beat.swift :: Beat.parse(_:)
     return null;
   }
 
@@ -153,19 +159,33 @@ export class Beat {
     return q;
   }
 
+  private static exactNumerator(b: Beat): bigint {
+    return BigInt(b.m) * BigInt(b.d) + BigInt(b.n);
+  }
+
   add(b: Beat): Beat {
     const l = Beat.commonDen(this, b);
     if (l === null) return Beat.nearest(this.value + b.value, 1_048_576); // Beat.swift :: + fallback denominator
-    const num = this.numerator * (l / this.d) + b.numerator * (l / b.d);
-    if (!Number.isSafeInteger(num)) return Beat.nearest(this.value + b.value, 1_048_576); // Beat.swift :: + fallback denominator
+    const numBig =
+      Beat.exactNumerator(this) * BigInt(l / this.d) +
+      Beat.exactNumerator(b) * BigInt(l / b.d);
+    const num = Number(numBig);
+    if (!Number.isSafeInteger(num) || BigInt(num) !== numBig) {
+      return Beat.nearest(this.value + b.value, 1_048_576); // Beat.swift :: + fallback denominator
+    }
     return Beat.ticks(num, l);
   }
 
   sub(b: Beat): Beat {
     const l = Beat.commonDen(this, b);
     if (l === null) return Beat.nearest(this.value - b.value, 1_048_576); // Beat.swift :: - fallback denominator
-    const num = this.numerator * (l / this.d) - b.numerator * (l / b.d);
-    if (!Number.isSafeInteger(num)) return Beat.nearest(this.value - b.value, 1_048_576); // Beat.swift :: - fallback denominator
+    const numBig =
+      Beat.exactNumerator(this) * BigInt(l / this.d) -
+      Beat.exactNumerator(b) * BigInt(l / b.d);
+    const num = Number(numBig);
+    if (!Number.isSafeInteger(num) || BigInt(num) !== numBig) {
+      return Beat.nearest(this.value - b.value, 1_048_576); // Beat.swift :: - fallback denominator
+    }
     return Beat.ticks(num, l);
   }
 }

@@ -73,7 +73,7 @@ export class EffectMap {
   }
 
   private segmentAt(t: number): number | null {
-    if (this.starts.length === 0 || t < this.starts[0]) return null;
+    if (!Number.isFinite(t) || this.starts.length === 0 || t < this.starts[0]) return null;
     let lo = 0;
     let hi = this.starts.length - 1;
     while (lo < hi) {
@@ -97,6 +97,7 @@ export class EffectMap {
   }
 
   timeRanges(lo: number, hi: number): TimeRange[] {
+    if (Number.isNaN(lo) || Number.isNaN(hi) || hi < lo) return [];
     if (this.starts.length === 0) return [{ lo, hi }];
     const first = this.starts[0];
     const out: TimeRange[] = [];

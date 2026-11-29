@@ -366,6 +366,7 @@ export class EditorState {
   private keyTimes: number[] = [];
   private keyDirty = true;
   private keyDone = -1.0;
+  private lastAudioLaunchSeq = -1;
 
   // Drag / Move / Width / SegDrag internals
   private holdTimer: number | null = null;
@@ -1062,10 +1063,12 @@ export class EditorState {
       this.engineAudio.setSharpStretch(this._sharpStretch);
       this.engineAudio.setRate(this.playSpeed);
       this.engineAudio.begin(sec, offSec);
+      this.lastAudioLaunchSeq = this.engineAudio.launchSeq;
       const stretchTag = this.playSpeed < 1.0 ? `・伸ばした音(${this.engineAudio.stretchEngine})` : '';
       this.playInfo = `再生開始の下ごしらえ ${Math.round(this.engineAudio.lastBeginMs)} ms (${this.engineAudio.lastBeginWarm ? '準備済み' : '初回準備'}${stretchTag})`;
     } else {
       this.useEngine = false;
+      this.lastAudioLaunchSeq = -1;
       this.playInfo = '';
     }
     const now = performance.now() / 1000.0;
@@ -1142,6 +1145,11 @@ export class EditorState {
     if (!this.isPlaying) return;
     const eng = this.useEngine ? this.engineAudio : null;
     if (eng) {
+      if (eng.launchSeq !== this.lastAudioLaunchSeq) {
+        this.lastAudioLaunchSeq = eng.launchSeq;
+        KeySound.shared.cancelScheduled();
+        this.keyDone = eng.anchorChartSec - 0.000001;
+      }
       const nowCtx = eng.currentAudioTime;
       const horizon = eng.chartTimeAtCtx(nowCtx + EditorState.keyLookahead);
       if (horizon <= this.keyDone) return;

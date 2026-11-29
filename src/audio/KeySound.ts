@@ -37,8 +37,8 @@ export class KeySound {
   private _soundId: NoteSoundId = DEFAULT_NOTE_SOUND;
   private scheduled = new Set<AudioBufferSourceNode>();
 
-  // 展開済みの音 (選んだ音だけ先に展開し、他は選ばれた時に展開する)
-  private buffers = new Map<NoteSoundId, AudioBuffer>();
+  // 展開済みの音 (PCM を保持し、AudioContext 再作成時も再デコードせず同期的に AudioBuffer を再構築する)
+  private pcms = new Map<NoteSoundId, SongPCM>();
   private loading = new Map<NoteSoundId, Promise<void>>();
   private failed = new Set<NoteSoundId>();
 
@@ -75,7 +75,12 @@ export class KeySound {
   prepare(): void {
     if (this.ensureConfigured()) {
       this.failed.delete(this._soundId);
-      void this.load(this._soundId);
+      const cached = this.pcms.get(this._soundId);
+      if (cached && this.ctx) {
+        cached.audioBufferFor(this.ctx);
+      } else {
+        void this.load(this._soundId);
+      }
     }
   }
 
@@ -83,12 +88,18 @@ export class KeySound {
     try {
       const ctx = getSharedAudioContext();
       if (this.ctx !== ctx) {
+        this.cancelScheduled();
+        if (this.gainNode) {
+          try {
+            this.gainNode.disconnect();
+          } catch {
+            // Ignore disconnect errors on stale context
+          }
+        }
         this.ctx = ctx;
         this.gainNode = ctx.createGain();
         this.gainNode.gain.value = this._volume;
         this.gainNode.connect(ctx.destination);
-        this.buffers.clear();
-        this.loading.clear();
         this.failed.clear();
       }
       return this.gainNode !== null;
@@ -98,15 +109,17 @@ export class KeySound {
   }
 
   private load(id: NoteSoundId): Promise<void> {
-    if (this.buffers.has(id) || this.failed.has(id)) return Promise.resolve();
+    if (this.pcms.has(id) || this.failed.has(id)) return Promise.resolve();
     const pending = this.loading.get(id);
     if (pending) return pending;
-    const ctx = this.ctx;
     const p = (async () => {
       try {
         // Web Audio で展開できなければ WASM の ogg-vorbis に切り替わる (iPad Safari 対策)
         const pcm = await SongPCM.decode(base64ToBytes(HIT_SOUND_BASE64[id]), `${id}.ogg`);
-        if (this.ctx === ctx) this.buffers.set(id, pcm.audioBuffer);
+        this.pcms.set(id, pcm);
+        if (this.ctx) {
+          pcm.audioBufferFor(this.ctx);
+        }
       } catch {
         this.failed.add(id);
       } finally {
@@ -158,9 +171,9 @@ export class KeySound {
 
   /** 選んでいる音の展開済みバッファ (まだなら展開を始めて null) */
   private currentBuffer(): AudioBuffer | null {
-    if (!this.ensureConfigured()) return null;
-    const buf = this.buffers.get(this._soundId);
-    if (buf) return buf;
+    if (!this.ensureConfigured() || !this.ctx) return null;
+    const pcm = this.pcms.get(this._soundId);
+    if (pcm) return pcm.audioBufferFor(this.ctx);
     void this.load(this._soundId);
     return null;
   }

@@ -1,7 +1,10 @@
 // KeySound.swift + KeySoundData.swift
-// ノーツサウンドは hitsound の ogg 4種類から選べます (HitSoundData.ts に埋め込み)。
+// ノーツサウンドは Safari ネイティブ展開できる 16-bit PCM WAV 4種類をオンデマンド読込します。
 import { getSharedAudioContext, SongPCM, unlockAudioContext } from './AudioEngine';
-import { HIT_SOUND_BASE64 } from './HitSoundData';
+import hitWavUrl from './sounds/hit.wav?url';
+import hit1WavUrl from './sounds/hit-1.wav?url';
+import hit2WavUrl from './sounds/hit-2.wav?url';
+import sampleNormalWavUrl from './sounds/sample-normal.wav?url';
 
 export type NoteSoundId = 'hit' | 'hit-1' | 'hit-2' | 'sample-normal';
 
@@ -16,15 +19,94 @@ export const NOTE_SOUND_OPTIONS: readonly { id: NoteSoundId; label: string }[] =
 /** 以前の内蔵音 (hit-1 の低音質版) の代わりになる初期値 */
 export const DEFAULT_NOTE_SOUND: NoteSoundId = 'hit-1';
 
+const HIT_SOUND_URLS: Record<NoteSoundId, string> = {
+  hit: hitWavUrl,
+  'hit-1': hit1WavUrl,
+  'hit-2': hit2WavUrl,
+  'sample-normal': sampleNormalWavUrl,
+};
+
 export function isNoteSoundId(v: unknown): v is NoteSoundId {
   return NOTE_SOUND_OPTIONS.some((o) => o.id === v);
 }
 
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
-  return out;
+/**
+ * Parse an uncompressed 16-bit little-endian PCM RIFF/WAVE file directly into SongPCM
+ * without invoking WASM Ogg decoding or decodeAudioData (instant & safe even while
+ * Safari's AudioContext is still suspended before the first user gesture).
+ */
+export function parseWav16ToPCM(data: Uint8Array, ctx: AudioContext): SongPCM | null {
+  if (data.byteLength < 44) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  // "RIFF" ... "WAVE"
+  if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) {
+    return null;
+  }
+  let audioFormat = 0;
+  let numChannels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let pos = 12;
+  while (pos + 8 <= data.byteLength) {
+    const chunkId = view.getUint32(pos, false);
+    const chunkSize = view.getUint32(pos + 4, true);
+    const body = pos + 8;
+    if (body + chunkSize > data.byteLength) break;
+    if (chunkId === 0x666d7420 && chunkSize >= 16) {
+      // "fmt "
+      audioFormat = view.getUint16(body, true);
+      numChannels = view.getUint16(body + 2, true);
+      sampleRate = view.getUint32(body + 4, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+    } else if (chunkId === 0x64617461) {
+      // "data"
+      dataOffset = body;
+      dataSize = chunkSize;
+      break;
+    }
+    pos = body + chunkSize + (chunkSize & 1);
+  }
+
+  if (
+    audioFormat !== 1 ||
+    bitsPerSample !== 16 ||
+    (numChannels !== 1 && numChannels !== 2) ||
+    sampleRate <= 0 ||
+    dataOffset < 0 ||
+    dataSize <= 0
+  ) {
+    return null;
+  }
+
+  const frameStride = numChannels * 2;
+  const frames = Math.floor(dataSize / frameStride);
+  if (frames <= 0) return null;
+
+  const left = new Float32Array(frames);
+  const right = numChannels > 1 ? new Float32Array(frames) : null;
+  let off = dataOffset;
+  if (right) {
+    for (let i = 0; i < frames; i++) {
+      left[i] = view.getInt16(off, true) / 32768;
+      right[i] = view.getInt16(off + 2, true) / 32768;
+      off += 4;
+    }
+  } else {
+    for (let i = 0; i < frames; i++) {
+      left[i] = view.getInt16(off, true) / 32768;
+      off += 2;
+    }
+  }
+
+  const audioBuffer = ctx.createBuffer(numChannels, frames, sampleRate);
+  audioBuffer.getChannelData(0).set(left);
+  if (right) {
+    audioBuffer.getChannelData(1).set(right);
+  }
+  return new SongPCM(left, right, frames, sampleRate, 'WAV PCM', audioBuffer, ctx);
 }
 
 /** KeySound.swift :: KeySound */
@@ -114,8 +196,11 @@ export class KeySound {
     if (pending) return pending;
     const p = (async () => {
       try {
-        // Web Audio で展開できなければ WASM の ogg-vorbis に切り替わる (iPad Safari 対策)
-        const pcm = await SongPCM.decode(base64ToBytes(HIT_SOUND_BASE64[id]), `${id}.ogg`);
+        const res = await fetch(HIT_SOUND_URLS[id]);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const ctx = this.ctx ?? getSharedAudioContext();
+        const pcm = parseWav16ToPCM(bytes, ctx) ?? (await SongPCM.decode(bytes, `${id}.wav`));
         this.pcms.set(id, pcm);
         if (this.ctx) {
           pcm.audioBufferFor(this.ctx);

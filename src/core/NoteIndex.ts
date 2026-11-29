@@ -36,11 +36,23 @@ export class NoteIndex {
 
     ents.sort((a, b) => (a.lo !== b.lo ? a.lo - b.lo : a.idx - b.idx));
 
-    this.los = ents.map((e) => e.lo);
-    this.his = ents.map((e) => e.hi);
-    this.order = ents.map((e) => e.idx);
-    this.maxHi = new Array(ents.length).fill(-Infinity); // NoteIndex.swift :: NoteIndex.buildSpatial
-    this.build(0, ents.length);
+    const len = ents.length;
+    const los = new Array<number>(len);
+    const his = new Array<number>(len);
+    const order = new Array<number>(len);
+    const maxHi = new Array<number>(len);
+    for (let i = 0; i < len; i++) {
+      const e = ents[i];
+      los[i] = e.lo;
+      his[i] = e.hi;
+      order[i] = e.idx;
+      maxHi[i] = -Infinity;
+    }
+    this.los = los;
+    this.his = his;
+    this.order = order;
+    this.maxHi = maxHi; // NoteIndex.swift :: NoteIndex.buildSpatial
+    this.build(0, len);
   }
 
   private build(l: number, r: number): number {

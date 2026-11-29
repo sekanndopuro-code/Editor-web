@@ -1,7 +1,7 @@
 // Renderers.swift :: LaneRenderer
 import { isSlideNote, isWipeNote, type Note, type NoteID } from '../core/ChartModel';
 import { NoteHeightConstants, SwiftColors, rgba01 } from '../state/EditorConstants';
-import type { EditorState, Ghost, LaneGeo, Point2D } from '../state/EditorState';
+import type { EditorState, Ghost, LaneGeo } from '../state/EditorState';
 import { PluginStore } from '../plugins/PluginStore';
 import {
   DRAW_SEG_RINGS,
@@ -61,50 +61,90 @@ function getDotImage(selected: boolean): HTMLCanvasElement {
   return cachedDotNormal;
 }
 
-function stampDots(ctx: CanvasRenderingContext2D, points: Point2D[], img: HTMLCanvasElement): void {
+// Reusable scratch buffers for dot stamping (zero per-frame Point2D / string allocations)
+const dotXs: number[] = [];
+const dotYs: number[] = [];
+const selDotXs: number[] = [];
+const selDotYs: number[] = [];
+const dotSeen = new Set<number>();
+
+function stampDots(
+  ctx: CanvasRenderingContext2D,
+  xs: number[],
+  ys: number[],
+  img: HTMLCanvasElement
+): void {
   // Renderers.swift :: LaneRenderer.stampDots
-  if (points.length === 0) return;
+  const count = xs.length;
+  if (count === 0) return;
   const r = DOT_RADIUS;
-  const seen = new Set<string>();
-  for (const p of points) {
-    const gx = Math.floor(p.x / 3); // Renderers.swift :: LaneRenderer.stampDots (3pt grid dedup)
-    const gy = Math.floor(p.y / 3); // Renderers.swift :: LaneRenderer.stampDots
-    const key = `${gx}:${gy}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    ctx.drawImage(img, p.x - r, p.y - r, r * 2, r * 2);
+  const d = r * 2;
+  dotSeen.clear();
+  for (let i = 0; i < count; i++) {
+    const px = xs[i];
+    const py = ys[i];
+    const gx = Math.floor(px / 3); // Renderers.swift :: LaneRenderer.stampDots (3pt grid dedup)
+    const gy = Math.floor(py / 3); // Renderers.swift :: LaneRenderer.stampDots
+    const key = (gx + 0x10000) * 0x20000 + (gy + 0x10000);
+    if (dotSeen.has(key)) continue;
+    dotSeen.add(key);
+    ctx.drawImage(img, px - r, py - r, d, d);
   }
 }
+
+const EMPTY_SELECTED = new Set<NoteID>();
 
 function drawNotes(
   ctx: CanvasRenderingContext2D,
   g: LaneGeo,
   notes: Note[],
-  selected: Set<NoteID> = new Set()
+  selected: Set<NoteID> = EMPTY_SELECTED,
+  indices?: number[]
 ): void {
   // Renderers.swift :: LaneRenderer.drawNotes
+  const count = indices ? indices.length : notes.length;
+  if (count === 0) return;
   const lo = g.beatOf(g.H) - 0.05; // Renderers.swift :: LaneRenderer.drawNotes
   const hi = g.beatOf(0) + 0.05; // Renderers.swift :: LaneRenderer.drawNotes
-  const dots: Point2D[] = [];
-  const selDots: Point2D[] = [];
+  const hasSelected = selected.size > 0;
+  const hwScale = g.trackW / 510.0;
+  const H = g.H;
 
-  for (const n of notes) {
+  dotXs.length = 0;
+  dotYs.length = 0;
+  selDotXs.length = 0;
+  selDotYs.length = 0;
+
+  let lastRibbonStyle = '';
+  for (let i = 0; i < count; i++) {
+    const n = indices ? notes[indices[i]] : notes[i];
     if (!isSlideNote(n)) continue;
-    const isSel = selected.size > 0 && selected.has(n.id);
-    const hw = ((n.w / 255.0) * g.trackW) / 2.0;
+    const isSel = hasSelected && selected.has(n.id);
+    const hw = n.w * hwScale;
     const sb = n.beat.value;
     let prevB = sb;
     let prevX = n.x;
     const y0 = g.py(sb);
-    if (y0 > -24 && y0 < g.H + 24) {
+    if (y0 > -24 && y0 < H + 24) {
       // Renderers.swift :: LaneRenderer.drawNotes (-24 ... H + 24)
-      const p0 = { x: g.px(prevX), y: y0 };
-      if (isSel) selDots.push(p0);
-      else dots.push(p0);
+      const x0 = g.px(prevX);
+      if (isSel) {
+        selDotXs.push(x0);
+        selDotYs.push(y0);
+      } else {
+        dotXs.push(x0);
+        dotYs.push(y0);
+      }
     }
 
-    ctx.fillStyle = isSel ? SwiftColors.selRibbon : SwiftColors.ribbonFill;
-    for (const s of n.segs) {
+    const ribbonStyle = isSel ? SwiftColors.selRibbon : SwiftColors.ribbonFill;
+    if (ribbonStyle !== lastRibbonStyle) {
+      ctx.fillStyle = ribbonStyle;
+      lastRibbonStyle = ribbonStyle;
+    }
+    const segs = n.segs;
+    for (let si = 0; si < segs.length; si++) {
+      const s = segs[si];
       const curB = sb + s.beat.value;
       const curX = n.x + s.x;
       if (Math.max(prevB, curB) >= lo && Math.min(prevB, curB) <= hi) {
@@ -132,32 +172,38 @@ function drawNotes(
         }
       }
       const cy = g.py(curB);
-      if (cy > -24 && cy < g.H + 24) {
-        dots.push({ x: g.px(curX), y: cy }); // Renderers.swift :: LaneRenderer.drawNotes (seg dots stay normal color)
+      if (cy > -24 && cy < H + 24) {
+        dotXs.push(g.px(curX));
+        dotYs.push(cy); // Renderers.swift :: LaneRenderer.drawNotes (seg dots stay normal color)
       }
       prevB = curB;
       prevX = curX;
     }
   }
 
-  for (const n of notes) {
+  const tapLift = NoteHeightConstants.lift(false, g.noteScale);
+  const wipeLift = NoteHeightConstants.lift(true, g.noteScale);
+  const th = NoteHeightConstants.tapHeight(g.noteScale);
+  const halfTh = th / 2;
+
+  for (let i = 0; i < count; i++) {
+    const n = indices ? notes[indices[i]] : notes[i];
     if (isSlideNote(n) && !DRAW_SLIDE_HEAD_BAR) continue;
     const wipe = isWipeNote(n);
-    const y = g.py(n.beat.value) - NoteHeightConstants.lift(wipe, g.noteScale);
-    if (y < -24 || y > g.H + 24) continue; // Renderers.swift :: LaneRenderer.drawNotes
-    const hw = ((n.w / 255.0) * g.trackW) / 2.0;
+    const y = g.py(n.beat.value) - (wipe ? wipeLift : tapLift);
+    if (y < -24 || y > H + 24) continue; // Renderers.swift :: LaneRenderer.drawNotes
+    const hw = n.w * hwScale;
     const cx = g.px(n.x);
-    const isSel = selected.size > 0 && selected.has(n.id);
+    const isSel = hasSelected && selected.has(n.id);
     if (wipe) {
       drawWipe(ctx, cx - hw, cx + hw, y, isSel, g.noteScale);
     } else {
-      const th = NoteHeightConstants.tapHeight(g.noteScale);
-      drawTap(ctx, cx - hw, y - th / 2, hw * 2, th, isSel);
+      drawTap(ctx, cx - hw, y - halfTh, hw * 2, th, isSel);
     }
   }
 
-  stampDots(ctx, dots, getDotImage(false));
-  stampDots(ctx, selDots, getDotImage(true));
+  stampDots(ctx, dotXs, dotYs, getDotImage(false));
+  stampDots(ctx, selDotXs, selDotYs, getDotImage(true));
 }
 
 function drawRange(ctx: CanvasRenderingContext2D, g: LaneGeo, s: EditorState): void {
@@ -409,17 +455,17 @@ export const LaneRenderer = {
 
     const allNotes = state.chart.notes;
     const visible = state.visibleNoteIndices(g);
-    const drawList = visible.length === allNotes.length ? allNotes : visible.map((idx) => allNotes[idx]);
+    const drawIndices = visible.length === allNotes.length ? undefined : visible;
 
     if (state.clipNotesToTrack) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(g.trackL, 0, g.trackW, g.H);
       ctx.clip();
-      drawNotes(ctx, g, drawList, state.selectedIDs);
+      drawNotes(ctx, g, allNotes, state.selectedIDs, drawIndices);
       ctx.restore();
     } else {
-      drawNotes(ctx, g, drawList, state.selectedIDs);
+      drawNotes(ctx, g, allNotes, state.selectedIDs, drawIndices);
     }
 
     drawOrder(ctx, g, state);

@@ -1,5 +1,4 @@
 // AudioController.swift (SongPCM) + PCMCache.swift note + EditorState.swift (GameAudio Web Audio API implementation)
-import { OggVorbisDecoder } from '@wasm-audio-decoders/ogg-vorbis';
 import type {
   RubberBandWorkerInMessage,
   RubberBandWorkerOutMessage,
@@ -253,8 +252,12 @@ export class SongPCM {
     }
 
     if (isOgg) {
-      const decoder = new OggVorbisDecoder();
+      let decoder: InstanceType<
+        typeof import('@wasm-audio-decoders/ogg-vorbis').OggVorbisDecoder
+      > | null = null;
       try {
+        const { OggVorbisDecoder } = await import('@wasm-audio-decoders/ogg-vorbis');
+        decoder = new OggVorbisDecoder();
         await decoder.ready;
         const decoded = await decoder.decodeFile(data);
         const frames = decoded.samplesDecoded;
@@ -282,7 +285,7 @@ export class SongPCM {
         const msg = oggErr instanceof Error ? oggErr.message : String(oggErr);
         throw new Error(`ogg を読み込めませんでした (${msg})`);
       } finally {
-        decoder.free();
+        decoder?.free();
       }
     }
 

@@ -32,7 +32,7 @@ import { AudioVisualCache } from '../audio/AudioVisualCache';
 import { DEFAULT_NOTE_SOUND, KeySound, isNoteSoundId, type NoteSoundId } from '../audio/KeySound';
 import { LuaEngine, type RunningPluginHandle } from '../plugins/LuaEngine';
 import { base64ToBytes } from '../plugins/PluginImageTools';
-import { PluginSession } from '../plugins/PluginSession';
+import type { PluginSession } from '../plugins/PluginSession';
 import type { PluginItem } from '../plugins/PluginStore';
 import type {
   PluginDialog,
@@ -288,6 +288,7 @@ export class EditorState {
   activePluginID: string | null = null; // EditorState.swift :: EditorState.activePluginID
   pluginSprites: PluginSprite[] = []; // EditorState.swift :: EditorState.pluginSprites
   private pluginSession: PluginSession | null = null; // EditorState.swift :: EditorState.pluginSession
+  private pluginSessionLoadGen = 0;
   private pluginDragStarted = false; // EditorState.swift :: EditorState.pluginDragStarted
   private activePluginHandle: RunningPluginHandle | null = null;
   private pluginDialogResolver: ((answer: string | null) => void) | null = null;
@@ -3613,19 +3614,34 @@ export class EditorState {
     if (this.isPlaying) this.pause();
     this.popup = 'none';
     this.pluginSprites = [];
-    const session = new PluginSession(item, this);
-    this.pluginSession = session;
+    const loadGen = ++this.pluginSessionLoadGen;
     this.activePluginID = item.id;
     this.tool = 'plugin';
-    if (!session.start()) {
-      this.stopInteractivePlugin();
-      if (this._tool === 'plugin') this._tool = 'unselected';
-    }
     this.emitUI();
+    void import('../plugins/PluginSession')
+      .then(({ PluginSession }) => {
+        if (loadGen !== this.pluginSessionLoadGen || this.activePluginID !== item.id) return;
+        const session = new PluginSession(item, this);
+        this.pluginSession = session;
+        if (!session.start()) {
+          this.stopInteractivePlugin();
+          if (this._tool === 'plugin') this._tool = 'unselected';
+        }
+        this.emitUI();
+      })
+      .catch((err) => {
+        if (loadGen !== this.pluginSessionLoadGen) return;
+        this.stopInteractivePlugin();
+        if (this._tool === 'plugin') this._tool = 'unselected';
+        this.showToast(
+          `プラグインの読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`
+        );
+      });
   }
 
   stopInteractivePlugin(): void {
     // EditorState+Plugins.swift :: EditorState.stopInteractivePlugin()
+    this.pluginSessionLoadGen += 1;
     const s = this.pluginSession;
     if (!s) {
       this.activePluginID = null;

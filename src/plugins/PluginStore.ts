@@ -1,7 +1,6 @@
 // PluginStore.swift ported to browser (IndexedDB persistence + JSZip package extraction + async inspection).
 // Keeps the 6 built-in plugins at the top and persists imported .lua / .zip packages (+ bundled images) across reloads.
 
-import JSZip from 'jszip';
 import { BUILTIN_PLUGINS } from './BuiltinPlugins';
 import { LuaEngine } from './LuaEngine';
 import {
@@ -124,6 +123,7 @@ function splitFileNameExt(name: string): { stem: string; ext: string } {
 export async function extractPluginZip(
   zipBytes: Uint8Array
 ): Promise<Array<{ path: string; data: Uint8Array }>> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(zipBytes);
   const out: Array<{ path: string; data: Uint8Array }> = [];
   let totalBytes = 0;

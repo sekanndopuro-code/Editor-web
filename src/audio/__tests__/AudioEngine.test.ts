@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GameAudio,
@@ -5,6 +7,7 @@ import {
   markAudioContextNeedsUnlock,
   recreateSharedAudioContext,
 } from '../AudioEngine';
+import { NOTE_SOUND_OPTIONS, parseWav16ToPCM } from '../KeySound';
 
 interface MockSourceCall {
   when?: number;
@@ -139,6 +142,28 @@ describe('SongPCM.audioBufferFor', () => {
     const rebuilt = pcm.audioBufferFor(ctx2);
     expect(rebuilt.numberOfChannels).toBe(1);
     expect(Array.from(rebuilt.getChannelData(0))).toEqual(Array.from(mono));
+  });
+});
+
+describe('parseWav16ToPCM', () => {
+  it('parses all bundled native WAV hitsound assets directly into SongPCM', () => {
+    const ctx = createMockAudioContext();
+    const soundsDir = path.resolve(import.meta.dirname, '../sounds');
+
+    for (const opt of NOTE_SOUND_OPTIONS) {
+      const bytes = new Uint8Array(fs.readFileSync(path.join(soundsDir, `${opt.id}.wav`)));
+      const pcm = parseWav16ToPCM(bytes, ctx);
+      expect(pcm).not.toBeNull();
+      expect(pcm!.sampleRate).toBe(44100);
+      expect(pcm!.frames).toBeGreaterThan(1000);
+      expect(pcm!.duration).toBeGreaterThan(0.04);
+    }
+  });
+
+  it('returns null for non-WAV or truncated buffers', () => {
+    const ctx = createMockAudioContext();
+    expect(parseWav16ToPCM(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), ctx)).toBeNull();
+    expect(parseWav16ToPCM(new Uint8Array(64), ctx)).toBeNull();
   });
 });
 

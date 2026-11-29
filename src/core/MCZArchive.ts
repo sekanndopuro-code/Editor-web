@@ -1,5 +1,4 @@
 // MCZImporter.swift + ZipReader.swift + ZipWriter.swift (via 1.txt Phase 1)
-import JSZip from 'jszip';
 import { ChartData } from './ChartModel';
 
 export interface MCZChartEntry {
@@ -68,6 +67,7 @@ function chartLabel(text: string): string {
 }
 
 export async function unpackMCZ(data: ArrayBuffer | Uint8Array, mczName: string): Promise<MCZUnpacked> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(data);
   const files = new Map<string, Uint8Array>();
   const charts: MCZChartEntry[] = [];
@@ -133,6 +133,7 @@ export async function exportMCZBlob(params: {
   bgData?: Uint8Array | null;
   bgFileName?: string;
 }): Promise<{ blob: Blob; fileName: string }> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const safeMcName = sanitizeZipEntryName(params.mcName, 'chart.mc');
   const base = sanitizeZipFolderName(safeMcName.replace(/\.[^.]+$/, ''), 'chart');

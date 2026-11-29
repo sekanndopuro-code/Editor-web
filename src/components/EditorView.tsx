@@ -41,6 +41,8 @@ const MORE_PAD = 2; // EditorView.swift :: EditorView.morePad
 const MORE_TEXT_X = 54.5; // EditorView.swift :: EditorView.moreTextX
 const MORE_TOP_ABOVE_BUTTON = 263; // EditorView.swift :: EditorView.moreTopAboveButton
 const MORE_ROW_COUNT = 9; // EditorView.swift :: EditorView.moreRowCount
+const REVIEW_PAD = 4;
+const REVIEW_ROW_COUNT = 2;
 
 // MARK: - FrameCanvas (EditorView.swift :: FrameCanvas)
 
@@ -1140,6 +1142,12 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const rightW = state.rightPanelWidth;
   const laneW = Math.max(10, designW - stripW - seekTotalW - advW - rightW);
 
+  const reviewPopupWidth = Math.min(
+    compact ? 320 : 264,
+    Math.max(200, designW - rightW - RightPanelConstants.sideGap - 12)
+  );
+  const reviewRowHeight = compact ? 74 : 58;
+
   // Popup geometry calculations verbatim from EditorView.swift :: EditorView.popupScale / moreMenuTop
   const popupScale = (): number => {
     const want = state.menuScale;
@@ -1159,6 +1167,15 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         base = MORE_ROW_HEIGHT * MORE_ROW_COUNT + MORE_PAD * 2;
         room = designH - 8;
         break;
+      case 'review': {
+        base = reviewRowHeight * REVIEW_ROW_COUNT + REVIEW_PAD * 2;
+        room = designH - 8;
+        const maxWidthScale = Math.max(
+          1,
+          (designW - rightW - RightPanelConstants.sideGap - 12) / reviewPopupWidth
+        );
+        return Math.max(1, Math.min(want, room / base, maxWidthScale));
+      }
       default:
         return 1;
     }
@@ -1177,6 +1194,19 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     const top = RightPanelConstants.moreCenterY(designH, compact, iconScale, editTopCount) - MORE_TOP_ABOVE_BUTTON;
     const menuH = (MORE_ROW_HEIGHT * MORE_ROW_COUNT + MORE_PAD * 2) * scale;
     return Math.max(4, Math.min(top, designH - menuH - 4));
+  };
+
+  const reviewMenuTop = (scale: number): number => {
+    const iconScale = RightPanelConstants.effectiveIconScale(
+      rightW / RightPanelConstants.width,
+      designH,
+      false,
+      compact
+    );
+    const pitch = RightPanelConstants.pitch(designH, false, compact, iconScale);
+    const reviewCenterY = RightPanelConstants.edgeInset(compact) + pitch * 3.5;
+    const menuH = (reviewRowHeight * REVIEW_ROW_COUNT + REVIEW_PAD * 2) * scale;
+    return Math.max(4, Math.min(reviewCenterY - menuH / 2, designH - menuH - 4));
   };
 
   const dropSeqRef = useRef(0);
@@ -1295,6 +1325,8 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
 
   const pScale = popupScale();
   const isMore = state.popup === 'more';
+  const isReview = state.popup === 'review';
+  const isTopAnchored = isMore || isReview;
 
   return (
     <div
@@ -1360,7 +1392,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           />
         </div>
 
-        {/* Popup layer: Speed / Divide / More */}
+        {/* Popup layer: Speed / Divide / More / Review */}
         {state.popup !== 'none' && (
           <div
             onClick={() => {
@@ -1377,10 +1409,10 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
               style={{
                 position: 'absolute',
                 right: rightW + RightPanelConstants.sideGap, // EditorView.swift :: popupLayer
-                top: isMore ? moreMenuTop(pScale) : undefined,
-                bottom: isMore ? undefined : RightPanelConstants.popupBottomInset, // EditorView.swift :: popupLayer
+                top: isMore ? moreMenuTop(pScale) : isReview ? reviewMenuTop(pScale) : undefined,
+                bottom: isTopAnchored ? undefined : RightPanelConstants.popupBottomInset, // EditorView.swift :: popupLayer
                 transform: `scale(${pScale})`,
-                transformOrigin: isMore ? 'top right' : 'bottom right',
+                transformOrigin: isTopAnchored ? 'top right' : 'bottom right',
               }}
             >
               {state.popup === 'speed' && (
@@ -1416,6 +1448,14 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
                 />
               )}
               {state.popup === 'more' && <MoreList state={state} fontBoost={fontBoost} />}
+              {state.popup === 'review' && (
+                <ReviewList
+                  state={state}
+                  width={reviewPopupWidth}
+                  rowHeight={reviewRowHeight}
+                  fontBoost={fontBoost}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1752,6 +1792,87 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
           state.wipeToSlide();
         },
       })}
+    </div>
+  );
+};
+
+const ReviewList: React.FC<{
+  state: EditorState;
+  width: number;
+  rowHeight: number;
+  fontBoost: number;
+}> = ({ state, width, rowHeight, fontBoost }) => {
+  const items: { title: string; subtitle: string; action: () => void }[] = [
+    {
+      title: 'ノーツの重なり',
+      subtitle: '(該当箇所へジャンプ)',
+      action: () => state.reviewChart(),
+    },
+    {
+      title: '中継点のタイミング重複',
+      subtitle: '(一括修正)',
+      action: () => state.fixDuplicateSegBeats(),
+    },
+  ];
+
+  return (
+    <div
+      style={{
+        width,
+        paddingTop: REVIEW_PAD,
+        paddingBottom: REVIEW_PAD,
+        backgroundColor: 'rgba(0, 0, 0, 0.72)',
+        border: '0.7px solid rgba(255, 255, 255, 0.75)',
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {items.map((item, idx) => (
+        <button
+          key={item.title}
+          type="button"
+          onClick={item.action}
+          style={{
+            width: '100%',
+            height: rowHeight,
+            paddingLeft: 14,
+            paddingRight: 14,
+            background: 'transparent',
+            border: 'none',
+            borderTop: idx > 0 ? '1px solid rgba(255, 255, 255, 0.2)' : 'none',
+            margin: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            gap: 4,
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+        >
+          <span
+            style={{
+              font: panelLabelFontCss(17, fontBoost),
+              color: '#ffffff',
+              lineHeight: 1.15,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {item.title}
+          </span>
+          <span
+            style={{
+              font: panelLabelFontCss(12, fontBoost),
+              color: 'rgba(255, 255, 255, 0.68)',
+              lineHeight: 1.15,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {item.subtitle}
+          </span>
+        </button>
+      ))}
     </div>
   );
 };

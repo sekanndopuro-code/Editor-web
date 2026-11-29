@@ -378,10 +378,14 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="□"
+              active={state.popup === 'review'}
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <ReviewIcon color={c} />}
-              onClick={() => state.reviewChart()}
+              onClick={() => {
+                state.popup = state.popup === 'review' ? 'none' : 'review';
+                state.emitUI();
+              }}
             />
             <PanelButton
               glyph="⏻"

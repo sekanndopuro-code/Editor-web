@@ -125,8 +125,10 @@ export class Beat {
   }
 
   static compare(a: Beat, b: Beat): number {
-    const l = BigInt(a.numerator) * BigInt(b.d);
-    const r = BigInt(b.numerator) * BigInt(a.d);
+    const aNum = BigInt(a.m) * BigInt(a.d) + BigInt(a.n);
+    const bNum = BigInt(b.m) * BigInt(b.d) + BigInt(b.n);
+    const l = aNum * BigInt(b.d);
+    const r = bNum * BigInt(a.d);
     if (l < r) return -1; // Beat.swift :: Beat.<
     if (l > r) return 1;  // Beat.swift :: Beat.<
     return 0;             // Beat.swift :: Beat.==

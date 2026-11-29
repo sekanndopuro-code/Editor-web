@@ -4,6 +4,9 @@
 *::after {
   box-sizing: border-box;
   border: 0 solid;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html,
@@ -116,6 +119,7 @@ input,
 textarea {
   user-select: text;
   -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* PanelIcons.swift :: PanelFont & Renderers.swift :: draw */

@@ -44,6 +44,55 @@ const MORE_ROW_COUNT = 9; // EditorView.swift :: EditorView.moreRowCount
 const REVIEW_PAD = 4;
 const REVIEW_ROW_COUNT = 2;
 
+function isTextEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('input, textarea, [contenteditable="true"]'));
+}
+
+/**
+ * Suppresses iPadOS Safari's native long-press text-selection magnifying loupe ("虫眼鏡")
+ * and callout menu on interactive canvas / drag surfaces. CSS `user-select: none` and
+ * `touch-action: none` alone do not stop UIKit's gesture recognizer on PointerEvent-only
+ * surfaces; a non-passive `touchstart`/`touchmove` `preventDefault()` cancels it while
+ * leaving PointerEvents (`pointerdown`/`pointermove`/`pointerup`) intact.
+ */
+function useSuppressSafariLoupe(
+  ref: React.RefObject<HTMLElement | null>,
+  options?: { skipButtons?: boolean }
+): void {
+  const skipButtons = options?.skipButtons ?? false;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onTouchStart = (e: TouchEvent) => {
+      if (skipButtons && e.target instanceof Element && e.target.closest('button')) {
+        return;
+      }
+      if (document.activeElement && isTextEditableTarget(document.activeElement)) {
+        (document.activeElement as HTMLElement).blur();
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (skipButtons && e.target instanceof Element && e.target.closest('button')) {
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('contextmenu', onContextMenu);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('contextmenu', onContextMenu);
+    };
+  }, [ref, skipButtons]);
+}
+
 // MARK: - FrameCanvas (EditorView.swift :: FrameCanvas)
 
 const FrameCanvas: React.FC<{
@@ -299,6 +348,7 @@ const StripView: React.FC<{
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+  useSuppressSafariLoupe(stripElRef, { skipButtons: true });
 
   const layout = StripButtonLayout.resolve(
     state.stripWidth / UIAdjustConstants.stripWidthDefault,
@@ -453,6 +503,7 @@ const SeekPanel: React.FC<{
     SeekPanelConstants.playHexWidth - SeekPanelConstants.playBorder * 2 * 1.1547; // EditorView.swift :: PlayToggleButton
   const innerH = SeekPanelConstants.playHexHeight - SeekPanelConstants.playBorder * 2; // EditorView.swift :: PlayToggleButton
   const hexFill = pressed ? SwiftColors.playHexPressed : SwiftColors.playHexFill;
+  useSuppressSafariLoupe(seekDivRef);
 
   const updateSeekFromClientY = (clientY: number) => {
     const el = seekDivRef.current;
@@ -650,6 +701,7 @@ const LaneWidthSlider: React.FC<{
 
   const grabRef = useRef<{ pointerId: number; offset: number } | null>(null);
   const activeAreaRef = useRef<HTMLDivElement | null>(null);
+  useSuppressSafariLoupe(activeAreaRef);
 
   const toLocalX = (clientX: number): number => {
     const el = activeAreaRef.current;
@@ -812,6 +864,7 @@ const LaneView: React.FC<{
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+  useSuppressSafariLoupe(hitSurfaceRef);
 
   const toLocalPt = (clientX: number, clientY: number) => {
     const el = laneRef.current;
@@ -1163,13 +1216,26 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     const onBeforeUnload = () => {
       state.flushPendingSave();
     };
+    const onSelectStart = (e: Event) => {
+      if (isTextEditableTarget(e.target)) return;
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (isTextEditableTarget(e.target)) return;
+      e.preventDefault();
+    };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('selectstart', onSelectStart);
+    document.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('selectstart', onSelectStart);
+      document.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('beforeunload', onBeforeUnload);

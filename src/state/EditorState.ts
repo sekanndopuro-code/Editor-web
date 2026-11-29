@@ -1873,15 +1873,15 @@ export class EditorState {
 
   /**
    * 各スライドの中継点 (seg) 配列全体でタイミング (beat) が重複しているものを検出し、
-   * 後ろに出現した中継点へ +1/4294967296 拍ずつ加算して一括修正する。
+   * 後ろに出現した中継点へ +1/65536 拍ずつ加算して一括修正する。
    * - 3点以上の重複や加算後の衝突も連番で回避する
    * - 始点 [0, 0, 1] 自体は重複対象に含めない (seg 同士の重複のみ対象)
    * - 非隣接の重複 (折り返し・逆走スライド等) も含め、スライド内すべての seg の beat を一意にする
    */
   fixDuplicateSegBeats(): void {
     this.popup = 'none';
-    const STEP_DEN = 4_294_967_296; // 2^32
-    const STEP_DEN_BIG = 4_294_967_296n;
+    const STEP_DEN = 65_536; // 2^16
+    const STEP_DEN_BIG = 65_536n;
     const MAX_EXACT_DEN_BIG = 1_099_511_627_776n; // 2^40 (Beat.ts :: commonDen upper bound)
     const MAX_SAFE_INT_BIG = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -1955,7 +1955,7 @@ export class EditorState {
         const d1 = Number(lBig / gg);
         return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
       }
-      // 分母が極端に大きい非2冪分数のみ 1/4294967296 拍単位へ丸めてから step を加算する
+      // 分母が極端に大きい非2冪分数のみ 1/65536 拍単位へ丸めてから step を加算する
       const baseNum = Math.round((n0 / d0) * STEP_DEN) + step;
       const q = Math.floor(baseNum / STEP_DEN);
       const rem = baseNum - q * STEP_DEN;

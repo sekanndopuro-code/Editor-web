@@ -1540,7 +1540,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
             state={state}
             designWidth={designW}
             designHeight={designH}
-            designScale={s}
             compact={compact}
           />
         )}

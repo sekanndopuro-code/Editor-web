@@ -19,9 +19,8 @@ export const GridSettingsDialog: React.FC<{
   state: EditorState;
   designWidth: number;
   designHeight: number;
-  designScale: number;
   compact: boolean;
-}> = ({ state, designWidth, designHeight, designScale, compact }) => {
+}> = ({ state, designWidth, designHeight, compact }) => {
   const [lines, setLines] = useState<number>(state.gridLines);
   const [align, setAlign] = useState<boolean>(state.gridAlign);
   const barRef = useRef<HTMLDivElement | null>(null);

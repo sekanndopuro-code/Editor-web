@@ -1,4 +1,40 @@
-@import "tailwindcss";
+/* Minimal base reset (replaces unused Tailwind CSS Preflight) */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+pre {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+img,
+svg,
+canvas {
+  display: block;
+}
 
 /* EditorView.swift :: EditorBackground (Color.black full-screen canvas base) */
 html,
@@ -59,4 +95,13 @@ textarea {
 .panel-swap-in {
   /* PanelIcons.swift :: AnyTransition.panelSwap (duration: 0.12s, delay: 0.07s) */
   animation: panelSwapIn 0.12s ease-out 0.07s both;
+}
+
+@keyframes adv-plugin-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }

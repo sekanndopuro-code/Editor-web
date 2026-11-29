@@ -229,14 +229,19 @@ function computeSpectrogram(songId: number, mono: Float32Array, frames: number, 
   const rowsPerSec = duration > 600 ? 60 : 100;
   const totalRows = Math.max(1, Math.ceil(duration * rowsPerSec));
 
-  const dbGrid = new Float32Array(totalRows * SPEC_WIDTH);
+  // Quantize dB values into 0..255 over [histMin, histMax] (~0.52 dB step) to cut working memory 4x.
+  const dbGrid = new Uint8Array(totalRows * SPEC_WIDTH);
   const re = new Float32Array(FFT_SIZE);
   const im = new Float32Array(FFT_SIZE);
   const normFactor = 1.0 / (FFT_SIZE * 0.25);
+  const normSq = normFactor * normFactor;
 
   const histBins = 256;
   const histMin = -120;
   const histMax = 12;
+  const histSpan = histMax - histMin;
+  const dbToBinScale = (histBins - 1) / histSpan;
+  const binToDbStep = histSpan / (histBins - 1);
   const hist = new Uint32Array(histBins);
   const halfFftOffset = HALF_FFT;
 
@@ -258,17 +263,16 @@ function computeSpectrogram(songId: number, mono: Float32Array, frames: number, 
       // Skip DC bin 0 for column 0 so DC offset does not create an edge stripe
       const b0 = x === 0 ? 1 : x * 2;
       const b1 = x * 2 + 1;
-      const m0 = Math.hypot(re[b0], im[b0]);
-      const m1 = Math.hypot(re[b1], im[b1]);
-      const mag = (m0 > m1 ? m0 : m1) * normFactor;
-      const db = 20 * Math.log10(mag + 1e-7);
-      dbGrid[rowOffset + x] = db;
+      const p0 = re[b0] * re[b0] + im[b0] * im[b0];
+      const p1 = re[b1] * re[b1] + im[b1] * im[b1];
+      const power = (p0 > p1 ? p0 : p1) * normSq;
+      const db = 10 * Math.log10(power + 1e-14);
 
-      const hIdx = Math.max(
-        0,
-        Math.min(histBins - 1, Math.floor(((db - histMin) / (histMax - histMin)) * histBins))
-      );
-      hist[hIdx] += 1;
+      let q = Math.round((db - histMin) * dbToBinScale);
+      if (q < 0) q = 0;
+      else if (q > 255) q = 255;
+      dbGrid[rowOffset + x] = q;
+      hist[q] += 1;
     }
   }
 
@@ -280,13 +284,28 @@ function computeSpectrogram(songId: number, mono: Float32Array, frames: number, 
   for (let h = 0; h < histBins; h++) {
     accum += hist[h];
     if (accum >= targetRank) {
-      p998Db = histMin + ((h + 0.5) / histBins) * (histMax - histMin);
+      p998Db = histMin + h * binToDbStep;
       break;
     }
   }
   const refMaxDb = Math.max(-28, Math.min(6, p998Db + 2));
   const refMinDb = refMaxDb - 74;
   const invRange = 1.0 / (refMaxDb - refMinDb);
+
+  // Precompute 256-entry RGBA LUT mapping quantized dB bin -> output RGBA directly
+  const qLut = new Uint8Array(256 * 4);
+  for (let q = 0; q < 256; q++) {
+    const db = histMin + q * binToDbStep;
+    let norm = (db - refMinDb) * invRange;
+    if (norm < 0) norm = 0;
+    else if (norm > 1) norm = 1;
+    const lutIdx = Math.round(norm * 255) * 4;
+    const o = q * 4;
+    qLut[o] = LUT[lutIdx];
+    qLut[o + 1] = LUT[lutIdx + 1];
+    qLut[o + 2] = LUT[lutIdx + 2];
+    qLut[o + 3] = LUT[lutIdx + 3];
+  }
 
   const tiles: SpectrogramTileTransfer[] = [];
   const transfers: Transferable[] = [];
@@ -304,16 +323,12 @@ function computeSpectrogram(songId: number, mono: Float32Array, frames: number, 
       const dstOffset = destRow * SPEC_WIDTH * 4;
 
       for (let x = 0; x < SPEC_WIDTH; x++) {
-        const db = dbGrid[srcOffset + x];
-        let norm = (db - refMinDb) * invRange;
-        if (norm < 0) norm = 0;
-        else if (norm > 1) norm = 1;
-        const lutIdx = Math.round(norm * 255) * 4;
+        const lutIdx = dbGrid[srcOffset + x] * 4;
         const p = dstOffset + x * 4;
-        pixels[p] = LUT[lutIdx];
-        pixels[p + 1] = LUT[lutIdx + 1];
-        pixels[p + 2] = LUT[lutIdx + 2];
-        pixels[p + 3] = LUT[lutIdx + 3];
+        pixels[p] = qLut[lutIdx];
+        pixels[p + 1] = qLut[lutIdx + 1];
+        pixels[p + 2] = qLut[lutIdx + 2];
+        pixels[p + 3] = qLut[lutIdx + 3];
       }
     }
 

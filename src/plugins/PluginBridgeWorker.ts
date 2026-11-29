@@ -1,8 +1,26 @@
 // PluginBridge.swift ported to run synchronously inside the Lua Web Worker against a chart snapshot.
 // Mutations stay isolated inside the Worker and are committed back to the main thread in 1 Undo step on completion.
 
-import { Beat, gcdInt } from '../core/Beat';
+import { Beat } from '../core/Beat';
 import { TimeMap } from '../core/ChartModel';
+import {
+  BULK_HOLDS_TAG,
+  BULK_WIPES_TAG,
+  NULL_JSON,
+  argFlag,
+  argInt,
+  argNum,
+  argText,
+  beatToTriple,
+  clampBridgeInt,
+  encodeBridgeResult,
+  makePluginBeat,
+  noteTailBeat,
+  noteTypeCode,
+  parseBridgeArgs,
+  resolveNoteIndex,
+  sortNoteIDs,
+} from './PluginBridgeShared';
 import type {
   PluginPromptAnswer,
   PluginPromptRequest,
@@ -54,10 +72,6 @@ export interface BridgeCallbacks {
   onLog?: (chunk: string) => void;
   onNotice?: (msg: string) => void;
 }
-
-const NULL_JSON = '[null]';
-const BULK_HOLDS_TAG = '@@BM_ADD_HOLDS@@';
-const BULK_WIPES_TAG = '@@MSE_ADD_WIPES@@';
 
 export class PluginBridgeWorker {
   readonly pluginName: string;
@@ -141,111 +155,59 @@ export class PluginBridgeWorker {
   // MARK: - Beat / coercion helpers (PluginBridge.swift)
 
   static makeBeat(m: number, n: number, d: number): Beat {
-    if (!Number.isFinite(m) || !Number.isFinite(n) || !Number.isFinite(d) || d < 1) {
-      return Beat.zero;
-    }
-    if (d > 4_194_304 || Math.abs(m) > 100_000 || Math.abs(n) > 4_000_000_000) {
-      const v = Math.max(-100_000, Math.min(100_000, m + n / d));
-      return PluginBridgeWorker.reduced(Math.round(v * 1_048_576), 1_048_576);
-    }
-    const mi = Math.trunc(m);
-    const ni = Math.trunc(n);
-    const di = Math.trunc(d);
-    return PluginBridgeWorker.reduced(mi * di + ni, di);
-  }
-
-  private static reduced(t: number, d: number): Beat {
-    const g = gcdInt(t, d);
-    return Beat.ticks(Math.trunc(t / g), Math.trunc(d / g));
+    return makePluginBeat(m, n, d);
   }
 
   private parseArgs(s: string): unknown[] {
-    try {
-      const parsed: unknown = JSON.parse(s);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    return parseBridgeArgs(s);
   }
 
   private num(a: unknown[], i: number): number {
-    const v = a[i];
-    if (typeof v === 'number' && Number.isFinite(v)) return v;
-    if (typeof v === 'boolean') return v ? 1 : 0;
-    return 0;
+    return argNum(a, i);
   }
 
   private intv(a: unknown[], i: number): number {
-    const d = this.num(a, i);
-    if (!Number.isFinite(d)) return 0;
-    return Math.trunc(Math.max(-1_000_000_000, Math.min(1_000_000_000, d)));
+    return argInt(a, i);
   }
 
   private text(a: unknown[], i: number): string {
-    const v = a[i];
-    return typeof v === 'string' ? v : '';
+    return argText(a, i);
   }
 
   private flag(a: unknown[], i: number): boolean {
-    const v = a[i];
-    if (typeof v === 'boolean') return v;
-    if (typeof v === 'number') return v !== 0;
-    return false;
+    return argFlag(a, i);
   }
 
   private clampInt(v: number, lo: number, hi: number): number {
-    if (!Number.isFinite(v)) return lo;
-    return Math.trunc(Math.max(lo, Math.min(hi, Math.round(v))));
+    return clampBridgeInt(v, lo, hi);
   }
 
   private json(v: unknown): string {
-    try {
-      return JSON.stringify([v === undefined ? null : v]);
-    } catch {
-      return NULL_JSON;
-    }
+    return encodeBridgeResult(v);
   }
 
   private beatArr(b: Beat): SerializedBeat {
-    return [b.m, b.n, b.d];
+    return beatToTriple(b);
   }
 
   // MARK: - Note lookup & mutation tracking
 
   private noteIndex(idText: string): number | null {
-    if (!/^-?\d+$/.test(idText)) return null;
-    const u = Number.parseInt(idText, 10);
-    const cached = this.indexMap.get(u);
-    if (cached !== undefined && cached < this.notes.length && this.notes[cached].id === u) {
-      return cached;
-    }
-    this.indexMap.clear();
-    for (let i = 0; i < this.notes.length; i++) {
-      this.indexMap.set(this.notes[i].id, i);
-    }
-    return this.indexMap.get(u) ?? null;
+    return resolveNoteIndex(idText, this.notes, this.indexMap);
   }
 
   private sortedIDs(): number[] {
     if (this.sortedCache) return this.sortedCache;
-    const ids = [...this.notes]
-      .sort((x, y) => {
-        const c = Beat.compare(x.beat, y.beat);
-        return c !== 0 ? c : x.x - y.x;
-      })
-      .map((n) => n.id);
-    this.sortedCache = ids;
-    return ids;
+    this.sortedCache = sortNoteIDs(this.notes);
+    return this.sortedCache;
   }
 
   private tailBeat(n: WorkerNote): Beat {
-    const last = n.segs[n.segs.length - 1];
-    return last ? n.beat.add(last.beat) : n.beat;
+    return noteTailBeat(n);
   }
 
   private typeCode(n: WorkerNote): number {
-    if (n.segs.length > 0 || this.pendingSlides.has(n.id)) return 2048;
-    return n.type === 4 ? 1024 : 1;
+    return noteTypeCode(n, this.pendingSlides);
   }
 
   private touch(): void {

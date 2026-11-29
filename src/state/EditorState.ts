@@ -37,6 +37,11 @@ import type {
 } from '../plugins/PluginTypes';
 import { DesignScreen, NoteHeightConstants, UIAdjustConstants } from './EditorConstants';
 import { EditorSessionStorage, type SessionSaveResult } from './EditorSessionStorage';
+import {
+  computeDuplicateSegBeatFixes,
+  findFirstOverlapBeat,
+  findOverflowNotes,
+} from './ChartReviewTools';
 
 export type EditTool =
   | 'unselected' // EditorState.swift :: EditTool.unselected
@@ -320,7 +325,8 @@ export class EditorState {
 
   // Cached FX map
   private fxCache: EffectMap = EffectMap.none;
-  private fxKey = '';
+  private fxRevision = 0;
+  private fxBuiltRevision = -1;
 
   // Cached totalSec / minSec
   private totalCache = 1.0; // EditorState.swift :: EditorState.totalCache
@@ -384,9 +390,9 @@ export class EditorState {
     modifySlideID: NoteID | null;
     modifySegIndex: number | null;
   } | null = null;
-
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
+  private prevRedoStack: Snapshot[] | null = null;
 
   // Subscribers for React UI + Canvas frames
   private uiListeners = new Set<() => void>();
@@ -583,7 +589,6 @@ export class EditorState {
     this._noteHeightScale = NoteHeightConstants.clamp(v);
     EditorState.writeStoredSetting('editor.noteHeightScale', this._noteHeightScale);
     this.emitUI();
-    this.emitFrame();
   }
 
   get bgDim(): number { return this._bgDim; }
@@ -997,11 +1002,7 @@ export class EditorState {
 
   get fxEffectMap(): EffectMap {
     // EditorState+FX.swift :: EditorState.fxEffectMap
-    const key =
-      this.chart.effects.map((e) => `${e.beat.label}:${e.kind}:${e.value}`).join('|') +
-      '::' +
-      this.chart.times.map((t) => `${t.beat.label}:${t.bpm}`).join('|');
-    if (this.fxKey === key) return this.fxCache;
+    if (this.fxBuiltRevision === this.fxRevision) return this.fxCache;
     const events: EffectEvent[] = [...this.chart.effects]
       .sort((a, b) => Beat.compare(a.beat, b.beat))
       .map((e) => ({
@@ -1010,7 +1011,7 @@ export class EditorState {
         jumpMs: e.kind === 'jump' ? e.value : 0,
       }));
     this.fxCache = EffectMap.make(events);
-    this.fxKey = key;
+    this.fxBuiltRevision = this.fxRevision;
     return this.fxCache;
   }
 
@@ -1211,7 +1212,7 @@ export class EditorState {
 
   setViewBeat(b: number): void {
     this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat); // EditorState.swift :: EditorState.setViewBeat(_:)
-    this.emitUI();
+    this.emitFrame();
   }
 
   scrollViewBeat(b: number): void {
@@ -1251,20 +1252,20 @@ export class EditorState {
   zoomIn(): void {
     // EditorState.swift :: EditorState.zoomIn()
     this.zoomLevel = Math.min(EditorState.zoomCount - 1, Math.floor(this.zoomLevel) + 1);
-    this.emitUI();
+    this.emitFrame();
   }
 
   zoomOut(): void {
     // EditorState.swift :: EditorState.zoomOut()
     this.zoomLevel = Math.max(0, Math.ceil(this.zoomLevel) - 1);
-    this.emitUI();
+    this.emitFrame();
   }
 
   pinchZoom(startVisibleBeats: number, scale: number): void {
     // EditorState.swift :: EditorState.pinchZoom(startVisibleBeats:scale:)
     if (!Number.isFinite(scale) || scale <= 0.01) return;
     this.zoomLevel = EditorState.levelForVisibleBeats(startVisibleBeats / scale);
-    this.emitUI();
+    this.emitFrame();
   }
 
   setSpeed(v: number): void {
@@ -1377,6 +1378,7 @@ export class EditorState {
     const snap = this.chart.cloneForSnapshot();
     this.undoStack.push(snap);
     if (this.undoStack.length > 60) this.undoStack.shift(); // EditorState.swift :: pushUndo cap 60
+    this.prevRedoStack = this.redoStack;
     this.redoStack = [];
     this.undoCount = this.undoStack.length;
     this.redoCount = 0;
@@ -1386,7 +1388,12 @@ export class EditorState {
     // EditorState.swift :: EditorState.dropLastUndo()
     if (this.undoStack.length === 0) return;
     this.undoStack.pop();
+    if (this.prevRedoStack !== null) {
+      this.redoStack = this.prevRedoStack;
+      this.prevRedoStack = null;
+    }
     this.undoCount = this.undoStack.length;
+    this.redoCount = this.redoStack.length;
   }
 
   private guardPluginEditing(showNotice = true): boolean {
@@ -1402,6 +1409,7 @@ export class EditorState {
     if (this.guardPluginEditing()) return;
     const s = this.undoStack.pop();
     if (!s) return;
+    this.prevRedoStack = null;
     this.modifySegIndex = null;
     this.redoStack.push(this.chart.cloneForSnapshot());
     this.chart.notes = s.notes;
@@ -1417,6 +1425,7 @@ export class EditorState {
     if (this.guardPluginEditing()) return;
     const s = this.redoStack.pop();
     if (!s) return;
+    this.prevRedoStack = null;
     this.modifySegIndex = null;
     this.undoStack.push(this.chart.cloneForSnapshot());
     this.chart.notes = s.notes;
@@ -1429,7 +1438,9 @@ export class EditorState {
 
   chartChanged(): void {
     // EditorState.swift :: EditorState.chartChanged()
+    this.prevRedoStack = null;
     this.chart.bumpNotesRevision();
+    this.fxRevision += 1;
     this.pruneSelection();
     this.timeMap = new TimeMap(this.chart.times);
     this.keyDirty = true;
@@ -1801,26 +1812,7 @@ export class EditorState {
 
   overflowNotes(): { count: number; firstBeat: Beat | null } {
     // EditorState+Meta.swift :: EditorState.overflowNotes()
-    let count = 0;
-    let first: Beat | null = null;
-    for (const n of this.chart.notes) {
-      const half = n.w / 2;
-      let bad = n.x - half < 0 || n.x + half > 255;
-      if (!bad) {
-        for (const s of n.segs) {
-          const ax = n.x + s.x;
-          if (ax - half < 0 || ax + half > 255) {
-            bad = true;
-            break;
-          }
-        }
-      }
-      if (bad) {
-        count += 1;
-        if (!first || Beat.compare(n.beat, first) < 0) first = n.beat;
-      }
-    }
-    return { count, firstBeat: first };
+    return findOverflowNotes(this.chart.notes);
   }
 
   fixOverflowNotes(): void {
@@ -1884,141 +1876,17 @@ export class EditorState {
     if (beat) {
       if (this.isPlaying) this.pause();
       this.setViewBeat(beat.value);
+      this.emitUI();
     } else {
       this.reviewNoticeTick += 1;
       this.emitUI();
     }
   }
 
-  /**
-   * 各スライドの中継点 (seg) 配列全体でタイミング (beat) が重複しているものを検出し、
-   * 後ろに出現した中継点へ +1/65536 拍ずつ加算して一括修正する。
-   * - 3点以上の重複や加算後の衝突も連番で回避する
-   * - 始点 [0, 0, 1] 自体は重複対象に含めない (seg 同士の重複のみ対象)
-   * - 非隣接の重複 (折り返し・逆走スライド等) も含め、スライド内すべての seg の beat を一意にする
-   */
   fixDuplicateSegBeats(): void {
     this.popup = 'none';
     if (this.guardPluginEditing()) return;
-    const STEP_DEN = 65_536; // 2^16
-    const STEP_DEN_BIG = 65_536n;
-    const MAX_EXACT_DEN_BIG = 1_099_511_627_776n; // 2^40 (Beat.ts :: commonDen upper bound)
-    const MAX_SAFE_INT_BIG = BigInt(Number.MAX_SAFE_INTEGER);
-
-    const gcdBig = (a: bigint, b: bigint): bigint => {
-      let x = a < 0n ? -a : a;
-      let y = b < 0n ? -b : b;
-      while (y !== 0n) {
-        const t = x % y;
-        x = y;
-        y = t;
-      }
-      return x === 0n ? 1n : x;
-    };
-
-    const canonicalParts = (b: Beat): { m: number; n: number; d: number; key: string } => {
-      const d = Math.max(1, b.d);
-      if (b.n === 0) {
-        return { m: b.m, n: 0, d: 1, key: `${b.m}:0/1` };
-      }
-      let m0 = b.m;
-      let rem = b.n;
-      if (rem < 0 || rem >= d) {
-        const q = Math.floor(rem / d);
-        m0 += q;
-        rem -= q * d;
-      }
-      if (rem === 0) {
-        return { m: m0, n: 0, d: 1, key: `${m0}:0/1` };
-      }
-      const g = gcdInt(rem, d);
-      const n0 = rem / g;
-      const d0 = d / g;
-      return { m: m0, n: n0, d: d0, key: `${m0}:${n0}/${d0}` };
-    };
-
-    const addStep = (m0: number, n0: number, d0: number, step: number): { beat: Beat; key: string } => {
-      if (d0 === 1) {
-        const q = Math.floor(step / STEP_DEN);
-        const rem = step - q * STEP_DEN;
-        const m1 = m0 + q;
-        if (rem === 0) return { beat: new Beat(m1, 0, 1), key: `${m1}:0/1` };
-        const g = gcdInt(rem, STEP_DEN);
-        const n1 = rem / g;
-        const d1 = STEP_DEN / g;
-        return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
-      }
-      if (STEP_DEN % d0 === 0) {
-        const scale = STEP_DEN / d0;
-        const num = n0 * scale + step;
-        const q = Math.floor(num / STEP_DEN);
-        const rem = num - q * STEP_DEN;
-        const m1 = m0 + q;
-        if (rem === 0) return { beat: new Beat(m1, 0, 1), key: `${m1}:0/1` };
-        const g = gcdInt(rem, STEP_DEN);
-        const n1 = rem / g;
-        const d1 = STEP_DEN / g;
-        return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
-      }
-      const g = gcdInt(d0, STEP_DEN);
-      const oddPart = d0 / g;
-      const lBig = BigInt(oddPart) * STEP_DEN_BIG;
-      const absM = BigInt(Math.abs(m0) + 1);
-      if (lBig <= MAX_EXACT_DEN_BIG && absM * lBig <= MAX_SAFE_INT_BIG) {
-        const fracBig = BigInt(n0) * BigInt(STEP_DEN / g) + BigInt(step) * BigInt(oddPart);
-        const carry = fracBig / lBig;
-        const remBig = fracBig % lBig;
-        const m1 = m0 + Number(carry);
-        if (remBig === 0n) return { beat: new Beat(m1, 0, 1), key: `${m1}:0/1` };
-        const gg = gcdBig(remBig, lBig);
-        const n1 = Number(remBig / gg);
-        const d1 = Number(lBig / gg);
-        return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
-      }
-      // 分母が極端に大きい非2冪分数のみ 1/65536 拍単位へ丸めてから step を加算する
-      const baseNum = Math.round((n0 / d0) * STEP_DEN) + step;
-      const q = Math.floor(baseNum / STEP_DEN);
-      const rem = baseNum - q * STEP_DEN;
-      const m1 = m0 + q;
-      if (rem === 0) return { beat: new Beat(m1, 0, 1), key: `${m1}:0/1` };
-      const rg = gcdInt(rem, STEP_DEN);
-      const n1 = rem / rg;
-      const d1 = STEP_DEN / rg;
-      return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
-    };
-
-    const updates: { noteIdx: number; segIdx: number; beat: Beat }[] = [];
-    let affectedSlides = 0;
-
-    const notes = this.chart.notes;
-    for (let ni = 0; ni < notes.length; ni++) {
-      const segs = notes[ni].segs;
-      if (segs.length < 2) continue;
-
-      const seen = new Set<string>();
-      const nextStep = new Map<string, number>();
-      let slideChanged = false;
-
-      for (let si = 0; si < segs.length; si++) {
-        const base = canonicalParts(segs[si].beat);
-        if (!seen.has(base.key)) {
-          seen.add(base.key);
-          continue;
-        }
-        let k = nextStep.get(base.key) ?? 1;
-        let shifted = addStep(base.m, base.n, base.d, k);
-        while (seen.has(shifted.key)) {
-          k += 1;
-          shifted = addStep(base.m, base.n, base.d, k);
-        }
-        seen.add(shifted.key);
-        nextStep.set(base.key, k + 1);
-        updates.push({ noteIdx: ni, segIdx: si, beat: shifted.beat });
-        slideChanged = true;
-      }
-
-      if (slideChanged) affectedSlides += 1;
-    }
+    const { updates, affectedSlides } = computeDuplicateSegBeatFixes(this.chart.notes);
 
     if (updates.length === 0) {
       this.reviewNoticeTick += 1;
@@ -2038,30 +1906,7 @@ export class EditorState {
 
   private firstOverlapBeat(): Beat | null {
     // EditorState+Meta.swift :: EditorState.firstOverlapBeat()
-    const minGap = 1.0;
-    const taps: { beat: Beat; left: number; right: number }[] = [];
-    for (const n of this.chart.notes) {
-      if (isSlideNote(n) || isWipeNote(n)) continue;
-      const half = n.w / 2;
-      taps.push({ beat: n.beat, left: n.x - half, right: n.x + half });
-    }
-    taps.sort((a, b) => {
-      const c = Beat.compare(a.beat, b.beat);
-      return c !== 0 ? c : a.left - b.left;
-    });
-    let i = 0;
-    while (i < taps.length) {
-      const beat = taps[i].beat;
-      let maxRight = taps[i].right;
-      let j = i + 1;
-      while (j < taps.length && taps[j].beat.equals(beat)) {
-        if (taps[j].left - maxRight < minGap) return beat;
-        maxRight = Math.max(maxRight, taps[j].right);
-        j += 1;
-      }
-      i = j;
-    }
-    return null;
+    return findFirstOverlapBeat(this.chart.notes);
   }
 
   loadChartJSON(jsonText: string, mcName = 'chart.mc'): void {
@@ -2073,6 +1918,7 @@ export class EditorState {
     this.chart = parsed;
     this.noteIndexCache = new NoteIndex();
     this.noteIndexRevision = -1;
+    this.fxRevision += 1;
     this.memoID = -1;
     this.memoPos = -1;
     this.keyDirty = true;
@@ -2084,6 +1930,7 @@ export class EditorState {
     }
     this.undoStack = [];
     this.redoStack = [];
+    this.prevRedoStack = null;
     this.undoCount = 0;
     this.redoCount = 0;
     this.selectedIDs = new Set();
@@ -2616,7 +2463,7 @@ export class EditorState {
     if (delta.equals(Beat.zero)) return orig;
     const b = orig.add(delta);
     if (this.resnapExistingNotes) return b;
-    const g = gcdIntPos(b.numerator, b.d);
+    const g = gcdInt(b.numerator, b.d);
     return Beat.ticks(b.numerator / g, b.d / g);
   }
 
@@ -3837,15 +3684,4 @@ export class EditorState {
     this.chart.effects.splice(idx, 1);
     this.chartChanged();
   }
-}
-
-function gcdIntPos(a: number, b: number): number {
-  let x = Math.abs(Math.trunc(a));
-  let y = Math.abs(Math.trunc(b));
-  while (y !== 0) {
-    const t = x % y;
-    x = y;
-    y = t;
-  }
-  return x === 0 ? 1 : x;
 }

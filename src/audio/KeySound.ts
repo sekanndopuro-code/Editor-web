@@ -73,7 +73,10 @@ export class KeySound {
 
   /** KeySound.swift :: KeySound.prepare() */
   prepare(): void {
-    if (this.ensureConfigured()) void this.load(this._soundId);
+    if (this.ensureConfigured()) {
+      this.failed.delete(this._soundId);
+      void this.load(this._soundId);
+    }
   }
 
   private ensureConfigured(): boolean {
@@ -118,6 +121,7 @@ export class KeySound {
   async preview(): Promise<void> {
     unlockAudioContext(); // ユーザー操作の中で同期的に解除する
     if (!this.ensureConfigured()) return;
+    this.failed.delete(this._soundId);
     await this.load(this._soundId);
     this.playNow();
   }

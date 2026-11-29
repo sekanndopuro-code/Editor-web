@@ -126,13 +126,14 @@ function produceOneChunk(s: ActiveSession): {
       const idx = Math.floor(s.srcPos);
       if (idx + 1 >= s.srcBufCount && !s.srcEOF) {
         if (idx > 0) {
-          const rest = Math.max(0, s.srcBufCount - idx);
+          const consumed = Math.min(idx, s.srcBufCount);
+          const rest = s.srcBufCount - consumed;
           if (rest > 0) {
-            s.srcBufL.copyWithin(0, idx, s.srcBufCount);
-            s.srcBufR.copyWithin(0, idx, s.srcBufCount);
+            s.srcBufL.copyWithin(0, consumed, s.srcBufCount);
+            s.srcBufR.copyWithin(0, consumed, s.srcBufCount);
           }
           s.srcBufCount = rest;
-          s.srcPos -= idx;
+          s.srcPos -= consumed;
         }
         const pull = Math.min(8192, SRC_BUF_CAP - s.srcBufCount);
         if (pull > 0) {
@@ -164,13 +165,14 @@ function produceOneChunk(s: ActiveSession): {
 
     const drop = Math.floor(s.srcPos);
     if (drop > 0) {
-      const keep = Math.max(0, s.srcBufCount - drop);
+      const consumed = Math.min(drop, s.srcBufCount);
+      const keep = s.srcBufCount - consumed;
       if (keep > 0) {
-        s.srcBufL.copyWithin(0, drop, s.srcBufCount);
-        s.srcBufR.copyWithin(0, drop, s.srcBufCount);
+        s.srcBufL.copyWithin(0, consumed, s.srcBufCount);
+        s.srcBufR.copyWithin(0, consumed, s.srcBufCount);
       }
       s.srcBufCount = keep;
-      s.srcPos -= drop;
+      s.srcPos -= consumed;
     }
   }
 

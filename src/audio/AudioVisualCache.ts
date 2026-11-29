@@ -79,6 +79,9 @@ function closeSpectrogramData(data: SpectrogramData | null): void {
       } catch {
         // Ignore already-closed bitmap
       }
+    } else if (tile.image instanceof HTMLCanvasElement) {
+      tile.image.width = 0;
+      tile.image.height = 0;
     }
   }
 }
@@ -191,6 +194,9 @@ export class AudioVisualCache {
         this.clearTimers();
         this.waveformRequested = false;
         this.spectrogramRequested = false;
+        this.songSent = false;
+        this.worker?.terminate();
+        this.worker = null;
       };
     }
     return this.worker;
@@ -248,34 +254,45 @@ export class AudioVisualCache {
 
     if (msg.type === 'spectrogram') {
       const expectedId = msg.songId;
-      void Promise.all(msg.tiles.map((t) => decodeTile(t))).then((tiles) => {
-        if (expectedId !== this.songId) {
-          for (const tile of tiles) {
-            if (isImageBitmap(tile.image)) {
-              try {
-                tile.image.close();
-              } catch {
-                // Ignore
+      void Promise.all(msg.tiles.map((t) => decodeTile(t)))
+        .then((tiles) => {
+          if (expectedId !== this.songId) {
+            for (const tile of tiles) {
+              if (isImageBitmap(tile.image)) {
+                try {
+                  tile.image.close();
+                } catch {
+                  // Ignore
+                }
+              } else if (tile.image instanceof HTMLCanvasElement) {
+                tile.image.width = 0;
+                tile.image.height = 0;
               }
             }
+            return;
           }
-          return;
-        }
-        const hadPendingNotice = this.specToastTimer === null;
-        this.clearTimers();
-        closeSpectrogramData(this.spectrogram);
-        this.spectrogram = {
-          duration: msg.duration,
-          width: msg.width,
-          rowsPerSec: msg.rowsPerSec,
-          tiles,
-        };
-        this.spectrogramRequested = false;
-        if (hadPendingNotice) {
-          this.onStatus?.('スペクトログラムの準備ができました');
-        }
-        this.onReady();
-      });
+          const hadPendingNotice = this.specToastTimer === null;
+          this.clearTimers();
+          closeSpectrogramData(this.spectrogram);
+          this.spectrogram = {
+            duration: msg.duration,
+            width: msg.width,
+            rowsPerSec: msg.rowsPerSec,
+            tiles,
+          };
+          this.spectrogramRequested = false;
+          if (hadPendingNotice) {
+            this.onStatus?.('スペクトログラムの準備ができました');
+          }
+          this.onReady();
+        })
+        .catch((err) => {
+          console.error('スペクトログラムタイルの生成エラー:', err);
+          if (expectedId === this.songId) {
+            this.clearTimers();
+            this.spectrogramRequested = false;
+          }
+        });
     }
   }
 }

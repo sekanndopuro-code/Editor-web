@@ -228,7 +228,9 @@ export function drawEffects(ctx: CanvasRenderingContext2D, g: LaneGeo, s: Editor
     ctx.stroke();
     ctx.restore();
 
-    const items = [...row.items].sort((a, b) => (a.kind === 'scroll' && b.kind !== 'scroll' ? -1 : 0));
+    const items = [...row.items].sort(
+      (a, b) => (a.kind === 'scroll' ? 0 : 1) - (b.kind === 'scroll' ? 0 : 1)
+    );
     const text = items.map((e) => `${e.kind} ${formatEffectValue(e.value)}`).join(' ');
     const fs = s.compactLayout ? 16 : 11; // Renderers.swift :: LaneRenderer.drawEffects
     const dy = s.compactLayout ? 13 : 9; // Renderers.swift :: LaneRenderer.drawEffects

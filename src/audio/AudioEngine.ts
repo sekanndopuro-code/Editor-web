@@ -28,15 +28,33 @@ export function unlockAudioContext(): void {
     const ctx = getSharedAudioContext();
     const state = ctx.state as string;
     if (state === 'suspended' || state === 'interrupted') {
-      void ctx.resume();
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') audioUnlocked = true;
+        })
+        .catch(() => {
+          // Ignore resume rejection outside user gesture
+        });
+    } else if (state === 'running') {
+      audioUnlocked = true;
     }
     if (!audioUnlocked) {
-      audioUnlocked = true;
       const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(ctx.destination);
+      src.onended = () => {
+        try {
+          src.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
       src.start(0);
+      if (ctx.state === 'running') {
+        audioUnlocked = true;
+      }
     }
   } catch {
     // Ignore unlock errors when AudioContext cannot be initialized yet
@@ -52,6 +70,13 @@ function isOggHeader(data: Uint8Array): boolean {
     data[2] === 0x67 &&
     data[3] === 0x53
   );
+}
+
+class SongValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SongValidationError';
+  }
 }
 
 /**
@@ -106,10 +131,10 @@ export class SongPCM {
     try {
       const buffer = await ctx.decodeAudioData(arrayCopy);
       if (buffer.length <= 0 || buffer.sampleRate <= 0) {
-        throw new Error('音源にデータがありません');
+        throw new SongValidationError('音源にデータがありません');
       }
       if (buffer.length > SongPCM.maxFrames) {
-        throw new Error('曲が長すぎます (20分まで)');
+        throw new SongValidationError('曲が長すぎます (20分まで)');
       }
       const left = buffer.getChannelData(0);
       const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
@@ -117,6 +142,9 @@ export class SongPCM {
       const info = `Web Audio API で展開 (${Math.round(buffer.sampleRate)} Hz・${buffer.numberOfChannels}ch・${ms} ms)`;
       return new SongPCM(left, right, buffer.length, buffer.sampleRate, info, buffer);
     } catch (err) {
+      if (err instanceof SongValidationError) {
+        throw new Error(err.message);
+      }
       firstError = err;
     }
 
@@ -171,6 +199,7 @@ export class GameAudio {
   private static readonly queueAheadSec = 0.85;
   private static readonly rapidSwitchWindowMs = 250;
   private static readonly rapidSwitchDebounceMs = 60;
+  private static readonly fadeOutSec = 0.004;
 
   readonly song: SongPCM;
   rate = 1.0;
@@ -180,6 +209,7 @@ export class GameAudio {
 
   private readonly ctx: AudioContext;
   private readonly gainNode: GainNode;
+  private sessionGain: GainNode | null = null;
   private readonly activeSources = new Set<AudioBufferSourceNode>();
   private volume = 1.0;
   private playing = false;
@@ -191,13 +221,16 @@ export class GameAudio {
   private anchorCtxTime = 0;
   private hostToCtxOffset = 0;
 
-  // Worker streaming & rapid-switch debouncing (rate < 1.0)
+  // Worker streaming & rapid-switch debouncing (rate < 1.0).
+  // Lazily initialized on first rate < 1.0 playback to avoid doubling PCM RAM on iPad Safari.
   private worker: Worker | null = null;
   private songSentToWorker = false;
   private workerWarmed = false;
   private debounceTimer: number | null = null;
   private lastStretchedBeginAtMs = 0;
   private pendingSongTime = 0;
+  private stretchOriginCtxTime = 0;
+  private totalStretchedFrames = 0;
   private nextChunkCtxTime = 0;
   private receivedChunks = 0;
   private lastRequestedSeq = 0;
@@ -210,7 +243,6 @@ export class GameAudio {
     this.gainNode = this.ctx.createGain();
     this.gainNode.gain.value = this.volume;
     this.gainNode.connect(this.ctx.destination);
-    this.ensureWorker();
   }
 
   get outputLatency(): number {
@@ -261,11 +293,10 @@ export class GameAudio {
     // EditorState.swift :: applyVolumes / engineAudio?.setVolume
     const clamped = Math.min(Math.max(v, 0), 1);
     this.volume = clamped;
-    this.gainNode.gain.value = clamped;
     try {
-      this.gainNode.gain.setValueAtTime(clamped, this.ctx.currentTime);
+      this.gainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.008);
     } catch {
-      // Ignore if AudioContext is closed
+      this.gainNode.gain.value = clamped;
     }
   }
 
@@ -279,6 +310,11 @@ export class GameAudio {
       };
       this.worker.onerror = (err) => {
         console.error('Rubber Band Worker エラー:', err);
+        this.worker?.terminate();
+        this.worker = null;
+        this.songSentToWorker = false;
+        this.workerWarmed = false;
+        this.halt();
       };
     }
     if (!this.songSentToWorker) {
@@ -298,6 +334,14 @@ export class GameAudio {
       this.worker.postMessage(msg, transfers);
     }
     return this.worker;
+  }
+
+  private createSessionGain(): GainNode {
+    const g = this.ctx.createGain();
+    g.gain.value = 1.0;
+    g.connect(this.gainNode);
+    this.sessionGain = g;
+    return g;
   }
 
   /**
@@ -325,29 +369,33 @@ export class GameAudio {
     this.minQueuedChunks = -1;
     this.refreshHostClock();
 
+    const sessionGain = this.createSessionGain();
+
     if (this.rate >= 0.999) {
       this.lastBeginWarm = true;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.song.audioBuffer;
-      src.connect(this.gainNode);
+      if (songTime < this.song.duration) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.song.audioBuffer;
+        src.connect(sessionGain);
 
-      if (songTime >= 0) {
-        if (songTime < this.song.duration) {
+        if (songTime >= 0) {
           src.start(startCtxTime, songTime);
+        } else {
+          src.start(startCtxTime + -songTime, 0);
         }
-      } else {
-        src.start(startCtxTime + -songTime, 0);
-      }
 
-      this.activeSources.add(src);
-      src.onended = () => {
-        this.activeSources.delete(src);
-        try {
-          src.disconnect();
-        } catch {
-          // Ignore disconnect errors
-        }
-      };
+        this.activeSources.add(src);
+        src.onended = () => {
+          this.activeSources.delete(src);
+          try {
+            src.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+        };
+      } else {
+        this.streamEOF = true;
+      }
     } else if (songTime >= this.song.duration) {
       this.lastBeginWarm = true;
       this.streamEOF = true;
@@ -362,6 +410,8 @@ export class GameAudio {
       this.stretcherActive = true;
       this.waitingFirstChunk = true;
       this.pendingSongTime = songTime;
+      this.stretchOriginCtxTime = 0;
+      this.totalStretchedFrames = 0;
       this.receivedChunks = 0;
       this.lastRequestedSeq = GameAudio.initialLookaheadChunks;
 
@@ -415,21 +465,33 @@ export class GameAudio {
       const startCtxTime = this.ctx.currentTime + 0.05;
       this.anchorCtxTime = startCtxTime;
       this.refreshHostClock();
-      this.nextChunkCtxTime =
+      this.stretchOriginCtxTime =
         this.pendingSongTime >= 0
           ? startCtxTime
           : startCtxTime + -this.pendingSongTime / this.rate;
+      this.totalStretchedFrames = 0;
+      this.nextChunkCtxTime = this.stretchOriginCtxTime;
     }
 
     if (msg.frames > 0) {
       const ctxRate = this.ctx.sampleRate;
+      const now = this.ctx.currentTime;
+      // Underrun recovery: shift the audio/chart timeline forward instead of playing late chunks on top of each other.
+      if (this.nextChunkCtxTime < now + 0.005) {
+        const shift = now + 0.02 - this.nextChunkCtxTime;
+        this.anchorCtxTime += shift;
+        this.stretchOriginCtxTime += shift;
+        this.nextChunkCtxTime += shift;
+      }
+
       const buf = this.ctx.createBuffer(2, msg.frames, ctxRate);
       buf.getChannelData(0).set(new Float32Array(msg.left));
       buf.getChannelData(1).set(new Float32Array(msg.right));
 
+      const targetGain = this.sessionGain ?? this.gainNode;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(this.gainNode);
+      src.connect(targetGain);
       this.activeSources.add(src);
       src.onended = () => {
         this.activeSources.delete(src);
@@ -440,7 +502,8 @@ export class GameAudio {
         }
       };
       src.start(this.nextChunkCtxTime);
-      this.nextChunkCtxTime += msg.frames / ctxRate;
+      this.totalStretchedFrames += msg.frames;
+      this.nextChunkCtxTime = this.stretchOriginCtxTime + this.totalStretchedFrames / ctxRate;
       this.receivedChunks += 1;
       if (this.receivedChunks >= GameAudio.initialLookaheadChunks) {
         this.reachedTarget = true;
@@ -492,7 +555,7 @@ export class GameAudio {
         this.minQueuedChunks =
           this.minQueuedChunks < 0 ? queued : Math.min(this.minQueuedChunks, queued);
       }
-      const queuedSec = this.nextChunkCtxTime - this.ctx.currentTime;
+      const queuedSec = Math.max(0, this.nextChunkCtxTime - this.ctx.currentTime);
       if (queuedSec < GameAudio.queueAheadSec) {
         const chunkSec = GameAudio.chunkOutFrames / this.ctx.sampleRate;
         const needAhead = Math.ceil(Math.max(0, GameAudio.queueAheadSec + 0.15 - queuedSec) / chunkSec);
@@ -534,7 +597,52 @@ export class GameAudio {
       const msg: RubberBandWorkerInMessage = { type: 'halt', gen: this.playGen };
       this.worker.postMessage(msg);
     }
-    for (const src of this.activeSources) {
+
+    const oldGain = this.sessionGain;
+    this.sessionGain = null;
+    const sources = Array.from(this.activeSources);
+    this.activeSources.clear();
+
+    const canFade = oldGain !== null && sources.length > 0 && this.ctx.state === 'running';
+    if (canFade) {
+      const now = this.ctx.currentTime;
+      const stopAt = now + GameAudio.fadeOutSec + 0.002;
+      try {
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+        oldGain.gain.linearRampToValueAtTime(0, now + GameAudio.fadeOutSec);
+      } catch {
+        // Ignore automation errors
+      }
+      for (const src of sources) {
+        try {
+          src.onended = () => {
+            try {
+              src.disconnect();
+            } catch {
+              // Ignore disconnect errors
+            }
+          };
+          src.stop(stopAt);
+        } catch {
+          try {
+            src.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+        }
+      }
+      window.setTimeout(() => {
+        try {
+          oldGain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      }, 30);
+      return;
+    }
+
+    for (const src of sources) {
       try {
         src.onended = null;
         src.stop();
@@ -547,7 +655,13 @@ export class GameAudio {
         // Ignore disconnect errors
       }
     }
-    this.activeSources.clear();
+    if (oldGain) {
+      try {
+        oldGain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    }
   }
 
   /** EditorState.swift :: engineAudio?.shutdown() */

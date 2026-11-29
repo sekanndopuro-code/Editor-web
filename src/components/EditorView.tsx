@@ -62,9 +62,10 @@ const FrameCanvas: React.FC<{
     const canvas = canvasRef.current;
     if (!canvas || width <= 0 || height <= 0) return;
     // 描画解像度の上限 (SETTING「描画の細かさ」)。端末の倍率がそれ以下ならそのまま。
+    // CSS transform: scale(designScale) による縮小・拡大後の物理ピクセル数に合わせる。
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = Math.min(deviceDpr, dprCap);
-    const backingScale = dpr * Math.max(1, designScale);
+    const backingScale = Math.max(0.5, dpr * designScale);
     const pw = Math.max(1, Math.round(width * backingScale));
     const ph = Math.max(1, Math.round(height * backingScale));
     if (canvas.width !== pw || canvas.height !== ph) {

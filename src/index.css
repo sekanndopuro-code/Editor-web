@@ -1,18 +1,56 @@
-/* Minimal base reset (replaces unused Tailwind CSS Preflight) */
+/* Base reset preserving Tailwind Preflight defaults (system sans-serif font, box-sizing, margins) */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  border: 0 solid;
+}
+
+html,
+:host {
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  tab-size: 4;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Hiragino Sans',
+    'Hiragino Kaku Gothic ProN', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+  font-feature-settings: normal;
+  font-variation-settings: normal;
 }
 
 h1,
 h2,
 h3,
 h4,
+h5,
+h6,
 p,
 figure,
-pre {
+pre,
+ul,
+ol,
+menu {
   margin: 0;
+}
+
+ul,
+ol,
+menu {
+  list-style: none;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
 }
 
 button,
@@ -20,20 +58,21 @@ input,
 select,
 textarea {
   font: inherit;
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+  letter-spacing: inherit;
   color: inherit;
+  background-color: transparent;
   margin: 0;
-}
-
-button {
-  background: transparent;
-  border: 0;
   padding: 0;
 }
 
 img,
 svg,
+video,
 canvas {
   display: block;
+  vertical-align: middle;
 }
 
 /* EditorView.swift :: EditorBackground (Color.black full-screen canvas base) */

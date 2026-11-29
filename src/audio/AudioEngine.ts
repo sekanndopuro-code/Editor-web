@@ -25,6 +25,17 @@ export function getSharedAudioContext(): AudioContext {
 /** Synchronously resume/unlock Web Audio inside user gesture handlers (required for iPad Safari) */
 export function unlockAudioContext(): void {
   try {
+    // iOS 17+ Safari: allow Web Audio playback even when hardware silent switch is on.
+    const nav = typeof navigator !== 'undefined'
+      ? (navigator as unknown as { audioSession?: { type?: string } })
+      : null;
+    if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+      try {
+        nav.audioSession.type = 'playback';
+      } catch {
+        // Ignore unsupported audioSession mutation
+      }
+    }
     const ctx = getSharedAudioContext();
     const state = ctx.state as string;
     if (state === 'suspended' || state === 'interrupted') {
@@ -40,6 +51,7 @@ export function unlockAudioContext(): void {
       audioUnlocked = true;
     }
     if (!audioUnlocked) {
+      audioUnlocked = true;
       const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -52,9 +64,6 @@ export function unlockAudioContext(): void {
         }
       };
       src.start(0);
-      if (ctx.state === 'running') {
-        audioUnlocked = true;
-      }
     }
   } catch {
     // Ignore unlock errors when AudioContext cannot be initialized yet
@@ -199,7 +208,6 @@ export class GameAudio {
   private static readonly queueAheadSec = 0.85;
   private static readonly rapidSwitchWindowMs = 250;
   private static readonly rapidSwitchDebounceMs = 60;
-  private static readonly fadeOutSec = 0.004;
 
   readonly song: SongPCM;
   rate = 1.0;
@@ -209,7 +217,6 @@ export class GameAudio {
 
   private readonly ctx: AudioContext;
   private readonly gainNode: GainNode;
-  private sessionGain: GainNode | null = null;
   private readonly activeSources = new Set<AudioBufferSourceNode>();
   private volume = 1.0;
   private playing = false;
@@ -293,10 +300,12 @@ export class GameAudio {
     // EditorState.swift :: applyVolumes / engineAudio?.setVolume
     const clamped = Math.min(Math.max(v, 0), 1);
     this.volume = clamped;
+    this.gainNode.gain.value = clamped;
     try {
-      this.gainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.008);
+      this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.gainNode.gain.setValueAtTime(clamped, this.ctx.currentTime);
     } catch {
-      this.gainNode.gain.value = clamped;
+      // Ignore if AudioContext is closed
     }
   }
 
@@ -336,14 +345,6 @@ export class GameAudio {
     return this.worker;
   }
 
-  private createSessionGain(): GainNode {
-    const g = this.ctx.createGain();
-    g.gain.value = 1.0;
-    g.connect(this.gainNode);
-    this.sessionGain = g;
-    return g;
-  }
-
   /**
    * EditorState.swift :: a.begin(chartTime: sec, offsetTotal: offSec)
    * Audio offset rule from ChartModel.swift :: ChartData.offsetMs:
@@ -369,14 +370,12 @@ export class GameAudio {
     this.minQueuedChunks = -1;
     this.refreshHostClock();
 
-    const sessionGain = this.createSessionGain();
-
     if (this.rate >= 0.999) {
       this.lastBeginWarm = true;
       if (songTime < this.song.duration) {
         const src = this.ctx.createBufferSource();
         src.buffer = this.song.audioBuffer;
-        src.connect(sessionGain);
+        src.connect(this.gainNode);
 
         if (songTime >= 0) {
           src.start(startCtxTime, songTime);
@@ -488,10 +487,9 @@ export class GameAudio {
       buf.getChannelData(0).set(new Float32Array(msg.left));
       buf.getChannelData(1).set(new Float32Array(msg.right));
 
-      const targetGain = this.sessionGain ?? this.gainNode;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(targetGain);
+      src.connect(this.gainNode);
       this.activeSources.add(src);
       src.onended = () => {
         this.activeSources.delete(src);
@@ -597,52 +595,7 @@ export class GameAudio {
       const msg: RubberBandWorkerInMessage = { type: 'halt', gen: this.playGen };
       this.worker.postMessage(msg);
     }
-
-    const oldGain = this.sessionGain;
-    this.sessionGain = null;
-    const sources = Array.from(this.activeSources);
-    this.activeSources.clear();
-
-    const canFade = oldGain !== null && sources.length > 0 && this.ctx.state === 'running';
-    if (canFade) {
-      const now = this.ctx.currentTime;
-      const stopAt = now + GameAudio.fadeOutSec + 0.002;
-      try {
-        oldGain.gain.cancelScheduledValues(now);
-        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
-        oldGain.gain.linearRampToValueAtTime(0, now + GameAudio.fadeOutSec);
-      } catch {
-        // Ignore automation errors
-      }
-      for (const src of sources) {
-        try {
-          src.onended = () => {
-            try {
-              src.disconnect();
-            } catch {
-              // Ignore disconnect errors
-            }
-          };
-          src.stop(stopAt);
-        } catch {
-          try {
-            src.disconnect();
-          } catch {
-            // Ignore disconnect errors
-          }
-        }
-      }
-      window.setTimeout(() => {
-        try {
-          oldGain.disconnect();
-        } catch {
-          // Ignore disconnect errors
-        }
-      }, 30);
-      return;
-    }
-
-    for (const src of sources) {
+    for (const src of this.activeSources) {
       try {
         src.onended = null;
         src.stop();
@@ -655,13 +608,7 @@ export class GameAudio {
         // Ignore disconnect errors
       }
     }
-    if (oldGain) {
-      try {
-        oldGain.disconnect();
-      } catch {
-        // Ignore disconnect errors
-      }
-    }
+    this.activeSources.clear();
   }
 
   /** EditorState.swift :: engineAudio?.shutdown() */

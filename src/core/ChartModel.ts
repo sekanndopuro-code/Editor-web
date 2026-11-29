@@ -1,5 +1,5 @@
 // ChartModel.swift :: Note / TimePoint / EffectPoint / TimeMap / ChartData (via 1.txt Phase 1)
-import { Beat } from './Beat';
+import { Beat, normalizeNumberInput } from './Beat';
 
 export type NoteID = number;
 
@@ -82,6 +82,19 @@ export function formatEffectValue(value: number): string {
     return String(Math.trunc(value));
   }
   return String(value);
+}
+
+const EFFECT_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Parse an effect (scroll / jump) numeric input, supporting both standard decimals and
+ * scientific notation (e.g. "-1e46", "1e32", "1.5e-3"), including full-width digits/signs/ｅ/Ｅ.
+ */
+export function parseEffectValue(raw: string): number | null {
+  const text = normalizeNumberInput(raw).replace(/[\uff25\uff45]/g, 'e');
+  if (!EFFECT_NUMBER_RE.test(text)) return null;
+  const v = Number(text);
+  return Number.isFinite(v) ? v : null;
 }
 
 /**

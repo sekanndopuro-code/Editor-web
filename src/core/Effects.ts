@@ -108,12 +108,14 @@ export class EffectMap {
       const te = k + 1 < this.starts.length ? this.starts[k + 1] : Infinity;
       const s = this.slopes[k];
       const b = this.bases[k];
+      if (!Number.isFinite(b) || !Number.isFinite(s)) continue;
       if (s === 0) { // Effects.swift :: EffectMap.timeRanges(p:_:)
         if (b >= lo && b <= hi) out.push({ lo: ts, hi: te });
         continue;
       }
       let t1 = ts + (lo - b) / s;
       let t2 = ts + (hi - b) / s;
+      if (!Number.isFinite(t1) || !Number.isFinite(t2)) continue;
       if (s < 0) {
         const tmp = t1;
         t1 = t2;

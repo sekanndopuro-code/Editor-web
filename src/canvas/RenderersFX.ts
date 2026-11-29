@@ -79,6 +79,8 @@ function fxNumberText(v: number): string {
   // RenderersFX.swift :: LaneRenderer.fxNumberText
   if (!Number.isFinite(v)) return '-';
   if (v === Math.round(v) && Math.abs(v) < 1e9) return String(Math.trunc(v));
+  const abs = Math.abs(v);
+  if (abs >= 1e9 || (abs > 0 && abs < 1e-3)) return String(v);
   let s = v.toFixed(3);
   while (s.endsWith('0')) s = s.slice(0, -1);
   if (s.endsWith('.')) s = s.slice(0, -1);

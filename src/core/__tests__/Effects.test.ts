@@ -64,4 +64,17 @@ describe('EffectMap', () => {
     expect(fx.timeRanges(Number.NaN, 5)).toEqual([]);
     expect(EffectMap.none.timeRanges(5, 2)).toEqual([]);
   });
+
+  it('handles extreme scientific-notation jump/scroll effects without producing NaN ranges', () => {
+    const fx = EffectMap.make([
+      { t: 1, scroll: null, jumpMs: -1e46 },
+      { t: 2, scroll: 1e32, jumpMs: 0 },
+      { t: 3, scroll: 1e300, jumpMs: 1e30 }, // product overflows Infinity
+    ]);
+    const ranges = fx.timeRanges(0, 5);
+    for (const r of ranges) {
+      expect(Number.isNaN(r.lo)).toBe(false);
+      expect(Number.isNaN(r.hi)).toBe(false);
+    }
+  });
 });

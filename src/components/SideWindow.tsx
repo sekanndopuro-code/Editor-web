@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { KeySound, NOTE_SOUND_OPTIONS } from '../audio/KeySound';
 import { Beat, normalizeNumberInput } from '../core/Beat';
-import { EffectKind, formatEffectValue } from '../core/ChartModel';
+import { EffectKind, formatEffectValue, parseEffectValue } from '../core/ChartModel';
 import { BACKGROUND_MAX_LONG_SIDE, prepareBackgroundImage } from '../core/ImageNormalize';
 import {
   DesignScreen,
@@ -682,7 +682,7 @@ const EffectWindowContent: React.FC<{
           <SideField
             value={valueText}
             onChange={setValueText}
-            placeholder={kind === 'scroll' ? '0.5 / -1' : '10000000'}
+            placeholder={kind === 'scroll' ? '0.5 / -1 / 1e32' : '1000 / -1e46'}
             fontBoost={fontBoost}
             hitExtra={hitExtra}
           />
@@ -698,8 +698,8 @@ const EffectWindowContent: React.FC<{
           }}
         >
           {kind === 'scroll'
-            ? 'scroll: その拍から、譜面の流れる速さが 値 倍になります (1 = 普通 / 0 = 止まる / マイナス = 逆走)。'
-            : 'jump: その拍になった瞬間、譜面が先へ一気に飛びます。値は ms で、1000 = 1 秒間に進む距離ぶん (そのときの scroll の値に比例: scroll 0 なら飛ばず、2 なら 2 倍飛びます)。'}
+            ? 'scroll: その拍から、譜面の流れる速さが 値 倍になります (1 = 普通 / 0 = 止まる / マイナス = 逆走・1e32 等の指数表記可)。'
+            : 'jump: その拍になった瞬間、譜面が先へ一気に飛びます。値は ms で、1000 = 1 秒間に進む距離ぶん (そのときの scroll の値に比例 / -1e46 等の指数表記可)。'}
         </div>
 
         <div style={{ display: 'flex', gap: 24 }}> {/* SideWindow.swift :: EffectWindowContent (spacing: 24) */}
@@ -708,11 +708,11 @@ const EffectWindowContent: React.FC<{
             fontBoost={fontBoost}
             hitExtra={hitExtra}
             onClick={() => {
-              const text = normalizeNumberInput(valueText);
               const b = Beat.parse(beatText);
-              const v = text.length > 0 ? Number(text) : NaN;
-              if (b && Number.isFinite(v)) {
+              const v = parseEffectValue(valueText);
+              if (b && v !== null) {
                 state.addOrReplaceEffect(b, kind, v);
+                setValueText(formatEffectValue(v));
                 const i = state.chart.effects.findIndex((e) => e.beat.equals(b) && e.kind === kind);
                 if (i >= 0) setSelected(i);
               } else {

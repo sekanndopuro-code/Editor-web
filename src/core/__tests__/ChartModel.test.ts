@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Beat } from '../Beat';
-import { ChartData, TimeMap, cloneNote, isSlideNote, isWipeNote, noteSpan } from '../ChartModel';
+import {
+  ChartData,
+  TimeMap,
+  cloneNote,
+  formatEffectValue,
+  isSlideNote,
+  isWipeNote,
+  noteSpan,
+  parseEffectValue,
+} from '../ChartModel';
 
 const SAMPLE_MC = JSON.stringify({
   meta: {
@@ -122,5 +131,33 @@ describe('ChartData', () => {
     expect(chart.soundFile).toBe('track.ogg');
     expect(chart.offsetMs).toBe(-40);
     expect(chart.testInt('divide')).toBe(16);
+  });
+
+  it('parses, formats, and round-trips scientific notation effect values including full-width input', () => {
+    expect(parseEffectValue('-1e46')).toBe(-1e46);
+    expect(parseEffectValue('1e32')).toBe(1e32);
+    expect(parseEffectValue('−１ｅ４６')).toBe(-1e46);
+    expect(parseEffectValue('１Ｅ＋３２')).toBe(1e32);
+    expect(parseEffectValue('1.5e-4')).toBeCloseTo(1.5e-4, 12);
+    expect(parseEffectValue('1e400')).toBeNull(); // Infinity rejected
+    expect(parseEffectValue('0x10')).toBeNull();
+    expect(parseEffectValue('1e')).toBeNull();
+    expect(parseEffectValue('')).toBeNull();
+
+    expect(formatEffectValue(-1e46)).toBe('-1e+46');
+    expect(formatEffectValue(1e32)).toBe('1e+32');
+    expect(parseEffectValue(formatEffectValue(-1e46))).toBe(-1e46);
+
+    const raw = `{"time":[{"beat":[0,0,1],"bpm":120}],"note":[],"effect":[{"beat":[0,0,8],"jump":-1e46},{"beat":[1,0,8],"scroll":1e32}]}`;
+    const chart = ChartData.parse(raw);
+    expect(chart.effects).toHaveLength(2);
+    expect(chart.effects[0].kind).toBe('jump');
+    expect(chart.effects[0].value).toBe(-1e46);
+    expect(chart.effects[1].kind).toBe('scroll');
+    expect(chart.effects[1].value).toBe(1e32);
+
+    const reparsed = ChartData.parse(chart.serialized());
+    expect(reparsed.effects[0].value).toBe(-1e46);
+    expect(reparsed.effects[1].value).toBe(1e32);
   });
 });

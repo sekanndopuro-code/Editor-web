@@ -1598,6 +1598,7 @@ export class EditorState {
   scheduleSave(): void {
     // EditorState.swift :: EditorState.scheduleSave()
     this.saveStatus = '未保存…';
+    if (typeof window === 'undefined') return;
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
@@ -1678,11 +1679,13 @@ export class EditorState {
   showToast(s: string, seconds = 2.2): void {
     // EditorState.swift :: EditorState.showToast(_:seconds:)
     this.toast = s;
-    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => {
-      this.toast = null;
-      this.emitUI();
-    }, seconds * 1000);
+    if (typeof window !== 'undefined') {
+      if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+      this.toastTimer = window.setTimeout(() => {
+        this.toast = null;
+        this.emitUI();
+      }, seconds * 1000);
+    }
     this.emitUI();
   }
 

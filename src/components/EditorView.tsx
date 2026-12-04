@@ -25,6 +25,7 @@ import {
   ZoomButtonShapeSvg,
 } from './PanelIcons';
 import { ReviewNoticeLayer } from './ReviewNotice';
+import { BPMDetectOverlay } from './BPMDetectOverlay';
 import { RightPanel } from './RightPanel';
 import { AdvPanel, PluginDialogLayer } from './PluginPanel';
 import { SidePanelLayer } from './SideWindow';
@@ -340,6 +341,11 @@ const StripView: React.FC<{
   wheelHandlerRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (state.isPlaying) state.pause();
+    if (state.bpmDetectMode) {
+      const pps = designHeight / Math.max(0.05, state.bpmDetect.visibleSec);
+      state.setBPMDetectViewSec(state.bpmDetect.viewSec - e.deltaY / designScale / pps);
+      return;
+    }
     const ppb = designHeight / state.stripScrollBeats;
     state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
   };
@@ -370,8 +376,8 @@ const StripView: React.FC<{
         dragRef.current = {
           pointerId: e.pointerId,
           startY: e.clientY,
-          origin: state.viewBeat,
-          scrollBeats: state.stripScrollBeats,
+          origin: state.bpmDetectMode ? state.bpmDetect.viewSec : state.viewBeat,
+          scrollBeats: state.bpmDetectMode ? Math.max(0.05, state.bpmDetect.visibleSec) : state.stripScrollBeats,
         };
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -385,7 +391,11 @@ const StripView: React.FC<{
         const dyDesign = (e.clientY - d.startY) / designScale;
         if (dyDesign === 0) return;
         const ppb = designHeight / d.scrollBeats;
-        state.scrollViewBeat(d.origin + dyDesign / ppb);
+        if (state.bpmDetectMode) {
+          state.setBPMDetectViewSec(d.origin + dyDesign / ppb);
+        } else {
+          state.scrollViewBeat(d.origin + dyDesign / ppb);
+        }
       }}
       onPointerUp={(e) => {
         if (dragRef.current?.pointerId === e.pointerId) {
@@ -849,13 +859,18 @@ const LaneView: React.FC<{
   wheelHandlerRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      if (!state.laneToolActive) {
+      if (state.bpmDetectMode || !state.laneToolActive) {
         const factor = Math.exp(-e.deltaY * 0.004);
-        state.pinchZoom(state.visibleBeats, factor);
+        state.pinchZoom(state.bpmDetectMode ? state.bpmDetect.visibleSec : state.visibleBeats, factor);
       }
       return;
     }
     if (state.isPlaying) state.pause();
+    if (state.bpmDetectMode) {
+      const pps = designHeight / Math.max(0.05, state.bpmDetect.visibleSec);
+      state.setBPMDetectViewSec(state.bpmDetect.viewSec - e.deltaY / designScale / pps);
+      return;
+    }
     const ppb = designHeight / state.visibleBeats;
     state.scrollViewBeat(state.viewBeat - e.deltaY / designScale / ppb);
   };
@@ -1017,7 +1032,7 @@ const LaneView: React.FC<{
             mt.eligible = false;
           }
 
-          if (activePointersRef.current.size >= 2 && (mt.eligible || !state.laneToolActive)) {
+          if (activePointersRef.current.size >= 2 && (mt.eligible || state.bpmDetectMode || !state.laneToolActive)) {
             if (pointerStateRef.current.session === 'tool') {
               state.cancelLaneTouch();
             } else if (
@@ -1025,7 +1040,8 @@ const LaneView: React.FC<{
               pointerStateRef.current.session === 'pan' &&
               pointerStateRef.current.scrollOrigin !== null
             ) {
-              state.setViewBeat(pointerStateRef.current.scrollOrigin);
+              if (state.bpmDetectMode) state.setBPMDetectViewSec(pointerStateRef.current.scrollOrigin);
+              else state.setViewBeat(pointerStateRef.current.scrollOrigin);
             }
             panBlockedRef.current = true;
             state.holdCancel();
@@ -1037,12 +1053,12 @@ const LaneView: React.FC<{
               scrollOrigin: null,
             };
 
-            if (activePointersRef.current.size === 2 && !state.laneToolActive) {
+            if (activePointersRef.current.size === 2 && (state.bpmDetectMode || !state.laneToolActive)) {
               const pts = Array.from(activePointersRef.current.values());
               const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
               pinchRef.current = {
                 startDist: Math.max(1, dist),
-                startVisibleBeats: state.visibleBeats,
+                startVisibleBeats: state.bpmDetectMode ? state.bpmDetect.visibleSec : state.visibleBeats,
                 startClientDist: dist * designScale,
                 active: !(state.touchUndoRedo && mt.eligible),
               };
@@ -1083,7 +1099,7 @@ const LaneView: React.FC<{
             }
           }
 
-          if (pinchRef.current && activePointersRef.current.size === 2 && !state.laneToolActive) {
+          if (pinchRef.current && activePointersRef.current.size === 2 && (state.bpmDetectMode || !state.laneToolActive)) {
             const pts = Array.from(activePointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
             if (!pinchRef.current.active) {
@@ -1091,7 +1107,7 @@ const LaneView: React.FC<{
               if (Math.abs(clientDist - pinchRef.current.startClientDist) > PINCH_START_DELTA_PX) {
                 pinchRef.current.active = true;
                 pinchRef.current.startDist = Math.max(1, dist);
-                pinchRef.current.startVisibleBeats = state.visibleBeats;
+                pinchRef.current.startVisibleBeats = state.bpmDetectMode ? state.bpmDetect.visibleSec : state.visibleBeats;
                 mt.eligible = false;
               } else {
                 return;
@@ -1118,11 +1134,18 @@ const LaneView: React.FC<{
             if (Math.hypot(dx, dy) > 10) state.holdCancel();
             if (ps.scrollOrigin === null) {
               if (state.isPlaying) state.pause();
-              ps.scrollOrigin = state.viewBeat;
+              ps.scrollOrigin = state.bpmDetectMode ? state.bpmDetect.viewSec : state.viewBeat;
             }
-            const ppb = designHeight / state.visibleBeats;
-            if (dy !== 0) {
-              state.scrollViewBeat(ps.scrollOrigin + dy / ppb);
+            if (state.bpmDetectMode) {
+              const pps = designHeight / Math.max(0.05, state.bpmDetect.visibleSec);
+              if (dy !== 0) {
+                state.setBPMDetectViewSec(ps.scrollOrigin + dy / pps);
+              }
+            } else {
+              const ppb = designHeight / state.visibleBeats;
+              if (dy !== 0) {
+                state.scrollViewBeat(ps.scrollOrigin + dy / ppb);
+              }
             }
           }
         }}
@@ -1138,9 +1161,10 @@ const LaneView: React.FC<{
         }}
       />
 
-      {state.editing && (
+      {(state.editing || state.bpmDetectMode) && (
         <LaneWidthSlider state={state} laneWidth={laneWidth} designScale={designScale} />
       )}
+      {state.bpmDetectMode && <BPMDetectOverlay state={state} />}
     </div>
   );
 };
@@ -1930,6 +1954,35 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
         flexDirection: 'column',
       }}
     >
+      {state.bpmDetectMode ? (
+        <>
+          {moreItem('Time range', 'timeRange', {
+            active: state.bpmDetect.tool === 'selectRange',
+            action: () => {
+              state.popup = 'none';
+              state.beginBPMDetectSelectRange();
+            },
+          })}
+          {moreItem('Lasso', 'lasso', {
+            active: state.bpmDetect.tool === 'lasso',
+            action: () => {
+              state.popup = 'none';
+              state.toggleBPMDetectTool('lasso');
+              if (state.bpmDetect.tool === 'lasso') {
+                state.showToast('指でなぞって囲んだ測定ノーツを選択に追加します (タップで解除)');
+              }
+            },
+          })}
+          {moreItem('Clear all', 'grid', {
+            dim: state.bpmDetect.markers.length === 0,
+            action: () => {
+              state.popup = 'none';
+              state.clearAllBPMMarkers();
+            },
+          })}
+        </>
+      ) : (
+        <>
       {moreItem('Copy', 'copy', {
         dim: state.selectedIDs.size === 0,
         action: () => {
@@ -2005,6 +2058,8 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
           state.wipeToSlide();
         },
       })}
+        </>
+      )}
     </div>
   );
 };

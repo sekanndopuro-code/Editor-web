@@ -18,6 +18,7 @@ import {
 } from './LanePrimitives';
 import { drawAudioVisuals } from './LaneAudioVisuals';
 import { drawFX } from './RenderersFX';
+import { previewBeatTimesForSegment } from '../core/BPMDetectModel';
 
 const DOT_RADIUS = 11.4; // Renderers.swift :: LaneRenderer.dotRadius
 
@@ -395,7 +396,8 @@ function drawGhost(ctx: CanvasRenderingContext2D, g: LaneGeo, gh: Ghost): void {
 function drawLasso(ctx: CanvasRenderingContext2D, state: EditorState): void {
   // Renderers.swift :: LaneRenderer.drawLasso
   const pts = state.lassoPoints;
-  if (state.tool !== 'lasso' || pts.length < 2) return;
+  const isLasso = state.bpmDetectMode ? state.bpmDetect.tool === 'lasso' : state.tool === 'lasso';
+  if (!isLasso || pts.length < 2) return;
 
   ctx.save();
   ctx.beginPath();
@@ -431,6 +433,149 @@ function drawLasso(ctx: CanvasRenderingContext2D, state: EditorState): void {
   ctx.restore();
 }
 
+
+function drawBPMDetectScene(ctx: CanvasRenderingContext2D, g: LaneGeo, state: EditorState): void {
+  const x0 = g.trackL;
+  const w = g.trackW;
+  const loSec = g.beatOf(g.H);
+  const hiSec = g.beatOf(0);
+
+  // 1) Left seconds ruler labels
+  const stepSec = g.ppb >= 90 ? 1.0 : g.ppb >= 40 ? 2.0 : 5.0;
+  const sStart = Math.max(0, Math.floor(loSec / stepSec));
+  const sEnd = Math.max(sStart, Math.ceil(hiSec / stepSec));
+  if (sEnd - sStart <= 120) {
+    ctx.save();
+    ctx.font = '500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let k = sStart; k <= sEnd; k++) {
+      const s = k * stepSec;
+      const y = g.py(s);
+      if (y < -10 || y > g.H + 10) continue;
+      ctx.fillText(`${Math.round(s)}s`, g.trackL - 3, y);
+    }
+    ctx.restore();
+  }
+
+  const calc = state.bpmDetect.computed();
+  const activeSeg = state.bpmDetectActiveSegment();
+
+  // 2) Preview beat grid (when previewClick is ON)
+  if (state.bpmDetect.previewClick) {
+    const targetSegs =
+      state.bpmDetect.selectedIDs.size > 0 && activeSeg ? [activeSeg] : calc.segments;
+    ctx.save();
+    ctx.fillStyle = 'rgba(80, 245, 190, 0.61)';
+    for (let i = 0; i < targetSegs.length; i++) {
+      const seg = targetSegs[i];
+      const segLo =
+        state.bpmDetect.selectedIDs.size > 0
+          ? Math.max(0, loSec)
+          : Math.max(0, Math.max(loSec, seg.fromMs / 1000.0));
+      const segHi =
+        state.bpmDetect.selectedIDs.size > 0 || i === targetSegs.length - 1
+          ? Math.max(0, hiSec)
+          : Math.min(Math.max(0, hiSec), seg.toMs / 1000.0);
+      if (segHi < segLo) continue;
+      const times = previewBeatTimesForSegment(seg, segLo, segHi);
+      for (const t of times) {
+        const y = g.py(t);
+        if (y < -2 || y > g.H + 2) continue;
+        ctx.fillRect(x0, y - 0.75, w, 1.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 3) Marker timing lines + Beat labels
+  for (let idx = 0; idx < calc.ordered.length; idx++) {
+    const m = calc.ordered[idx];
+    const y = g.py(m.timeMs / 1000.0);
+    if (y < -20 || y > g.H + 20) continue;
+    const isSel = state.bpmDetect.selectedIDs.has(m.id);
+    if (idx === 0) {
+      ctx.fillStyle = 'rgba(255, 215, 64, 0.75)';
+    } else if (isSel) {
+      ctx.fillStyle = 'rgba(255, 110, 110, 0.67)';
+    } else {
+      ctx.fillStyle = 'rgba(120, 225, 255, 0.43)';
+    }
+    ctx.fillRect(x0, y - 0.75, w, 1.5);
+
+    const b = calc.beatsByID.get(m.id);
+    if (b) {
+      const prefix = idx === 0 ? '★' : '';
+      ctx.save();
+      ctx.font = `${idx === 0 ? '700' : '500'} 10.5px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.fillStyle = idx === 0 ? 'rgba(255, 215, 64, 0.95)' : 'rgba(216, 248, 255, 0.88)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`${prefix}${b.label}`, x0 + 4, y - 3);
+      ctx.restore();
+    }
+  }
+
+  // 4) Segment midpoint BPM labels
+  for (const seg of calc.segments) {
+    if (seg.bpm === null) continue;
+    const midSec = (seg.fromMs + seg.toMs) * 0.0005;
+    const y = g.py(midSec);
+    if (y < -16 || y > g.H + 16) continue;
+    const isActive = activeSeg?.toID === seg.toID;
+    ctx.save();
+    ctx.font = `${isActive ? '700 11.5px' : '500 10px'} ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillStyle = isActive ? 'rgba(100, 255, 218, 0.96)' : 'rgba(255, 255, 255, 0.72)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${seg.bpm.toFixed(3)} BPM (${seg.spanText}拍)`, x0 + w - 6, y);
+    ctx.restore();
+  }
+
+  // 5) Time range highlight
+  if (state.bpmDetect.rangeStartSec !== null) {
+    const s0 = state.bpmDetect.rangeStartSec;
+    const s1 = state.bpmDetect.rangeEndSec ?? s0;
+    const yLo = g.py(s0);
+    const yHi = g.py(s1);
+    ctx.fillStyle = 'rgba(255, 149, 0, 0.14)';
+    ctx.fillRect(x0, Math.min(yLo, yHi), w, Math.max(2, Math.abs(yLo - yHi)));
+    ctx.fillStyle = 'rgba(255, 149, 0, 0.90)';
+    ctx.fillRect(x0, yLo - 1, w, 2);
+    ctx.fillRect(x0, yHi - 1, w, 2);
+  }
+
+  // 6) Measurement tap markers
+  const tapLift = NoteHeightConstants.lift(false, g.noteScale);
+  const th = NoteHeightConstants.tapHeight(g.noteScale);
+  const halfTh = th / 2;
+  const barMarginSec = g.ppb > 0 ? (tapLift + th + 24.0) / g.ppb : 0.25;
+  const visLo = loSec - barMarginSec;
+  const visHi = hiSec + barMarginSec;
+  const drawMarkers = () => {
+    for (const m of state.bpmDetect.markers) {
+      const s = m.timeMs / 1000.0;
+      if (s < visLo || s > visHi) continue;
+      const isSel = state.bpmDetect.selectedIDs.has(m.id);
+      const hw = (m.w / 255.0) * g.trackW * 0.5;
+      const cx = g.px(m.x);
+      const y = g.py(s) - tapLift;
+      drawTap(ctx, cx - hw, y - halfTh, hw * 2, th, isSel);
+    }
+  };
+  if (state.clipNotesToTrack) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.trackL, 0, g.trackW, g.H);
+    ctx.clip();
+    drawMarkers();
+    ctx.restore();
+  } else {
+    drawMarkers();
+  }
+}
+
 export const LaneRenderer = {
   draw(
     ctx: CanvasRenderingContext2D,
@@ -439,6 +584,16 @@ export const LaneRenderer = {
   ): void {
     // Renderers.swift :: LaneRenderer.draw
     const g = state.geo(size.width, size.height);
+    if (g.bpmDetectMode) {
+      ctx.fillStyle = SwiftColors.timePanel;
+      ctx.fillRect(0, 0, g.trackL, g.H);
+      drawAudioVisuals(ctx, g, state);
+      drawVLines(ctx, g, state.gridLines);
+      drawBPMDetectScene(ctx, g, state);
+      drawLasso(ctx, state);
+      drawPlayline(ctx, g);
+      return;
+    }
     if (g.fx) {
       drawFX(ctx, g, state);
       return;

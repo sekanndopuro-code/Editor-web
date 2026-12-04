@@ -7,6 +7,7 @@ import {
 } from '../state/EditorConstants';
 import type { EditorState } from '../state/EditorState';
 import {
+  BPMDetectIcon,
   InfoIcon,
   OrderIcon,
   PanelIconView,
@@ -189,11 +190,11 @@ export const RightPanel: React.FC<{
   // (以前は effect が2つに分かれていて、マウント時に後ろの effect が
   //  前の effect のタイマーを消してしまっていた)
   useEffect(() => {
-    restartLabelTimer(state.editing || state.metaOpen);
+    restartLabelTimer(state.bpmDetectMode || state.editing || state.metaOpen);
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
-  }, [state.editing, state.metaOpen]);
+  }, [state.bpmDetectMode, state.editing, state.metaOpen]);
 
   const editLabels = [
     'Back',
@@ -207,9 +208,17 @@ export const RightPanel: React.FC<{
     ...(state.touchUndoRedo ? [] : ['Undo / Redo']),
   ]; // EditorView.swift :: RightPanel.editLabels
 
-  const metaLabels = ['Back', 'Information', 'More', 'Review', 'Quit']; // EditorView.swift :: RightPanel.metaLabels
+  const metaLabels = ['Back', 'Information', 'More', 'Review', 'BPM特定', 'Quit']; // EditorView.swift :: RightPanel.metaLabels
+  const bpmDetectLabels = [
+    'Back',
+    'Note',
+    'Remove',
+    'More',
+    ...(state.touchUndoRedo ? [] : ['Undo / Redo']),
+    'Setting',
+  ];
 
-  const columnKey = state.editing ? 'edit' : state.metaOpen ? 'meta' : 'main';
+  const columnKey = state.bpmDetectMode ? 'bpmDetect' : state.editing ? 'edit' : state.metaOpen ? 'meta' : 'main';
 
   return (
     <div
@@ -241,7 +250,77 @@ export const RightPanel: React.FC<{
           width: '100%',
         }}
       >
-        {state.editing ? (
+        {state.bpmDetectMode ? (
+          <>
+            <PanelButton
+              glyph="←"
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="back" color={c} />}
+              onClick={() => state.leaveBPMDetectMode()}
+            />
+            <PanelButton
+              glyph="▬"
+              active={state.bpmDetect.tool === 'note'}
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="note" color={c} />}
+              onClick={() => state.toggleBPMDetectTool('note')}
+            />
+            <PanelButton
+              glyph="✕"
+              active={state.bpmDetect.tool === 'remove'}
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="remove" color={c} />}
+              onClick={() => state.bpmDetectRemoveButtonTapped()}
+            />
+            <PanelButton
+              glyph="•••"
+              active={
+                state.popup === 'more' ||
+                state.bpmDetect.tool === 'selectRange' ||
+                state.bpmDetect.tool === 'lasso'
+              }
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="more" color={c} />}
+              onClick={() => {
+                state.popup = state.popup === 'more' ? 'none' : 'more';
+                state.emitUI();
+              }}
+            />
+            {!state.touchUndoRedo && (
+              <div style={{ display: 'flex', width: '100%', height: pitch }}>
+                <PanelButton
+                  glyph="↶"
+                  dimmed={state.bpmDetect.undoCount === 0}
+                  disabled={state.bpmDetect.undoCount === 0}
+                  iconScale={iconScale}
+                  pitch={pitch}
+                  flex
+                  onClick={() => state.undo()}
+                />
+                <PanelButton
+                  glyph="↷"
+                  dimmed={state.bpmDetect.redoCount === 0}
+                  disabled={state.bpmDetect.redoCount === 0}
+                  iconScale={iconScale}
+                  pitch={pitch}
+                  flex
+                  onClick={() => state.redo()}
+                />
+              </div>
+            )}
+            <PanelButton
+              glyph="⚙︎"
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="setting" color={c} />}
+              onClick={() => state.openSidePanel('setting')}
+            />
+          </>
+        ) : state.editing ? (
           <>
             <PanelButton
               glyph="←"
@@ -388,6 +467,13 @@ export const RightPanel: React.FC<{
               }}
             />
             <PanelButton
+              glyph="♩"
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <BPMDetectIcon color={c} />}
+              onClick={() => state.enterBPMDetectMode()}
+            />
+            <PanelButton
               glyph="⏻"
               iconScale={iconScale}
               pitch={pitch}
@@ -484,7 +570,7 @@ export const RightPanel: React.FC<{
       </div>
 
       {/* Edit / Meta floating name column (EditorView.swift :: RightPanel.labelColumn) */}
-      {(state.editing || state.metaOpen) && (
+      {(state.bpmDetectMode || state.editing || state.metaOpen) && (
         // 外側: フェードアウト(opacity)担当。
         // 内側: panel-swap-in アニメ担当。
         // 同じ要素に両方あると、アニメの fill-mode:both が opacity:1 を保持し続けて
@@ -512,7 +598,7 @@ export const RightPanel: React.FC<{
               alignItems: 'flex-end',
             }}
           >
-            {(state.editing ? editLabels : metaLabels).map((lbl, idx) => (
+            {(state.bpmDetectMode ? bpmDetectLabels : state.editing ? editLabels : metaLabels).map((lbl, idx) => (
               <PanelEditLabel key={idx} text={lbl} fontBoost={fontBoost} pitch={pitch} />
             ))}
           </div>

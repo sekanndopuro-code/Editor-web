@@ -602,3 +602,18 @@ export const PlayGlyph: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => {
     </svg>
   );
 };
+
+export const BPMDetectIcon: React.FC<{ color: string; compact?: boolean }> = ({ color, compact = false }) => {
+  const size = compact ? 20 : 34;
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" style={{ display: 'block' }}>
+      <circle cx="18" cy="18" r="14" stroke={color} strokeWidth="2.1" strokeDasharray="3.5 2.5" opacity="0.72" />
+      <line x1="18" y1="2.5" x2="18" y2="7.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      <line x1="18" y1="28.5" x2="18" y2="33.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      <line x1="2.5" y1="18" x2="7.5" y2="18" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      <line x1="28.5" y1="18" x2="33.5" y2="18" stroke={color} strokeWidth="2" strokeLinecap="round" />
+      <ellipse cx="15" cy="22.5" rx="3.4" ry="2.5" transform="rotate(-18 15 22.5)" fill={color} />
+      <path d="M18 22V11.2L24.5 9.6V13.4L18 15" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};

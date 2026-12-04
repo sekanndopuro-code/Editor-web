@@ -31,10 +31,11 @@ export const StripRenderer = {
     ctx.fillStyle = this.faceColor;
     ctx.fillRect(0, this.faceTop, faceW, faceH); // Renderers.swift :: StripRenderer.draw
 
-    const beats = state.stripBeats;
+    const isBPMDetect = state.bpmDetectMode;
+    const beats = isBPMDetect ? Math.max(0.05, state.bpmDetect.visibleSec) : state.stripBeats;
     const ppb = H / beats;
     const center = H * 0.5;
-    const vb = state.currentBeat();
+    const vb = isBPMDetect ? state.currentSec() : state.currentBeat();
     const y = (b: number) => center - (b - vb) * ppb;
 
     ctx.save();
@@ -44,8 +45,16 @@ export const StripRenderer = {
 
     const b0 = vb - center / ppb;
     const b1 = vb + (H - center) / ppb;
-    let d = Math.max(1, state.snapDen);
-    while (d > 1 && ppb / d < 6) d = Math.trunc(d / smallestPrime(d)); // Renderers.swift :: StripRenderer.draw
+    let d: number;
+    if (isBPMDetect) {
+      if (ppb >= 120) d = 10;
+      else if (ppb >= 50) d = 4;
+      else if (ppb >= 24) d = 2;
+      else d = 1;
+    } else {
+      d = Math.max(1, state.snapDen);
+      while (d > 1 && ppb / d < 6) d = Math.trunc(d / smallestPrime(d)); // Renderers.swift :: StripRenderer.draw
+    }
     const t0 = Math.floor(b0 * d);
     const t1 = Math.ceil(b1 * d);
     if (t1 >= t0 && t1 - t0 < 1500) {
@@ -76,7 +85,7 @@ export const StripRenderer = {
         if (b % step !== 0) continue;
         drawNumber(
           ctx,
-          String(b),
+          isBPMDetect ? `${b}s` : String(b),
           faceW * 0.53,
           y(b + step / 2.0),
           'center',

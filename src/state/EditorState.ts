@@ -1,6 +1,17 @@
 // EditorState.swift + EditorState+FX.swift + EditorState+Tools.swift + EditorState+Meta.swift + EditorState+Plugins.swift (orderTap)
 
 import { Beat, gcdInt, normalizeNumberInput } from '../core/Beat';
+import {
+  BPMBeatSpan,
+  BPMDetectCalculator,
+  BPMDetectPersistence,
+  makeBPMDetectMarkerId,
+  previewBeatTimesForSegment,
+  reduceBeat,
+  type BPMDetectMarker,
+  type BPMDetectSegment,
+} from '../core/BPMDetectModel';
+import { BPMDetectState } from './BPMDetectState';
 import { EffectMap, EffectEvent } from '../core/Effects';
 import {
   ChartData,
@@ -138,6 +149,7 @@ export class LaneGeo {
   fx: FXWarp | null;
   /** ノーツ (タップ / ワイプ) の縦幅の倍率 (1.0 = 従来の大きさ) */
   noteScale: number;
+  bpmDetectMode: boolean;
 
   constructor(
     W: number,
@@ -145,7 +157,8 @@ export class LaneGeo {
     viewBeat: number,
     ppb: number,
     fx: FXWarp | null = null,
-    noteScale = 1.0
+    noteScale = 1.0,
+    bpmDetectMode = false
   ) {
     this.W = W;
     this.H = H;
@@ -153,6 +166,7 @@ export class LaneGeo {
     this.ppb = ppb;
     this.fx = fx;
     this.noteScale = noteScale;
+    this.bpmDetectMode = bpmDetectMode;
   }
 
   get trackL(): number {
@@ -275,6 +289,8 @@ export class EditorState {
   compactLayout = false; // EditorState.swift :: EditorState.compactLayout
   snapDen = 4; // EditorState.swift :: EditorState.snapDen
   playSpeed = 1.0; // EditorState.swift :: EditorState.playSpeed
+  readonly bpmDetect = new BPMDetectState();
+  get bpmDetectMode(): boolean { return this.bpmDetect.active; }
   editing = false; // EditorState.swift :: EditorState.editing
   private _tool: EditTool = 'unselected'; // EditorState.swift :: EditorState.tool
 
@@ -1122,6 +1138,7 @@ export class EditorState {
   }
 
   get zoomLabel(): string {
+    if (this.bpmDetect.active) return this.bpmDetect.zoomLabel;
     return this.zoomIndex >= 16 ? '1/32拍' : `${this.zoomIndex + 1}/16`; // EditorState.swift :: EditorState.zoomLabel
   }
 
@@ -1207,6 +1224,9 @@ export class EditorState {
 
   currentSec(): number {
     // EditorState.swift :: EditorState.currentSec()
+    if (this.bpmDetect.active) {
+      return this.isPlaying ? this.playSec(this.frameHost) : this.bpmDetect.viewSec;
+    }
     if (!this.isPlaying) return this.timeMap.secAtBeat(this._viewBeat);
     return this.playSec(this.frameHost);
   }
@@ -1221,6 +1241,7 @@ export class EditorState {
 
   currentBeat(): number {
     // EditorState.swift :: EditorState.currentBeat()
+    if (this.bpmDetect.active) return this.timeMap.beatAtSec(this.currentSec());
     return this.isPlaying ? this.timeMap.beatAtSec(this.currentSec()) : this._viewBeat;
   }
 
@@ -1241,9 +1262,13 @@ export class EditorState {
 
   geo(width: number, height: number): LaneGeo {
     // EditorState.swift :: EditorState.geo(_:)
+    if (this.bpmDetect.active) {
+      const pps = height / Math.max(0.05, this.bpmDetect.visibleSec);
+      return new LaneGeo(width, height, this.currentSec(), pps, null, this._noteHeightScale, true);
+    }
     const ppb = height / this.visibleBeats;
     const fx = this.fxMode ? new FXWarp(this.fxEffectMap, this.timeMap, this.currentSec()) : null;
-    return new LaneGeo(width, height, this.currentBeat(), ppb, fx, this._noteHeightScale);
+    return new LaneGeo(width, height, this.currentBeat(), ppb, fx, this._noteHeightScale, false);
   }
 
   timeString(sec: number): string {
@@ -1273,7 +1298,7 @@ export class EditorState {
     if (!this.engineAudio && this.song) {
       this.prepareEngineAudio();
     }
-    const sec = Math.max(0, this.timeMap.secAtBeat(this._viewBeat));
+    const sec = this.bpmDetect.active ? Math.max(0, this.bpmDetect.viewSec) : Math.max(0, this.timeMap.secAtBeat(this._viewBeat));
     const offSec = this.chart.offsetMs / 1000.0;
     if (this.engineAudio) {
       this.useEngine = true;
@@ -1301,7 +1326,8 @@ export class EditorState {
 
   pause(): void {
     if (!this.isPlaying) return; // EditorState.swift :: EditorState.pause()
-    const b = this.timeMap.beatAtSec(this.currentSec());
+    const stoppedSec = this.currentSec();
+    const b = this.timeMap.beatAtSec(stoppedSec);
     this.stopFrameLoop();
     if (this.useEngine && this.engineAudio) {
       const q = this.engineAudio.queueStats();
@@ -1316,7 +1342,11 @@ export class EditorState {
     }
     KeySound.shared.cancelScheduled();
     this.isPlaying = false;
-    this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat);
+    if (this.bpmDetect.active) {
+      this.bpmDetect.viewSec = this.clampedBPMDetectSec(stoppedSec);
+    } else {
+      this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat);
+    }
     this.emitUI();
   }
 
@@ -1353,7 +1383,9 @@ export class EditorState {
 
   private rebuildKeyTimes(): void {
     // EditorState.swift :: EditorState.rebuildKeyTimes()
-    const out = this.chart.notes.map((n) => this.timeMap.secAtBeat(n.beat.value)).sort((a, b) => a - b);
+    const out = this.bpmDetect.active
+      ? this.bpmDetectKeySoundTimes().sort((a, b) => a - b)
+      : this.chart.notes.map((n) => this.timeMap.secAtBeat(n.beat.value)).sort((a, b) => a - b);
     const uniq: number[] = [];
     for (const t of out) {
       if (uniq.length > 0 && t - uniq[uniq.length - 1] < 0.001) continue; // 同時押しは1発にまとめる
@@ -1502,6 +1534,10 @@ export class EditorState {
     // EditorState.swift :: EditorState.seek(fraction:)
     const lo = this.minSec;
     const sec = lo + Math.min(Math.max(0, f), 1) * (this.totalSec - lo);
+    if (this.bpmDetect.active) {
+      this.setBPMDetectViewSec(sec);
+      return;
+    }
     this.scrollViewBeat(this.timeMap.beatAtSec(sec));
   }
 
@@ -1513,12 +1549,22 @@ export class EditorState {
 
   zoomIn(): void {
     // EditorState.swift :: EditorState.zoomIn()
+    if (this.bpmDetect.active) {
+      this.bpmDetect.zoomIn();
+      this.emitUI();
+      return;
+    }
     this.zoomLevel = Math.min(EditorState.zoomCount - 1, Math.floor(this.zoomLevel) + 1);
     this.emitFrame();
   }
 
   zoomOut(): void {
     // EditorState.swift :: EditorState.zoomOut()
+    if (this.bpmDetect.active) {
+      this.bpmDetect.zoomOut();
+      this.emitUI();
+      return;
+    }
     this.zoomLevel = Math.max(0, Math.ceil(this.zoomLevel) - 1);
     this.emitFrame();
   }
@@ -1526,6 +1572,11 @@ export class EditorState {
   pinchZoom(startVisibleBeats: number, scale: number): void {
     // EditorState.swift :: EditorState.pinchZoom(startVisibleBeats:scale:)
     if (!Number.isFinite(scale) || scale <= 0.01) return;
+    if (this.bpmDetect.active) {
+      this.bpmDetect.pinchZoom(startVisibleBeats, scale);
+      this.emitUI();
+      return;
+    }
     this.zoomLevel = EditorState.levelForVisibleBeats(startVisibleBeats / scale);
     this.emitFrame();
   }
@@ -1668,6 +1719,14 @@ export class EditorState {
 
   undo(): void {
     // EditorState.swift :: EditorState.undo()
+    if (this.bpmDetect.active) {
+      if (this.bpmDetect.undo()) {
+        this.saveBPMDetect();
+        this.keyDirty = true;
+        this.emitUI();
+      }
+      return;
+    }
     if (this.guardPluginEditing()) return;
     const s = this.undoStack.pop();
     if (!s) return;
@@ -1684,6 +1743,14 @@ export class EditorState {
 
   redo(): void {
     // EditorState.swift :: EditorState.redo()
+    if (this.bpmDetect.active) {
+      if (this.bpmDetect.redo()) {
+        this.saveBPMDetect();
+        this.keyDirty = true;
+        this.emitUI();
+      }
+      return;
+    }
     if (this.guardPluginEditing()) return;
     const s = this.redoStack.pop();
     if (!s) return;
@@ -2242,6 +2309,9 @@ export class EditorState {
     this.undoStack = [];
     this.redoStack = [];
     this.prevRedoStack = null;
+    this.bpmDetect.active = false;
+    this.bpmDetect.loadedForChartKey = null;
+    this.bpmDetect.resetTransientTools();
     this.undoCount = 0;
     this.redoCount = 0;
     this.selectedIDs = new Set();
@@ -2342,13 +2412,18 @@ export class EditorState {
   // MARK: Lane Interaction (EditorState+Tools.swift)
 
   get laneToolActive(): boolean {
+    if (this.bpmDetect.active) return this.bpmDetect.tool !== 'unselected';
     return this.editing && this._tool !== 'unselected' && !this.fxMode; // EditorState+Tools.swift :: laneToolActive
   }
 
   holdBegan(): void {
     // EditorState+Tools.swift :: holdBegan()
     this.holdCancel();
-    if (this.selectedIDs.size === 0) return;
+    if (this.bpmDetect.active) {
+      if (this.bpmDetect.selectedIDs.size === 0) return;
+    } else if (this.selectedIDs.size === 0) {
+      return;
+    }
     this.holdTimer = window.setTimeout(() => {
       this.holdTimer = null;
       this.holdFired();
@@ -2363,6 +2438,14 @@ export class EditorState {
   }
 
   private holdFired(): void {
+    if (this.bpmDetect.active) {
+      if (this.laneToolActive || this.bpmDetect.selectedIDs.size === 0) return;
+      this.bpmDetect.selectedIDs = new Set();
+      this.bpmDetect.bumpRevision();
+      this.showToast('選択を解除しました');
+      this.emitUI();
+      return;
+    }
     if (this.laneToolActive || this.selectedIDs.size === 0) return;
     this.selectedIDs = new Set();
     this.showToast('選択を解除しました');
@@ -2405,6 +2488,10 @@ export class EditorState {
 
   laneTouch(start: Point2D, current: Point2D, size: { width: number; height: number }, phase: LanePhase): void {
     // EditorState+Tools.swift :: laneTouch(start:current:size:phase:)
+    if (this.bpmDetect.active) {
+      this.bpmDetectLaneTouch(start, current, size, phase);
+      return;
+    }
     if (this.pluginRunning) {
       if (phase === 'ended') this.guardPluginEditing(true);
       return;
@@ -2487,6 +2574,10 @@ export class EditorState {
   }
 
   cancelLaneTouch(): void {
+    if (this.bpmDetect.active) {
+      this.cancelBPMDetectTouchForPinch();
+      return;
+    }
     this.holdCancel();
     if (this.dragMode === 'moving' && this.moveTargets.length > 0) {
       for (const t of this.moveTargets) {
@@ -2872,6 +2963,10 @@ export class EditorState {
   // MARK: Width Slider (EditorState+Tools.swift)
 
   widthSliderBegan(): void {
+    if (this.bpmDetect.active) {
+      this.bpmDetectWidthSliderBegan();
+      return;
+    }
     this.widthSliderEnded();
     if (this.selectedIDs.size === 0) return;
     if (this.guardPluginEditing()) return;
@@ -2887,6 +2982,10 @@ export class EditorState {
   }
 
   widthSliderMoved(v: number): void {
+    if (this.bpmDetect.active) {
+      this.bpmDetectWidthSliderMoved(v);
+      return;
+    }
     this.widthUnits = v;
     if (this.widthTargets.length === 0 || this.pluginRunning) {
       this.emitUI();
@@ -2911,6 +3010,10 @@ export class EditorState {
   }
 
   widthSliderEnded(): void {
+    if (this.bpmDetect.active) {
+      this.bpmDetectWidthSliderEnded();
+      return;
+    }
     if (this.widthUndoPushed) {
       let changed = false;
       for (const t of this.widthTargets) {
@@ -4080,4 +4183,772 @@ export class EditorState {
     this.chart.effects.splice(idx, 1);
     this.chartChanged();
   }
+
+  // MARK: BPM Detection Mode (EditorState+BPMDetect.swift + Web Bug Fixes & UX Upgrades)
+
+  bpmDetectChartKey(): string {
+    return `${this.mcName}::${this.chart.soundFile}`;
+  }
+
+  enterBPMDetectMode(): void {
+    if (this.isPlaying) this.pause();
+    this.popup = 'none';
+    this.metaOpen = false;
+    this.closeSidePanel();
+    if (this.editing) this.leaveEdit();
+    this.setFX(false);
+
+    this.loadBPMDetectIfNeeded();
+    this.bpmDetect.viewSec = Math.max(0.0, this.currentSec());
+    this.bpmDetect.tool = 'note';
+    this.bpmDetect.resetTransientTools();
+    this.bpmDetect.active = true;
+    this.keyDirty = true;
+    this.emitUI();
+  }
+
+  leaveBPMDetectMode(): void {
+    if (!this.bpmDetect.active) return;
+    if (this.isPlaying) this.pause();
+    this.popup = 'none';
+    this.closeSidePanel();
+    this.lassoPoints = [];
+    this.bpmDetect.resetTransientTools();
+    this.saveBPMDetect();
+    const sec = this.bpmDetect.viewSec;
+    this.bpmDetect.active = false;
+    this.setViewBeat(this.timeMap.beatAtSec(Math.max(0.0, sec)));
+    this.keyDirty = true;
+    this.emitUI();
+  }
+
+  loadBPMDetectIfNeeded(storage?: Pick<Storage, 'getItem'> | null): void {
+    const key = this.bpmDetectChartKey();
+    if (this.bpmDetect.loadedForChartKey === key) return;
+    this.bpmDetect.loadedForChartKey = key;
+    this.bpmDetect.clearHistory();
+    const saved = BPMDetectPersistence.load(key, storage);
+    if (saved) {
+      this.bpmDetect.anchor = reduceBeat(new Beat(saved.anchor.m, saved.anchor.n, saved.anchor.d));
+      this.bpmDetect.markers = saved.markers;
+      this.bpmDetect.previewClick = saved.previewClick;
+      this.bpmDetect.snapFirstMarker = saved.snapFirstMarker;
+      this.bpmDetect.selectedIDs = new Set();
+    } else {
+      this.bpmDetect.anchor = Beat.zero;
+      this.bpmDetect.markers = [];
+      this.bpmDetect.previewClick = false;
+      this.bpmDetect.snapFirstMarker = false;
+      this.bpmDetect.selectedIDs = new Set();
+    }
+    this.bpmDetect.bumpRevision();
+  }
+
+  saveBPMDetect(storage?: Pick<Storage, 'setItem'> | null): void {
+    const a = reduceBeat(this.bpmDetect.anchor);
+    BPMDetectPersistence.save(
+      {
+        version: 1,
+        anchor: { m: a.m, n: a.n, d: a.d },
+        markers: this.bpmDetect.markers,
+        previewClick: this.bpmDetect.previewClick,
+        snapFirstMarker: this.bpmDetect.snapFirstMarker,
+      },
+      this.bpmDetectChartKey(),
+      storage
+    );
+  }
+
+  /** Bug 3 fix: Restore timeMs, x, AND anchor (plus drop uncommitted drag Undo snapshot) on pinch/cancel. */
+  cancelBPMDetectTouchForPinch(): void {
+    this.holdCancel();
+    if (this.bpmDetect.dragMode === 'moving' && this.bpmDetect.dragMoved && this.bpmDetect.moveTargets.length > 0) {
+      for (const t of this.bpmDetect.moveTargets) {
+        const m = this.bpmDetect.markers.find((mk) => mk.id === t.id);
+        if (m) {
+          m.timeMs = t.origMs;
+          m.x = t.origX;
+        }
+      }
+      this.bpmDetect.anchor = this.bpmDetect.dragOrigAnchor;
+      if (this.bpmDetect.dragSnapshotPushed) {
+        this.bpmDetect.dropLastUndo();
+      }
+      this.bpmDetect.bumpRevision();
+      this.keyDirty = true;
+    } else if (this.bpmDetect.dragMode === 'pendingPanOrTap' && this.bpmDetect.dragMoved) {
+      this.bpmDetect.viewSec = this.bpmDetect.dragOrigScrollSec;
+    }
+    this.lassoPoints = [];
+    this.bpmDetect.resetTransientTools();
+    this.emitUI();
+  }
+
+  clampedBPMDetectSec(s: number): number {
+    if (!Number.isFinite(s)) return this.bpmDetect.viewSec;
+    if (this._clampChartRange) {
+      return Math.min(Math.max(0.0, s), Math.max(1.0, this.totalSec));
+    }
+    return Math.max(-60.0, Math.min(s, Math.max(60.0, this.totalSec + 60.0)));
+  }
+
+  setBPMDetectViewSec(s: number): void {
+    this.bpmDetect.viewSec = this.clampedBPMDetectSec(s);
+    this.emitFrame();
+  }
+
+  toggleBPMDetectTool(t: EditTool): void {
+    this.popup = 'none';
+    this.lassoPoints = [];
+    this.bpmDetect.rangeStartSec = null;
+    this.bpmDetect.rangeEndSec = null;
+    this.bpmDetect.tool = this.bpmDetect.tool === t ? 'unselected' : t;
+    this.emitUI();
+  }
+
+  bpmDetectRemoveButtonTapped(): void {
+    this.popup = 'none';
+    if (this.bpmDetect.selectedIDs.size > 0) {
+      const removed = this.removeSelectedBPMMarkers();
+      if (removed > 0) {
+        this.showToast(`${removed} 個の測定ノーツを削除しました`);
+      }
+      return;
+    }
+    this.toggleBPMDetectTool('remove');
+  }
+
+  removeSelectedBPMMarkers(): number {
+    const ids = this.bpmDetect.selectedIDs;
+    if (ids.size === 0) return 0;
+    const prevCalc = this.bpmDetect.computed();
+    const prevFirstID = prevCalc.ordered[0]?.id ?? null;
+    this.bpmDetect.pushUndo();
+    const before = this.bpmDetect.markers.length;
+    this.bpmDetect.markers = this.bpmDetect.markers.filter((m) => !ids.has(m.id));
+    this.bpmDetect.selectedIDs = new Set();
+    const removed = before - this.bpmDetect.markers.length;
+    if (removed > 0) {
+      this.reanchorAfterBPMRemoval(prevCalc.beatsByID, prevFirstID);
+      this.bpmDetect.bumpRevision();
+      this.saveBPMDetect();
+      this.keyDirty = true;
+      this.emitUI();
+    } else {
+      this.bpmDetect.dropLastUndo();
+    }
+    return removed;
+  }
+
+  clearAllBPMMarkers(): void {
+    if (this.bpmDetect.markers.length === 0) return;
+    this.bpmDetect.pushUndo();
+    this.bpmDetect.markers = [];
+    this.bpmDetect.selectedIDs = new Set();
+    this.bpmDetect.anchor = Beat.zero;
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.showToast('すべての測定ノーツを削除しました');
+    this.emitUI();
+  }
+
+  /** Bug 1 fix: When the earliest marker is deleted, advance anchor to the new earliest marker's previous Beat. */
+  private reanchorAfterBPMRemoval(prevBeatsByID: Map<string, Beat>, prevFirstID: string | null): void {
+    if (this.bpmDetect.markers.length === 0) {
+      this.bpmDetect.anchor = Beat.zero;
+      return;
+    }
+    const newOrdered = BPMDetectCalculator.sortedMarkers(this.bpmDetect.markers);
+    const newFirst = newOrdered[0];
+    if (prevFirstID !== null && newFirst.id !== prevFirstID) {
+      const prevBeat = prevBeatsByID.get(newFirst.id);
+      if (prevBeat) {
+        this.bpmDetect.anchor = reduceBeat(prevBeat);
+      }
+    }
+  }
+
+  beginBPMDetectSelectRange(): void {
+    this.popup = 'none';
+    this.lassoPoints = [];
+    this.bpmDetect.rangeStartSec = null;
+    this.bpmDetect.rangeEndSec = null;
+    this.bpmDetect.tool = 'selectRange';
+    this.showToast('範囲の始点と終点をタップしてください');
+    this.emitUI();
+  }
+
+  toggleBPMDetectPreviewClick(): void {
+    this.bpmDetect.previewClick = !this.bpmDetect.previewClick;
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.emitUI();
+  }
+
+  toggleBPMDetectSnapFirstMarker(): void {
+    this.bpmDetect.snapFirstMarker = !this.bpmDetect.snapFirstMarker;
+    this.saveBPMDetect();
+    this.showToast(
+      this.bpmDetect.snapFirstMarker
+        ? '1個目の既存BPM自動スナップ: ON'
+        : '1個目の既存BPM自動スナップ: OFF (自由配置)'
+    );
+    this.emitUI();
+  }
+
+  bpmDetectFocusedMarker(): { marker: BPMDetectMarker; beat: Beat; isFirst: boolean } | null {
+    const calc = this.bpmDetect.computed();
+    if (calc.ordered.length === 0) return null;
+    const firstID = calc.ordered[0].id;
+    if (this.bpmDetect.selectedIDs.size > 0) {
+      for (let i = calc.ordered.length - 1; i >= 0; i--) {
+        const m = calc.ordered[i];
+        if (this.bpmDetect.selectedIDs.has(m.id)) {
+          const b = calc.beatsByID.get(m.id);
+          if (b) return { marker: m, beat: b, isFirst: m.id === firstID };
+        }
+      }
+    }
+    const curMs = this.currentSec() * 1000.0;
+    let nearest = calc.ordered[0];
+    let bestDist = Math.abs(nearest.timeMs - curMs);
+    for (let i = 1; i < calc.ordered.length; i++) {
+      const d = Math.abs(calc.ordered[i].timeMs - curMs);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = calc.ordered[i];
+      }
+    }
+    const b = calc.beatsByID.get(nearest.id);
+    return b ? { marker: nearest, beat: b, isFirst: nearest.id === firstID } : null;
+  }
+
+  bpmDetectActiveSegment(): BPMDetectSegment | null {
+    const calc = this.bpmDetect.computed();
+    if (calc.segments.length === 0) return null;
+
+    if (this.bpmDetect.selectedIDs.size > 0) {
+      for (let i = calc.segments.length - 1; i >= 0; i--) {
+        if (this.bpmDetect.selectedIDs.has(calc.segments[i].toID)) {
+          return calc.segments[i];
+        }
+      }
+      for (let i = 0; i < calc.segments.length; i++) {
+        if (this.bpmDetect.selectedIDs.has(calc.segments[i].fromID)) {
+          return calc.segments[i];
+        }
+      }
+    }
+
+    const curMs = this.currentSec() * 1000.0;
+    const containing = calc.segments.find((seg) => curMs >= seg.fromMs && curMs <= seg.toMs);
+    if (containing) return containing;
+
+    let best = calc.segments[0];
+    let bestDist = Math.abs((best.fromMs + best.toMs) * 0.5 - curMs);
+    for (let i = 1; i < calc.segments.length; i++) {
+      const s = calc.segments[i];
+      const d = Math.abs((s.fromMs + s.toMs) * 0.5 - curMs);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  updateBPMDetectSegmentSpan(toMarkerID: string, spanText: string): boolean {
+    const trimmed = spanText.trim();
+    if (BPMBeatSpan.parse(trimmed) === null) {
+      this.showToast('拍数の形式が不正です (例: 4, 1/2, 3/4, 1:1/4)');
+      return false;
+    }
+    const idx = this.bpmDetect.markers.findIndex((m) => m.id === toMarkerID);
+    if (idx < 0) return false;
+    this.bpmDetect.pushUndo();
+    this.bpmDetect.markers[idx] = { ...this.bpmDetect.markers[idx], beatsFromPrev: trimmed };
+    this.bpmDetect.defaultBeatsFromPrev = trimmed;
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.emitUI();
+    return true;
+  }
+
+  updateBPMDetectAnchorBeat(beatText: string): boolean {
+    const parsed = BPMBeatSpan.parseAnchorBeat(beatText);
+    if (!parsed) {
+      this.showToast('基準Beatの形式が不正です (例: 0, 32, 16:1/2)');
+      return false;
+    }
+    this.bpmDetect.pushUndo();
+    this.bpmDetect.anchor = reduceBeat(parsed);
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.showToast(`基準Beatを ${this.bpmDetect.anchor.label} に設定しました`);
+    this.emitUI();
+    return true;
+  }
+
+  nudgeFocusedBPMMarker(deltaMs: number): boolean {
+    const focused = this.bpmDetectFocusedMarker();
+    if (!focused) return false;
+    return this.setBPMMarkerMs(focused.marker.id, focused.marker.timeMs + deltaMs);
+  }
+
+  setFocusedBPMMarkerMs(timeMs: number): boolean {
+    const focused = this.bpmDetectFocusedMarker();
+    if (!focused) return false;
+    return this.setBPMMarkerMs(focused.marker.id, timeMs);
+  }
+
+  private setBPMMarkerMs(markerID: string, rawMs: number): boolean {
+    if (!Number.isFinite(rawMs)) return false;
+    const idx = this.bpmDetect.markers.findIndex((m) => m.id === markerID);
+    if (idx < 0) return false;
+    const clamped = Math.max(0.0, rawMs);
+    this.bpmDetect.pushUndo();
+    this.bpmDetect.markers[idx] = { ...this.bpmDetect.markers[idx], timeMs: clamped };
+    this.bpmDetect.selectedIDs = new Set([markerID]);
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.emitUI();
+    return true;
+  }
+
+  commitSelectedBPMSegment(overrideBpm?: number): boolean {
+    const seg = this.bpmDetectActiveSegment();
+    if (!seg) {
+      this.showToast('測定ノーツを2つ以上置いてください');
+      return false;
+    }
+    const rawBpm = overrideBpm !== undefined ? overrideBpm : seg.bpm;
+    if (rawBpm === null || !Number.isFinite(rawBpm)) {
+      this.showToast('この区間のBPMを計算できません (時刻差や拍数を確認してください)');
+      return false;
+    }
+    const clamped = Math.max(10, Math.min(3000, rawBpm));
+    this.addOrReplaceBPM(seg.fromBeat, clamped);
+    this.showToast(`${seg.fromBeat.label} に ${clamped.toFixed(3)} BPM を反映しました`);
+    return true;
+  }
+
+  commitAllBPMSegments(useRounded = false): number {
+    const calc = this.bpmDetect.computed();
+    const valid: Array<{ beat: Beat; bpm: number }> = [];
+    for (const seg of calc.segments) {
+      if (seg.bpm === null || !Number.isFinite(seg.bpm) || seg.fromBeat.value < 0) continue;
+      let val = seg.bpm;
+      if (useRounded) {
+        const cand = BPMDetectCalculator.roundedCandidate(val);
+        if (cand) val = cand.value;
+      }
+      valid.push({ beat: seg.fromBeat, bpm: Math.max(10, Math.min(3000, val)) });
+    }
+    if (valid.length === 0) {
+      this.showToast('反映できる有効な区間がありません');
+      return 0;
+    }
+    if (this.isPlaying) this.pause();
+    this.pushUndo();
+    for (const { beat, bpm } of valid) {
+      const idx = this.chart.times.findIndex((t) => t.beat.equals(beat));
+      if (idx >= 0) {
+        this.chart.times[idx] = { beat, bpm };
+      } else {
+        this.chart.times.push({ beat, bpm });
+      }
+    }
+    this.chart.times.sort((a, b) => Beat.compare(a.beat, b.beat));
+    this.chartChanged();
+    this.showToast(`${valid.length} 区間のBPMをBPM listへ反映しました`);
+    return valid.length;
+  }
+
+  addBPMDetectMarker(rawSec: number, rawX: number): BPMDetectMarker {
+    const clampedSec = Math.max(0.0, rawSec);
+    const snappedX = this.snapNote(rawX, this.widthUnits);
+    const ordered = BPMDetectCalculator.sortedMarkers(this.bpmDetect.markers);
+    const isFirstAnchor = ordered.length === 0 || clampedSec * 1000.0 < ordered[0].timeMs - 1e-3;
+
+    this.bpmDetect.pushUndo();
+    let marker: BPMDetectMarker;
+    if (isFirstAnchor && this.bpmDetect.snapFirstMarker) {
+      const snapped = BPMDetectCalculator.snapFirstMarker(clampedSec, this.timeMap, this.snapDen);
+      this.bpmDetect.anchor = snapped.beat;
+      marker = {
+        id: makeBPMDetectMarkerId(),
+        timeMs: snapped.timeMs,
+        x: snappedX.x,
+        w: snappedX.w,
+        beatsFromPrev: this.bpmDetect.defaultBeatsFromPrev,
+      };
+    } else {
+      if (ordered.length === 0) {
+        const nearestBeat = Beat.nearest(Math.max(0, this.timeMap.beatAtSec(clampedSec)), Math.max(1, this.snapDen));
+        this.bpmDetect.anchor = reduceBeat(nearestBeat);
+      }
+      marker = {
+        id: makeBPMDetectMarkerId(),
+        timeMs: clampedSec * 1000.0,
+        x: snappedX.x,
+        w: snappedX.w,
+        beatsFromPrev: this.bpmDetect.defaultBeatsFromPrev,
+      };
+    }
+    this.bpmDetect.markers = [...this.bpmDetect.markers, marker];
+    this.bpmDetect.selectedIDs = new Set([marker.id]);
+    this.bpmDetect.bumpRevision();
+    this.saveBPMDetect();
+    this.keyDirty = true;
+    this.emitUI();
+    return marker;
+  }
+
+  hitBPMDetectMarker(p: Point2D, g: LaneGeo): string | null {
+    const scale = g.noteScale;
+    const halfH = 19 * scale;
+    for (let i = this.bpmDetect.markers.length - 1; i >= 0; i--) {
+      const m = this.bpmDetect.markers[i];
+      const lineY = g.py(m.timeMs / 1000.0);
+      const cy = lineY - 7.5 * scale;
+      if (Math.abs(p.y - cy) > halfH) continue;
+      const halfW = Math.max(12.0, (m.w / 255.0) * g.trackW * 0.5);
+      const cx = g.px(m.x);
+      if (Math.abs(p.x - cx) <= halfW + 8) {
+        return m.id;
+      }
+    }
+    return null;
+  }
+
+  bpmDetectLaneTouch(
+    start: Point2D,
+    current: Point2D,
+    size: { width: number; height: number },
+    phase: LanePhase
+  ): void {
+    const g = this.geo(size.width, size.height);
+    switch (this.bpmDetect.tool) {
+      case 'lasso':
+        this.bpmDetectLassoTouch(current, g, phase === 'ended');
+        break;
+      case 'selectRange':
+        if (phase === 'ended') {
+          this.bpmDetectRangeTap(current, g);
+        }
+        break;
+      case 'remove':
+        if (phase === 'ended') {
+          const hitID = this.hitBPMDetectMarker(current, g);
+          if (hitID) {
+            const prevCalc = this.bpmDetect.computed();
+            const prevFirstID = prevCalc.ordered[0]?.id ?? null;
+            this.bpmDetect.pushUndo();
+            this.bpmDetect.markers = this.bpmDetect.markers.filter((m) => m.id !== hitID);
+            this.bpmDetect.selectedIDs.delete(hitID);
+            this.reanchorAfterBPMRemoval(prevCalc.beatsByID, prevFirstID);
+            this.bpmDetect.bumpRevision();
+            this.saveBPMDetect();
+            this.keyDirty = true;
+            this.emitUI();
+          }
+        }
+        break;
+      case 'note':
+        this.bpmDetectNoteTouch(start, current, g, phase);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private bpmDetectNoteTouch(start: Point2D, current: Point2D, g: LaneGeo, phase: LanePhase): void {
+    if (phase === 'began') {
+      this.bpmDetect.dragMoved = false;
+      this.bpmDetect.dragTouchedID = null;
+      this.bpmDetect.dragToggleOnTap = false;
+      this.bpmDetect.dragSnapshotPushed = false;
+      this.bpmDetect.dragOrigAnchor = this.bpmDetect.anchor;
+      this.bpmDetect.dragOrigScrollSec = this.bpmDetect.viewSec;
+      this.bpmDetect.moveTargets = [];
+
+      const ordered = BPMDetectCalculator.sortedMarkers(this.bpmDetect.markers);
+      this.bpmDetect.dragOrigFirstID = ordered[0]?.id ?? null;
+
+      const hitID = this.hitBPMDetectMarker(start, g);
+      if (hitID) {
+        this.bpmDetect.dragTouchedID = hitID;
+        if (this.bpmDetect.selectedIDs.has(hitID)) {
+          this.bpmDetect.dragToggleOnTap = true;
+        } else {
+          this.bpmDetect.selectedIDs = new Set([hitID]);
+        }
+        this.bpmDetect.dragMode = 'moving';
+        this.bpmDetect.moveAnchorSec = g.beatOf(start.y);
+        this.bpmDetect.moveAnchorX = g.xOf(start.x);
+        this.bpmDetect.moveTargets = this.bpmDetect.markers
+          .filter((m) => this.bpmDetect.selectedIDs.has(m.id))
+          .map((m) => ({ id: m.id, origMs: m.timeMs, origX: m.x, origW: m.w }));
+        this.emitUI();
+      } else {
+        // UX 1: Empty space supports tap-to-place/deselect AND vertical drag-to-scroll!
+        this.bpmDetect.dragMode = 'pendingPanOrTap';
+      }
+      return;
+    }
+
+    if (phase === 'changed') {
+      const dist = Math.hypot(current.x - start.x, current.y - start.y);
+      if (dist > 6) this.bpmDetect.dragMoved = true;
+
+      if (this.bpmDetect.dragMode === 'pendingPanOrTap') {
+        if (!this.bpmDetect.dragMoved) return;
+        if (this.isPlaying) this.pause();
+        const dy = current.y - start.y;
+        this.setBPMDetectViewSec(this.bpmDetect.dragOrigScrollSec + dy / g.ppb);
+        return;
+      }
+
+      if (
+        this.bpmDetect.dragMode !== 'moving' ||
+        !this.bpmDetect.dragMoved ||
+        this.bpmDetect.moveTargets.length === 0
+      ) {
+        return;
+      }
+
+      if (!this.bpmDetect.dragSnapshotPushed) {
+        this.bpmDetect.pushUndo();
+        this.bpmDetect.dragSnapshotPushed = true;
+      }
+
+      const curSec = g.beatOf(current.y);
+      const rawDeltaMs = (curSec - this.bpmDetect.moveAnchorSec) * 1000.0;
+      const rawDX = g.xOf(current.x) - this.bpmDetect.moveAnchorX;
+      const dx = Math.round(rawDX);
+
+      // Bug 2 fix: Lock first-marker identity to dragOrigFirstID captured at drag start
+      let effectiveDeltaMs = rawDeltaMs;
+      if (this.bpmDetect.snapFirstMarker && this.bpmDetect.dragOrigFirstID !== null) {
+        const anchorTarget = this.bpmDetect.moveTargets.find((t) => t.id === this.bpmDetect.dragOrigFirstID);
+        if (anchorTarget) {
+          const snapped = BPMDetectCalculator.snapFirstMarker(
+            Math.max(0.0, (anchorTarget.origMs + rawDeltaMs) / 1000.0),
+            this.timeMap,
+            this.snapDen
+          );
+          this.bpmDetect.anchor = snapped.beat;
+          effectiveDeltaMs = snapped.timeMs - anchorTarget.origMs;
+        }
+      }
+
+      let minOrigMs = Infinity;
+      for (const t of this.bpmDetect.moveTargets) {
+        if (t.origMs < minOrigMs) minOrigMs = t.origMs;
+      }
+      if (Number.isFinite(minOrigMs) && minOrigMs + effectiveDeltaMs < 0) {
+        effectiveDeltaMs = -minOrigMs;
+      }
+
+      for (const t of this.bpmDetect.moveTargets) {
+        const m = this.bpmDetect.markers.find((mk) => mk.id === t.id);
+        if (!m) continue;
+        m.timeMs = Math.max(0.0, t.origMs + effectiveDeltaMs);
+        if (this.gridAlign && this.gridLines >= 1) {
+          m.x = this.snapNote(t.origX + rawDX, t.origW).x;
+        } else {
+          m.x = this.laneFitted(t.origX + dx, t.origW);
+        }
+      }
+      this.bpmDetect.bumpRevision();
+      this.keyDirty = true;
+      this.emitUI();
+      return;
+    }
+
+    // phase === 'ended'
+    const mode = this.bpmDetect.dragMode;
+    const moved = this.bpmDetect.dragMoved;
+    const toggleOnTap = this.bpmDetect.dragToggleOnTap;
+    const touchedID = this.bpmDetect.dragTouchedID;
+    this.bpmDetect.resetTransientTools();
+
+    if (mode === 'moving') {
+      if (moved) {
+        this.saveBPMDetect();
+        this.keyDirty = true;
+        this.emitUI();
+      } else if (toggleOnTap && touchedID) {
+        this.bpmDetect.selectedIDs.delete(touchedID);
+        this.bpmDetect.bumpRevision();
+        this.emitUI();
+      }
+      return;
+    }
+
+    if (mode === 'pendingPanOrTap' && !moved) {
+      if (this.bpmDetect.selectedIDs.size > 0) {
+        this.bpmDetect.selectedIDs = new Set();
+        this.bpmDetect.bumpRevision();
+        this.emitUI();
+      } else {
+        const sec = g.beatOf(current.y);
+        const x = g.xOf(current.x);
+        this.addBPMDetectMarker(sec, x);
+      }
+    }
+  }
+
+  private bpmDetectLassoTouch(current: Point2D, g: LaneGeo, ended: boolean): void {
+    if (!ended) {
+      const last = this.lassoPoints[this.lassoPoints.length - 1];
+      if (last && Math.hypot(current.x - last.x, current.y - last.y) < 3) return;
+      this.lassoPoints.push(current);
+      this.emitFrame();
+      return;
+    }
+    const poly = this.lassoPoints;
+    this.lassoPoints = [];
+    if (poly.length < 3) {
+      if (this.bpmDetect.selectedIDs.size > 0) {
+        this.bpmDetect.selectedIDs = new Set();
+        this.bpmDetect.bumpRevision();
+        this.showToast('選択を解除しました');
+      }
+      this.emitUI();
+      return;
+    }
+    let added = 0;
+    for (const m of this.bpmDetect.markers) {
+      const cy = g.py(m.timeMs / 1000.0) - 7.5 * g.noteScale;
+      const pt = { x: g.px(m.x), y: cy };
+      if (EditorState.bpmPointInPolygon(pt, poly)) {
+        if (!this.bpmDetect.selectedIDs.has(m.id)) {
+          this.bpmDetect.selectedIDs.add(m.id);
+          added += 1;
+        }
+      }
+    }
+    if (added > 0) {
+      this.bpmDetect.bumpRevision();
+      this.showToast(`${added} 個を選択に追加しました`);
+    }
+    this.emitUI();
+  }
+
+  private static bpmPointInPolygon(p: Point2D, polygon: Point2D[]): boolean {
+    let inside = false;
+    let j = polygon.length - 1;
+    for (let i = 0; i < polygon.length; i++) {
+      const pi = polygon[i];
+      const pj = polygon[j];
+      if (
+        (pi.y > p.y) !== (pj.y > p.y) &&
+        p.x < ((pj.x - pi.x) * (p.y - pi.y)) / (pj.y - pi.y || 1e-6) + pi.x
+      ) {
+        inside = !inside;
+      }
+      j = i;
+    }
+    return inside;
+  }
+
+  private bpmDetectRangeTap(p: Point2D, g: LaneGeo): void {
+    const sec = Math.max(0.0, g.beatOf(p.y));
+    if (this.bpmDetect.rangeStartSec === null) {
+      this.bpmDetect.rangeStartSec = sec;
+      this.bpmDetect.rangeEndSec = null;
+      this.emitFrame();
+      return;
+    }
+    const s0 = this.bpmDetect.rangeStartSec;
+    const lo = Math.min(s0, sec);
+    const hi = Math.max(s0, sec);
+    const ids = new Set<string>();
+    for (const m of this.bpmDetect.markers) {
+      const t = m.timeMs / 1000.0;
+      if (t >= lo - 1e-6 && t <= hi + 1e-6) ids.add(m.id);
+    }
+    this.bpmDetect.selectedIDs = ids;
+    this.bpmDetect.rangeStartSec = null;
+    this.bpmDetect.rangeEndSec = null;
+    this.bpmDetect.tool = 'unselected';
+    this.bpmDetect.bumpRevision();
+    this.showToast(`${ids.size} 個の測定ノーツを選択しました`);
+    this.emitUI();
+  }
+
+  private bpmDetectWidthSliderBegan(): void {
+    this.bpmDetect.widthTargets = this.bpmDetect.markers
+      .filter((m) => this.bpmDetect.selectedIDs.has(m.id))
+      .map((m) => ({ id: m.id, origX: m.x, origW: m.w }));
+  }
+
+  private bpmDetectWidthSliderMoved(v: number): void {
+    this.widthUnits = v;
+    if (this.bpmDetect.widthTargets.length === 0) {
+      this.emitUI();
+      return;
+    }
+    const newW = this.snapWidth(v);
+    for (const t of this.bpmDetect.widthTargets) {
+      const m = this.bpmDetect.markers.find((mk) => mk.id === t.id);
+      if (!m) continue;
+      m.w = newW;
+      if (!this.allowNoteOverflow) {
+        m.x = this.laneFitted(t.origX, newW);
+      }
+    }
+    this.bpmDetect.bumpRevision();
+    this.emitUI();
+  }
+
+  private bpmDetectWidthSliderEnded(): void {
+    if (this.bpmDetect.widthTargets.length > 0) {
+      this.bpmDetect.widthTargets = [];
+      this.saveBPMDetect();
+    }
+  }
+
+  /**
+   * Bug 5 fix: When previewClick is ON and no marker is selected, schedule preview clicks
+   * for ALL valid segments so playback seamlessly transitions across multiple segments!
+   */
+  bpmDetectKeySoundTimes(): number[] {
+    const out: number[] = [];
+    for (const m of this.bpmDetect.markers) {
+      out.push(m.timeMs / 1000.0);
+    }
+    if (this.bpmDetect.previewClick) {
+      const calc = this.bpmDetect.computed();
+      if (this.bpmDetect.selectedIDs.size > 0) {
+        const activeSeg = this.bpmDetectActiveSegment();
+        if (activeSeg && activeSeg.bpm !== null && activeSeg.bpm > 0) {
+          const spb = 60.0 / activeSeg.bpm;
+          const lo = Math.max(0.0, activeSeg.fromMs / 1000.0);
+          const hi = Math.max(activeSeg.toMs / 1000.0, lo + spb * 4.0);
+          out.push(...previewBeatTimesForSegment(activeSeg, lo, hi));
+        }
+      } else {
+        for (let i = 0; i < calc.segments.length; i++) {
+          const seg = calc.segments[i];
+          if (seg.bpm === null || seg.bpm <= 0) continue;
+          const spb = 60.0 / seg.bpm;
+          const lo = Math.max(0.0, seg.fromMs / 1000.0);
+          const isLast = i === calc.segments.length - 1;
+          const hi = isLast
+            ? Math.max(seg.toMs / 1000.0, lo + spb * 4.0)
+            : seg.toMs / 1000.0;
+          out.push(...previewBeatTimesForSegment(seg, lo, hi));
+        }
+      }
+    }
+    return out;
+  }
 }
+

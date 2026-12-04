@@ -28,6 +28,12 @@ function collectBeatBoundaries(state: EditorState, bLo: number, bHi: number): nu
 }
 
 function collectLinearSegments(g: LaneGeo, state: EditorState): LinearSegment[] {
+  if (g.bpmDetectMode) {
+    const tLo = g.beatOf(g.H);
+    const tHi = g.beatOf(0);
+    if (!(tHi > tLo)) return [];
+    return [{ t0: tLo, t1: tHi, y0: g.H, y1: 0 }];
+  }
   if (!g.fx) {
     const bLo = g.beatOf(g.H);
     const bHi = g.beatOf(0);

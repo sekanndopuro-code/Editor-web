@@ -7,6 +7,7 @@ import {
   VISUAL_RANGES,
 } from '../audio/SpectrogramDSP';
 import { Beat, normalizeNumberInput } from '../core/Beat';
+import { BPMDetectIcon } from './PanelIcons';
 import { EffectKind, formatEffectValue, parseEffectValue } from '../core/ChartModel';
 import { BACKGROUND_MAX_LONG_SIDE, prepareBackgroundImage } from '../core/ImageNormalize';
 import {
@@ -452,7 +453,30 @@ const BPMWindowContent: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
-      <SideTitle text="BPM list" fontBoost={fontBoost} />
+      <div style={{ position: 'relative', width: '100%' }}>
+        <SideTitle text="BPM list" fontBoost={fontBoost} />
+        <button
+          type="button"
+          title="BPM特定モードを開く"
+          onClick={() => state.enterBPMDetectMode()}
+          style={{
+            position: 'absolute',
+            right: 4,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            padding: 5,
+            background: 'rgba(255, 255, 255, 0.10)',
+            border: `1px solid ${SwiftColors.laneCyan}`,
+            borderRadius: 6,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <BPMDetectIcon color={SwiftColors.laneCyan} compact />
+        </button>
+      </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', width: '100%' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>

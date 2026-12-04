@@ -1,6 +1,11 @@
 // SideWindow.swift :: SidePanelLayer / SideWindowShape / SideWindow / BPMWindowContent / EffectWindowContent
 import React, { useEffect, useRef, useState } from 'react';
 import { KeySound, NOTE_SOUND_OPTIONS } from '../audio/KeySound';
+import {
+  SPECTROGRAM_CHANNEL_OPTIONS,
+  SPECTROGRAM_MODE_OPTIONS,
+  VISUAL_RANGES,
+} from '../audio/SpectrogramDSP';
 import { Beat, normalizeNumberInput } from '../core/Beat';
 import { EffectKind, formatEffectValue, parseEffectValue } from '../core/ChartModel';
 import { BACKGROUND_MAX_LONG_SIDE, prepareBackgroundImage } from '../core/ImageNormalize';
@@ -1276,6 +1281,43 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
     );
   };
 
+  const subSliderRow = (
+    title: string,
+    valueText: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    onChange: (v: number) => void
+  ) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+        <span style={{ font: panelLabelFontCss(16, fontBoost), color: 'rgba(255,255,255,0.9)', flex: 1, textAlign: 'left' }}>
+          {title}
+        </span>
+        <span style={{ font: panelLabelFontCss(16, fontBoost), color: SwiftColors.panelBlue, flexShrink: 0 }}>
+          {valueText}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{
+          width: '100%',
+          accentColor: SwiftColors.panelBlue,
+          cursor: 'pointer',
+          margin: 0,
+          touchAction: 'none',
+        }}
+      />
+    </div>
+  );
+
   const sliderItem = (
     id: SettingItemID,
     valueText: string,
@@ -1566,13 +1608,343 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
           }
         );
       case 'waveform':
-        return checkItem('waveform', state.showWaveform, () => {
-          state.showWaveform = !state.showWaveform;
-        });
+        return settingItemShell(
+          'waveform',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  state.showWaveform = !state.showWaveform;
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 34,
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <div
+                  style={{
+                    width: 26,
+                    height: 26,
+                    border: `2px solid ${state.showWaveform ? SwiftColors.panelBlue : '#ffffff'}`,
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {state.showWaveform && (
+                    <svg width={17} height={17} viewBox="0 0 18 18" style={{ display: 'block' }}>
+                      <polyline
+                        points="3.5,9.5 7.5,13.5 14.5,4.5"
+                        fill="none"
+                        stroke={SwiftColors.panelBlue}
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </div>
+                <span style={{ font: panelLabelFontCss(17, fontBoost), color: '#ffffff', flex: 1 }}>
+                  {SETTING_ITEM_BY_ID.waveform.title}
+                </span>
+              </button>
+              {itemAccessories('waveform')}
+            </div>
+            {state.showWaveform && (
+              <>
+                {subSliderRow(
+                  '波形の不透明度',
+                  percent(state.waveformOpacity),
+                  state.waveformOpacity,
+                  VISUAL_RANGES.opacity.min,
+                  VISUAL_RANGES.opacity.max,
+                  0.05,
+                  (v) => {
+                    state.waveformOpacity = v;
+                  }
+                )}
+                {subSliderRow(
+                  '波形のコントラスト',
+                  state.waveformContrast.toFixed(2),
+                  state.waveformContrast,
+                  VISUAL_RANGES.contrast.min,
+                  VISUAL_RANGES.contrast.max,
+                  0.05,
+                  (v) => {
+                    state.waveformContrast = v;
+                  }
+                )}
+              </>
+            )}
+          </div>
+        );
       case 'spectrogram':
-        return checkItem('spectrogram', state.showSpectrogram, () => {
-          state.showSpectrogram = !state.showSpectrogram;
-        });
+        return settingItemShell(
+          'spectrogram',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  state.showSpectrogram = !state.showSpectrogram;
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 34,
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <div
+                  style={{
+                    width: 26,
+                    height: 26,
+                    border: `2px solid ${state.showSpectrogram ? SwiftColors.panelBlue : '#ffffff'}`,
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {state.showSpectrogram && (
+                    <svg width={17} height={17} viewBox="0 0 18 18" style={{ display: 'block' }}>
+                      <polyline
+                        points="3.5,9.5 7.5,13.5 14.5,4.5"
+                        fill="none"
+                        stroke={SwiftColors.panelBlue}
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </div>
+                <span style={{ font: panelLabelFontCss(17, fontBoost), color: '#ffffff', flex: 1 }}>
+                  {SETTING_ITEM_BY_ID.spectrogram.title}
+                </span>
+              </button>
+              {itemAccessories('spectrogram')}
+            </div>
+
+            {state.showSpectrogram && (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                  <span style={{ font: panelLabelFontCss(16, fontBoost), color: 'rgba(255,255,255,0.9)', textAlign: 'left' }}>
+                    表示モード
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%' }}>
+                    {SPECTROGRAM_MODE_OPTIONS.map((opt) => {
+                      const isOn = state.spectrogramMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            state.spectrogramMode = opt.id;
+                          }}
+                          style={{
+                            flex: opt.id === 'edge2D' ? '1 1 100%' : '1 1 calc(50% - 4px)',
+                            minHeight: 36,
+                            background: isOn ? 'rgba(0, 165, 224, 0.14)' : 'transparent',
+                            border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`,
+                            color: isOn ? SwiftColors.panelBlue : '#ffffff',
+                            font: panelLabelFontCss(16, fontBoost),
+                            cursor: 'pointer',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                  <span style={{ font: panelLabelFontCss(16, fontBoost), color: 'rgba(255,255,255,0.9)', textAlign: 'left' }}>
+                    チャンネル分離 (M/S)
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%' }}>
+                    {SPECTROGRAM_CHANNEL_OPTIONS.map((opt) => {
+                      const isOn = state.spectrogramChannel === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            state.spectrogramChannel = opt.id;
+                          }}
+                          style={{
+                            flex: opt.id === 'mid' ? '1 1 100%' : '1 1 calc(50% - 4px)',
+                            minHeight: 36,
+                            background: isOn ? 'rgba(0, 165, 224, 0.14)' : 'transparent',
+                            border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`,
+                            color: isOn ? SwiftColors.panelBlue : '#ffffff',
+                            font: panelLabelFontCss(16, fontBoost),
+                            cursor: 'pointer',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    state.spectrogramSuppressFlutter = !state.spectrogramSuppressFlutter;
+                  }}
+                  style={{
+                    width: '100%',
+                    minHeight: 30,
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 22,
+                      height: 22,
+                      border: `2px solid ${state.spectrogramSuppressFlutter ? SwiftColors.panelBlue : '#ffffff'}`,
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {state.spectrogramSuppressFlutter && (
+                      <svg width={14} height={14} viewBox="0 0 18 18" style={{ display: 'block' }}>
+                        <polyline
+                          points="3.5,9.5 7.5,13.5 14.5,4.5"
+                          fill="none"
+                          stroke={SwiftColors.panelBlue}
+                          strokeWidth={2.4}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                  </div>
+                  <span style={{ font: panelLabelFontCss(16, fontBoost), color: '#ffffff' }}>
+                    揺らぎ抑制 (星屑カット)
+                  </span>
+                </button>
+
+                {subSliderRow(
+                  'スペクトログラムの不透明度',
+                  percent(state.spectrogramOpacity),
+                  state.spectrogramOpacity,
+                  VISUAL_RANGES.opacity.min,
+                  VISUAL_RANGES.opacity.max,
+                  0.05,
+                  (v) => {
+                    state.spectrogramOpacity = v;
+                  }
+                )}
+                {subSliderRow(
+                  'スペクトログラムのコントラスト',
+                  state.spectrogramContrast.toFixed(2),
+                  state.spectrogramContrast,
+                  VISUAL_RANGES.contrast.min,
+                  VISUAL_RANGES.contrast.max,
+                  0.05,
+                  (v) => {
+                    state.spectrogramContrast = v;
+                  }
+                )}
+
+                {state.spectrogramMode === 'melody' && (
+                  <>
+                    {subSliderRow(
+                      'アタック強調',
+                      percent(state.melodyStrength),
+                      state.melodyStrength,
+                      VISUAL_RANGES.strength.min,
+                      VISUAL_RANGES.strength.max,
+                      0.05,
+                      (v) => {
+                        state.melodyStrength = v;
+                      }
+                    )}
+                    {subSliderRow(
+                      '閾値 (ノイズカット)',
+                      percent(state.melodyThreshold),
+                      state.melodyThreshold,
+                      VISUAL_RANGES.threshold.min,
+                      VISUAL_RANGES.threshold.max,
+                      0.02,
+                      (v) => {
+                        state.melodyThreshold = v;
+                      }
+                    )}
+                  </>
+                )}
+
+                {state.spectrogramMode === 'edge2D' && (
+                  <>
+                    {subSliderRow(
+                      'エッジ強調の強さ',
+                      percent(state.edgeStrength),
+                      state.edgeStrength,
+                      VISUAL_RANGES.strength.min,
+                      VISUAL_RANGES.strength.max,
+                      0.05,
+                      (v) => {
+                        state.edgeStrength = v;
+                      }
+                    )}
+                    {subSliderRow(
+                      '閾値 (余韻カット)',
+                      percent(state.edgeThreshold),
+                      state.edgeThreshold,
+                      VISUAL_RANGES.threshold.min,
+                      VISUAL_RANGES.threshold.max,
+                      0.02,
+                      (v) => {
+                        state.edgeThreshold = v;
+                      }
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        );
       case 'smallTextScale':
         return sliderItem(
           'smallTextScale',

@@ -29,6 +29,15 @@ import {
   unlockAudioContext,
 } from '../audio/AudioEngine';
 import { AudioVisualCache } from '../audio/AudioVisualCache';
+import {
+  VISUAL_RANGES,
+  parseStoredSpectrogramChannel,
+  parseStoredSpectrogramMode,
+  type SpectrogramChannel,
+  type SpectrogramDisplayParams,
+  type SpectrogramMode,
+  type SpectrogramOptions,
+} from '../audio/SpectrogramDSP';
 import { DEFAULT_NOTE_SOUND, KeySound, isNoteSoundId, type NoteSoundId } from '../audio/KeySound';
 import { LuaEngine, type RunningPluginHandle } from '../plugins/LuaEngine';
 import { base64ToBytes } from '../plugins/PluginImageTools';
@@ -329,7 +338,18 @@ export class EditorState {
   private _clampChartRange = true;
   private _touchUndoRedo = false;
   private _showWaveform = false;
+  private _waveformOpacity = 0.36;
+  private _waveformContrast = 1.0;
   private _showSpectrogram = false;
+  private _spectrogramMode: SpectrogramMode = 'standard';
+  private _spectrogramChannel: SpectrogramChannel = 'mid';
+  private _spectrogramSuppressFlutter = false;
+  private _spectrogramOpacity = 0.90;
+  private _spectrogramContrast = 1.0;
+  private _melodyStrength = 0.70;
+  private _melodyThreshold = 0.15;
+  private _edgeStrength = 0.85;
+  private _edgeThreshold = 0.22;
   private _showSettingNotes = false; // EditorSettings.swift :: EditorSettings.showSettingNotes
   private _pinnedSettingIDs: string[] = []; // EditorSettings.swift :: EditorSettings.pinnedSettingIDs
   readonly audioVisuals: AudioVisualCache;
@@ -434,7 +454,7 @@ export class EditorState {
     );
     this.audioVisuals.setSong(song);
     this.audioVisuals.ensureWaveform(this._showWaveform);
-    this.audioVisuals.ensureSpectrogram(this._showSpectrogram);
+    this.syncSpectrogramVisuals();
     this.prepareEngineAudio();
     this.applyVolumes();
     KeySound.shared.soundId = this._noteSound;
@@ -585,8 +605,30 @@ export class EditorState {
     const showWf = EditorState.readStoredBool('editor.showWaveform');
     if (showWf !== null) this._showWaveform = showWf;
 
+    const wfOp = EditorState.readStoredNumber('editor.waveformOpacity');
+    if (wfOp !== null) this._waveformOpacity = Math.min(Math.max(wfOp, VISUAL_RANGES.opacity.min), VISUAL_RANGES.opacity.max);
+    const wfCt = EditorState.readStoredNumber('editor.waveformContrast');
+    if (wfCt !== null) this._waveformContrast = Math.min(Math.max(wfCt, VISUAL_RANGES.contrast.min), VISUAL_RANGES.contrast.max);
     const showSpec = EditorState.readStoredBool('editor.showSpectrogram');
     if (showSpec !== null) this._showSpectrogram = showSpec;
+    const specMode = parseStoredSpectrogramMode(EditorState.readStoredString('editor.spectrogramMode'));
+    if (specMode !== null) this._spectrogramMode = specMode;
+    const specCh = parseStoredSpectrogramChannel(EditorState.readStoredString('editor.spectrogramChannel'));
+    if (specCh !== null) this._spectrogramChannel = specCh;
+    const specFl = EditorState.readStoredBool('editor.spectrogramSuppressFlutter');
+    if (specFl !== null) this._spectrogramSuppressFlutter = specFl;
+    const specOp = EditorState.readStoredNumber('editor.spectrogramOpacity');
+    if (specOp !== null) this._spectrogramOpacity = Math.min(Math.max(specOp, VISUAL_RANGES.opacity.min), VISUAL_RANGES.opacity.max);
+    const specCt = EditorState.readStoredNumber('editor.spectrogramContrast');
+    if (specCt !== null) this._spectrogramContrast = Math.min(Math.max(specCt, VISUAL_RANGES.contrast.min), VISUAL_RANGES.contrast.max);
+    const melStr = EditorState.readStoredNumber('editor.melodyStrength');
+    if (melStr !== null) this._melodyStrength = Math.min(Math.max(melStr, VISUAL_RANGES.strength.min), VISUAL_RANGES.strength.max);
+    const melTh = EditorState.readStoredNumber('editor.melodyThreshold');
+    if (melTh !== null) this._melodyThreshold = Math.min(Math.max(melTh, VISUAL_RANGES.threshold.min), VISUAL_RANGES.threshold.max);
+    const edgStr = EditorState.readStoredNumber('editor.edgeStrength');
+    if (edgStr !== null) this._edgeStrength = Math.min(Math.max(edgStr, VISUAL_RANGES.strength.min), VISUAL_RANGES.strength.max);
+    const edgTh = EditorState.readStoredNumber('editor.edgeThreshold');
+    if (edgTh !== null) this._edgeThreshold = Math.min(Math.max(edgTh, VISUAL_RANGES.threshold.min), VISUAL_RANGES.threshold.max);
   }
 
   get musicVolume(): number { return this._musicVolume; }
@@ -825,11 +867,117 @@ export class EditorState {
     this.emitUI();
   }
 
+  get waveformOpacity(): number { return this._waveformOpacity; }
+  set waveformOpacity(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.opacity.min), VISUAL_RANGES.opacity.max);
+    this._waveformOpacity = clamped;
+    EditorState.writeStoredSetting('editor.waveformOpacity', clamped);
+    this.emitUI();
+  }
+  get waveformContrast(): number { return this._waveformContrast; }
+  set waveformContrast(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.contrast.min), VISUAL_RANGES.contrast.max);
+    this._waveformContrast = clamped;
+    EditorState.writeStoredSetting('editor.waveformContrast', clamped);
+    this.emitUI();
+  }
+  get spectrogramOptions(): SpectrogramOptions {
+    return {
+      mode: this._spectrogramMode,
+      channel: this._spectrogramChannel,
+      suppressFlutter: this._spectrogramSuppressFlutter,
+    };
+  }
+  get spectrogramDisplayParams(): SpectrogramDisplayParams {
+    return {
+      contrast: this._spectrogramContrast,
+      strength: this._spectrogramMode === 'edge2D' ? this._edgeStrength : this._melodyStrength,
+      threshold: this._spectrogramMode === 'edge2D' ? this._edgeThreshold : this._melodyThreshold,
+    };
+  }
+  private syncSpectrogramVisuals(): void {
+    this.audioVisuals.ensureSpectrogram(
+      this._showSpectrogram,
+      this.spectrogramOptions,
+      this.spectrogramDisplayParams
+    );
+  }
   get showSpectrogram(): boolean { return this._showSpectrogram; }
   set showSpectrogram(v: boolean) {
     this._showSpectrogram = v;
     EditorState.writeStoredSetting('editor.showSpectrogram', v);
-    this.audioVisuals.ensureSpectrogram(v);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get spectrogramMode(): SpectrogramMode { return this._spectrogramMode; }
+  set spectrogramMode(v: SpectrogramMode) {
+    if (this._spectrogramMode === v) return;
+    this._spectrogramMode = v;
+    EditorState.writeStoredSetting('editor.spectrogramMode', v);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get spectrogramChannel(): SpectrogramChannel { return this._spectrogramChannel; }
+  set spectrogramChannel(v: SpectrogramChannel) {
+    if (this._spectrogramChannel === v) return;
+    this._spectrogramChannel = v;
+    EditorState.writeStoredSetting('editor.spectrogramChannel', v);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get spectrogramSuppressFlutter(): boolean { return this._spectrogramSuppressFlutter; }
+  set spectrogramSuppressFlutter(v: boolean) {
+    if (this._spectrogramSuppressFlutter === v) return;
+    this._spectrogramSuppressFlutter = v;
+    EditorState.writeStoredSetting('editor.spectrogramSuppressFlutter', v);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get spectrogramOpacity(): number { return this._spectrogramOpacity; }
+  set spectrogramOpacity(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.opacity.min), VISUAL_RANGES.opacity.max);
+    this._spectrogramOpacity = clamped;
+    EditorState.writeStoredSetting('editor.spectrogramOpacity', clamped);
+    this.emitUI();
+  }
+  get spectrogramContrast(): number { return this._spectrogramContrast; }
+  set spectrogramContrast(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.contrast.min), VISUAL_RANGES.contrast.max);
+    this._spectrogramContrast = clamped;
+    EditorState.writeStoredSetting('editor.spectrogramContrast', clamped);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get melodyStrength(): number { return this._melodyStrength; }
+  set melodyStrength(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.strength.min), VISUAL_RANGES.strength.max);
+    this._melodyStrength = clamped;
+    EditorState.writeStoredSetting('editor.melodyStrength', clamped);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get melodyThreshold(): number { return this._melodyThreshold; }
+  set melodyThreshold(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.threshold.min), VISUAL_RANGES.threshold.max);
+    this._melodyThreshold = clamped;
+    EditorState.writeStoredSetting('editor.melodyThreshold', clamped);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get edgeStrength(): number { return this._edgeStrength; }
+  set edgeStrength(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.strength.min), VISUAL_RANGES.strength.max);
+    this._edgeStrength = clamped;
+    EditorState.writeStoredSetting('editor.edgeStrength', clamped);
+    this.syncSpectrogramVisuals();
+    this.emitUI();
+  }
+  get edgeThreshold(): number { return this._edgeThreshold; }
+  set edgeThreshold(v: number) {
+    const clamped = Math.min(Math.max(v, VISUAL_RANGES.threshold.min), VISUAL_RANGES.threshold.max);
+    this._edgeThreshold = clamped;
+    EditorState.writeStoredSetting('editor.edgeThreshold', clamped);
+    this.syncSpectrogramVisuals();
     this.emitUI();
   }
 
@@ -1880,7 +2028,7 @@ export class EditorState {
     this.song = song;
     this.audioVisuals.setSong(song);
     this.audioVisuals.ensureWaveform(this._showWaveform);
-    this.audioVisuals.ensureSpectrogram(this._showSpectrogram);
+    this.syncSpectrogramVisuals();
     if (bytes) {
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);

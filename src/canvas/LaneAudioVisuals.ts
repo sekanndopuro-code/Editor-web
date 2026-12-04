@@ -1,5 +1,6 @@
 // Fast per-frame rendering for precomputed waveform mipmaps and spectrogram tiles on the lane.
 import type { SpectrogramData, WaveformData } from '../audio/AudioVisualCache';
+import { applyContrast } from '../audio/SpectrogramDSP';
 import type { EditorState, FXWarp, LaneGeo } from '../state/EditorState';
 import { fxRanges } from './RenderersFX';
 
@@ -95,7 +96,8 @@ function drawSpectrogramSegments(
   g: LaneGeo,
   spec: SpectrogramData,
   segs: LinearSegment[],
-  offSec: number
+  offSec: number,
+  opacity: number
 ): void {
   if (spec.tiles.length === 0 || segs.length === 0) return;
 
@@ -104,7 +106,7 @@ function drawSpectrogramSegments(
   ctx.rect(g.trackL, 0, g.trackW, g.H);
   ctx.clip();
   ctx.imageSmoothingEnabled = true;
-  ctx.globalAlpha = 0.9;
+  ctx.globalAlpha = Math.min(Math.max(opacity, 0.05), 1.0);
 
   const tiles = spec.tiles;
   const tileDur = tiles[0].t1 - tiles[0].t0;
@@ -125,6 +127,7 @@ function drawSpectrogramSegments(
 
     for (let ti = firstTile; ti <= lastTile; ti++) {
       const tile = tiles[ti];
+      if (!tile.image) continue;
       const u0 = Math.max(c0, tile.t0);
       const u1 = Math.min(c1, tile.t1);
       if (!(u1 > u0)) continue;
@@ -167,7 +170,9 @@ function drawWaveformSegments(
   g: LaneGeo,
   wf: WaveformData,
   segs: LinearSegment[],
-  offSec: number
+  offSec: number,
+  opacity: number,
+  contrast: number
 ): void {
   if (wf.levels.length === 0 || segs.length === 0) return;
 
@@ -230,14 +235,18 @@ function drawWaveformSegments(
       }
 
       if (maxPeak > 1) {
-        const hw = (maxPeak / 255) * maxHalfW;
-        ctx.moveTo(cx - hw, y);
-        ctx.lineTo(cx + hw, y);
+        const frac = applyContrast(maxPeak / 255, contrast);
+        const hw = frac * maxHalfW;
+        if (hw > 0.3) {
+          ctx.moveTo(cx - hw, y);
+          ctx.lineTo(cx + hw, y);
+        }
       }
     }
   }
 
-  ctx.strokeStyle = 'rgba(72, 170, 214, 0.36)';
+  const op = Math.min(Math.max(opacity, 0.05), 1.0);
+  ctx.strokeStyle = `rgba(72, 170, 214, ${op.toFixed(3)})`;
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
@@ -257,9 +266,9 @@ export function drawAudioVisuals(
   const offSec = state.chart.offsetMs / 1000.0;
 
   if (showSpec && state.audioVisuals.spectrogram) {
-    drawSpectrogramSegments(ctx, g, state.audioVisuals.spectrogram, segs, offSec);
+    drawSpectrogramSegments(ctx, g, state.audioVisuals.spectrogram, segs, offSec, state.spectrogramOpacity);
   }
   if (showWave && state.audioVisuals.waveform) {
-    drawWaveformSegments(ctx, g, state.audioVisuals.waveform, segs, offSec);
+    drawWaveformSegments(ctx, g, state.audioVisuals.waveform, segs, offSec, state.waveformOpacity, state.waveformContrast);
   }
 }

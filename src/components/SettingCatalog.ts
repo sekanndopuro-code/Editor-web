@@ -71,7 +71,18 @@ export const SETTING_DEFAULTS = {
   touchEffect: false,
   renderDprCap: 2.0,
   showWaveform: false,
+  waveformOpacity: 0.36,
+  waveformContrast: 1.0,
   showSpectrogram: false,
+  spectrogramMode: 'standard',
+  spectrogramChannel: 'mid',
+  spectrogramSuppressFlutter: false,
+  spectrogramOpacity: 0.90,
+  spectrogramContrast: 1.0,
+  melodyStrength: 0.70,
+  melodyThreshold: 0.15,
+  edgeStrength: 0.85,
+  edgeThreshold: 0.22,
   smallTextScale: 1.5,
   noteHeightScale: NoteHeightConstants.min,
   menuScale: 1.0,
@@ -248,7 +259,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     category: 'visual',
     title: 'スペクトログラムを表示',
     noteText: '周波数ごとの音の強さをレーン背景に表示します。ボーカルやドラム、メロディの位置を把握しやすくなります。',
-    searchKeywords: ['スペクトログラム', 'spectrogram', 'メロディ', 'ピアノ', 'エッジ', '周波数', 'ドラム'],
+    searchKeywords: ['スペクトログラム', 'spectrogram', 'メロディ', 'ピアノ', 'エッジ', '周波数', 'ドラム', 'センター', 'サイド', 'm/s', '揺らぎ', '星屑'],
   },
 
   // UI
@@ -398,9 +409,24 @@ export function isSettingModified(id: SettingItemID, state: EditorState): boolea
     case 'renderDprCap':
       return Math.abs(state.renderDprCap - SETTING_DEFAULTS.renderDprCap) > 0.01;
     case 'waveform':
-      return state.showWaveform !== SETTING_DEFAULTS.showWaveform;
+      return (
+        state.showWaveform !== SETTING_DEFAULTS.showWaveform ||
+        Math.abs(state.waveformOpacity - SETTING_DEFAULTS.waveformOpacity) > 0.005 ||
+        Math.abs(state.waveformContrast - SETTING_DEFAULTS.waveformContrast) > 0.01
+      );
     case 'spectrogram':
-      return state.showSpectrogram !== SETTING_DEFAULTS.showSpectrogram;
+      return (
+        state.showSpectrogram !== SETTING_DEFAULTS.showSpectrogram ||
+        state.spectrogramMode !== SETTING_DEFAULTS.spectrogramMode ||
+        state.spectrogramChannel !== SETTING_DEFAULTS.spectrogramChannel ||
+        state.spectrogramSuppressFlutter !== SETTING_DEFAULTS.spectrogramSuppressFlutter ||
+        Math.abs(state.spectrogramOpacity - SETTING_DEFAULTS.spectrogramOpacity) > 0.005 ||
+        Math.abs(state.spectrogramContrast - SETTING_DEFAULTS.spectrogramContrast) > 0.01 ||
+        Math.abs(state.melodyStrength - SETTING_DEFAULTS.melodyStrength) > 0.01 ||
+        Math.abs(state.melodyThreshold - SETTING_DEFAULTS.melodyThreshold) > 0.01 ||
+        Math.abs(state.edgeStrength - SETTING_DEFAULTS.edgeStrength) > 0.01 ||
+        Math.abs(state.edgeThreshold - SETTING_DEFAULTS.edgeThreshold) > 0.01
+      );
     case 'smallTextScale':
       return Math.abs(state.smallTextScale - SETTING_DEFAULTS.smallTextScale) > 0.01;
     case 'menuScale':

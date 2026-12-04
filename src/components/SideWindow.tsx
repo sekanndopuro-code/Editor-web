@@ -1868,15 +1868,15 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
                   position: 'relative',
                   flex: 1,
                   minWidth: 0,
-                  height: 32,
+                  height: 38,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 2,
+                  gap: 3,
                   background: selected ? 'rgba(0, 165, 224, 0.18)' : 'transparent',
                   border: `${selected ? 1.5 : 1}px solid ${selected ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.45)'}`,
                   color: selected ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.85)',
-                  font: panelLabelFontCss(14, fontBoost),
+                  font: panelLabelFontCss(15, fontBoost),
                   padding: '0 2px',
                   cursor: 'pointer',
                   boxSizing: 'border-box',
@@ -2077,7 +2077,12 @@ export const SidePanelLayer: React.FC<{
     };
   }, [state.sidePanel]);
 
-  const width = Math.min(SIDE_WINDOW_WIDTH, designWidth * SIDE_WINDOW_WIDTH_MAX_RATIO); // SideWindow.swift :: SidePanelLayer
+  const isSettingPanel = renderedKind === 'setting';
+  const baseWidth =
+    isSettingPanel && designWidth > designHeight
+      ? Math.max(SIDE_WINDOW_WIDTH, designWidth * 0.45)
+      : SIDE_WINDOW_WIDTH;
+  const width = Math.min(baseWidth, designWidth * SIDE_WINDOW_WIDTH_MAX_RATIO); // SideWindow.swift :: SidePanelLayer
   const top = designHeight * SIDE_WINDOW_TOP_RATIO; // SideWindow.swift :: SidePanelLayer
   const bottom = designHeight * SIDE_WINDOW_BOTTOM_RATIO; // SideWindow.swift :: SidePanelLayer
   const height = Math.max(designHeight - top - bottom, SIDE_WINDOW_MIN_HEIGHT); // SideWindow.swift :: SidePanelLayer
@@ -2120,8 +2125,8 @@ export const SidePanelLayer: React.FC<{
             right: 0,
             width,
             height,
-            paddingLeft: SIDE_WINDOW_LEADING_PAD, // SideWindow.swift :: SideWindow.leadingPad
-            paddingRight: SIDE_WINDOW_TRAILING_PAD, // SideWindow.swift :: SideWindow.trailingPad
+            paddingLeft: isSettingPanel ? 24 : SIDE_WINDOW_LEADING_PAD, // SideWindow.swift :: SideWindow.leadingPad
+            paddingRight: isSettingPanel ? 24 : SIDE_WINDOW_TRAILING_PAD, // SideWindow.swift :: SideWindow.trailingPad
             boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',

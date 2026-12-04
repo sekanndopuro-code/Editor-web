@@ -14,3 +14,17 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       });
   });
 }
+
+// Android PWA / 対応ブラウザ向け: 横画面固定をリクエスト（非対応の iOS/iPadOS では無視される）
+try {
+  const orientation = screen?.orientation as
+    | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+    | undefined;
+  if (orientation && typeof orientation.lock === 'function') {
+    void orientation.lock('landscape').catch(() => {
+      /* iOS Safari や通常タブなど非対応環境では無視 */
+    });
+  }
+} catch {
+  /* ignore */
+}

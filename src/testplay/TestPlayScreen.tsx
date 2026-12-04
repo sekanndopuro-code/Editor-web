@@ -356,6 +356,7 @@ const TestPlayScreen: React.FC<{
       startFallback();
     }
 
+    let orientRaf = 0;
     const syncResize = () => {
       const next = getViewport();
       workerRef.current?.postMessage({
@@ -365,10 +366,20 @@ const TestPlayScreen: React.FC<{
         dpr: next.dpr,
       } satisfies TestPlayWorkerInMsg);
     };
+    const onOrientationChange = () => {
+      syncResize();
+      if (orientRaf !== 0) cancelAnimationFrame(orientRaf);
+      orientRaf = requestAnimationFrame(() => {
+        orientRaf = 0;
+        syncResize();
+      });
+    };
     const ro = new ResizeObserver(syncResize);
     ro.observe(canvas);
     window.addEventListener('resize', syncResize);
-    window.addEventListener('orientationchange', syncResize);
+    window.addEventListener('orientationchange', onOrientationChange);
+    const screenOrient = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    screenOrient?.addEventListener?.('change', onOrientationChange);
 
     // Start playback + periodic audio clock resync (500ms) for Worker
     setFinished(null);
@@ -389,9 +400,11 @@ const TestPlayScreen: React.FC<{
     return () => {
       alive = false;
       window.clearInterval(clockTimer);
+      if (orientRaf !== 0) cancelAnimationFrame(orientRaf);
       ro.disconnect();
       window.removeEventListener('resize', syncResize);
-      window.removeEventListener('orientationchange', syncResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      screenOrient?.removeEventListener?.('change', onOrientationChange);
       document.removeEventListener('visibilitychange', onVisibility);
       runningRef.current = false;
       launch.audio?.halt();
@@ -492,6 +505,11 @@ const TestPlayScreen: React.FC<{
         position: 'fixed',
         inset: 0,
         zIndex: 100,
+        boxSizing: 'border-box',
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+        paddingBottom: 0,
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
         backgroundColor: '#000000',
         touchAction: 'none',
         overscrollBehavior: 'none',
@@ -521,11 +539,15 @@ const TestPlayScreen: React.FC<{
             position: 'fixed',
             inset: 0,
             zIndex: 105,
+            boxSizing: 'border-box',
             backgroundColor: 'rgba(0, 0, 0, 0.65)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 20,
+            paddingTop: 'max(20px, env(safe-area-inset-top, 0px))',
+            paddingRight: 'max(20px, env(safe-area-inset-right, 0px))',
+            paddingBottom: 'max(20px, env(safe-area-inset-bottom, 0px))',
+            paddingLeft: 'max(20px, env(safe-area-inset-left, 0px))',
           }}
         >
           <div
@@ -606,11 +628,15 @@ const TestPlayScreen: React.FC<{
             position: 'fixed',
             inset: 0,
             zIndex: 110,
+            boxSizing: 'border-box',
             backgroundColor: 'rgba(0, 0, 0, 0.72)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 16,
+            paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
+            paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
+            paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+            paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
             overflowY: 'auto',
           }}
         >

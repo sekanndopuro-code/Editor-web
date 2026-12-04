@@ -99,7 +99,7 @@ export class SlideWebGLRenderer {
   private texVbo: WebGLBuffer;
 
   private atlasTex: WebGLTexture | null = null;
-  private atlasImageRef: CanvasImageSource | null = null;
+  private atlasImageRef: ImageBitmap | HTMLImageElement | null = null;
   private bgTex: WebGLTexture | null = null;
   private bgImageRef: HTMLImageElement | null = null;
 

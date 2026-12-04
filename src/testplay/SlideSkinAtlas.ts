@@ -9,7 +9,7 @@ export interface AtlasFrame {
 }
 
 export interface LoadedSkinAtlas {
-  readonly image: CanvasImageSource;
+  readonly image: ImageBitmap | HTMLImageElement;
   readonly width: number;
   readonly height: number;
   readonly frames: Readonly<Record<string, AtlasFrame>>;

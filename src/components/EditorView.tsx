@@ -40,7 +40,7 @@ const MORE_ROW_HEIGHT = 45.6; // EditorView.swift :: EditorView.moreRowHeight
 const MORE_PAD = 2; // EditorView.swift :: EditorView.morePad
 const MORE_TEXT_X = 54.5; // EditorView.swift :: EditorView.moreTextX
 const MORE_TOP_ABOVE_BUTTON = 263; // EditorView.swift :: EditorView.moreTopAboveButton
-const MORE_ROW_COUNT = 9; // EditorView.swift :: EditorView.moreRowCount
+const MORE_ROW_COUNT = 10; // EditorView.swift :: EditorView.moreRowCount
 const REVIEW_PAD = 4;
 const REVIEW_ROW_COUNT = 2;
 
@@ -1966,6 +1966,17 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
         action: () => {
           state.popup = 'none';
           state.tool = 'slideModify';
+          state.emitUI();
+        },
+      })}
+      {moreItem('Add segment', 'addSegment', {
+        active: state.tool === 'addSegment',
+        action: () => {
+          state.popup = 'none';
+          state.toggleTool('addSegment');
+          if (state.tool === 'addSegment' && state.modifySlideID === null) {
+            state.showToast('中継点を追加するスライドをタップして選択してください');
+          }
           state.emitUI();
         },
       })}

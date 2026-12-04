@@ -59,7 +59,8 @@ export type EditTool =
   | 'order' // EditorState.swift :: EditTool.order
   | 'plugin' // EditorState.swift :: EditTool.plugin
   | 'selectRange' // EditorState.swift :: EditTool.selectRange
-  | 'slideModify'; // EditorState.swift :: EditTool.slideModify
+  | 'slideModify' // EditorState.swift :: EditTool.slideModify
+  | 'addSegment'; // EditorState.swift :: EditTool.addSegment
 
 export type LanePhase = 'began' | 'changed' | 'ended'; // EditorState.swift :: LanePhase
 
@@ -321,6 +322,7 @@ export class EditorState {
   private _gridCenterAlign = true; // EditorState.swift :: EditorState.gridCenterAlign
   private _allowNoteOverflow = false; // EditorState.swift :: EditorState.allowNoteOverflow
   private _allowSegVerticalMove = false; // EditorState.swift :: EditorState.allowSegVerticalMove
+  private _addSegPromoteHead = false; // EditorSettings.swift :: EditorSettings.addSegPromoteHead
   private _snapViewToLFB = true; // EditorState.swift :: EditorState.snapViewToLFB
   private _resnapExistingNotes = false; // EditorState.swift :: EditorState.resnapExistingNotes
   private _copyKeepsRangeOffset = false; // EditorState.swift :: EditorState.copyKeepsRangeOffset
@@ -502,6 +504,8 @@ export class EditorState {
 
     const allowSegV = EditorState.readStoredBool('editor.allowSegVerticalMove');
     if (allowSegV !== null) this._allowSegVerticalMove = allowSegV;
+    const addSegPromote = EditorState.readStoredBool('editor.addSegPromoteHead');
+    if (addSegPromote !== null) this._addSegPromoteHead = addSegPromote;
 
     const snapView = EditorState.readStoredBool('editor.snapViewToLFB');
     if (snapView !== null) this._snapViewToLFB = snapView;
@@ -731,6 +735,12 @@ export class EditorState {
     EditorState.writeStoredSetting('editor.allowSegVerticalMove', v);
     this.emitUI();
   }
+  get addSegPromoteHead(): boolean { return this._addSegPromoteHead; }
+  set addSegPromoteHead(v: boolean) {
+    this._addSegPromoteHead = v;
+    EditorState.writeStoredSetting('editor.addSegPromoteHead', v);
+    this.emitUI();
+  }
 
   get snapViewToLFB(): boolean { return this._snapViewToLFB; }
   set snapViewToLFB(v: boolean) {
@@ -840,9 +850,11 @@ export class EditorState {
       this.rangeEnd = null;
     }
     if (prev === 'lasso') this.lassoPoints = [];
-    if (prev === 'slideModify') this.modifySlideID = null;
+    const wasSlideEdit = EditorState.isSlideEditTool(prev);
+    const isSlideEdit = EditorState.isSlideEditTool(next);
+    if (wasSlideEdit && !isSlideEdit) this.modifySlideID = null;
     if (prev === 'slideModify' || next === 'slideModify') this.modifySegIndex = null;
-    if (next === 'slideModify' && this.selectedIDs.size === 1) {
+    if (isSlideEdit && this.modifySlideID === null && this.selectedIDs.size === 1) {
       const id = this.selectedIDs.values().next().value;
       if (id !== undefined) {
         const ni = this.indexOfNote(id);
@@ -856,6 +868,10 @@ export class EditorState {
 
   static isPlacementTool(t: EditTool): boolean {
     return t === 'note' || t === 'wipe' || t === 'slide'; // EditorState.swift :: EditTool.isPlacement
+  }
+
+  static isSlideEditTool(t: EditTool): boolean {
+    return t === 'slideModify' || t === 'addSegment'; // EditorState.swift :: EditTool.isSlideEditTool
   }
 
   get totalSec(): number {
@@ -2103,7 +2119,7 @@ export class EditorState {
 
   removeButtonTapped(): void {
     // EditorState+Tools.swift :: removeButtonTapped()
-    if (this.selectedIDs.size === 0 || this._tool === 'slideModify') {
+    if (this.selectedIDs.size === 0 || EditorState.isSlideEditTool(this._tool)) {
       this.toggleTool('remove');
     } else if (this.removeSelected()) {
       this.tool = 'remove';
@@ -2319,6 +2335,7 @@ export class EditorState {
       case 'remove':
       case 'selectRange':
       case 'order':
+      case 'addSegment':
         this.dragMode = 'legacy';
         break;
       default:
@@ -2405,6 +2422,9 @@ export class EditorState {
         break;
       case 'slideModify':
         if (ended && !moved) this.slideModifyTap(current, g);
+        break;
+      case 'addSegment':
+        if (ended && !moved) this.addSegmentTap(current, g);
         break;
       default:
         break;
@@ -3183,6 +3203,72 @@ export class EditorState {
     this.chart.notes[i].segs.push({ beat: b.sub(n.beat), x: q.x - n.x });
     this.chartChanged();
     this.showToast(`seg #${this.chart.notes[i].segs.length} を追加しました`);
+  }
+
+  // MARK: - Add segment (選択中スライドへの任意位置 seg 挿入)
+  private addSegmentTap(p: Point2D, g: LaneGeo): void {
+    const curIdx = this.modifySlideIndex;
+    if (curIdx !== null && isSlideNote(this.chart.notes[curIdx])) {
+      const n = this.chart.notes[curIdx];
+      const b = this.snapBeat(g.beatOf(p.y));
+      const q = this.snapNote(g.xOf(p.x), n.w);
+      this.insertSegAt(curIdx, b, q.x);
+      return;
+    }
+    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+      const n = this.chart.notes[i];
+      if (isSlideNote(n) && this.noteHit(n, p, g)) {
+        this.selectModifySlide(n.id);
+        return;
+      }
+    }
+  }
+
+  insertSegAt(i: number, b: Beat, x: number): boolean {
+    if (i < 0 || i >= this.chart.notes.length) return false;
+    const n = this.chart.notes[i];
+    if (!isSlideNote(n)) return false;
+    let same = b.equals(n.beat) && x === n.x;
+    if (!same) {
+      for (const s of n.segs) {
+        if (n.beat.add(s.beat).equals(b) && n.x + s.x === x) {
+          same = true;
+          break;
+        }
+      }
+    }
+    if (same) {
+      this.showToast('その位置には、すでに点があります');
+      return false;
+    }
+    if (b.lessThan(n.beat)) {
+      if (this.addSegPromoteHead) {
+        const deltaBeat = n.beat.sub(b);
+        const deltaX = n.x - x;
+        const newSegs = [
+          { beat: deltaBeat, x: deltaX },
+          ...n.segs.map((s) => ({ beat: s.beat.add(deltaBeat), x: s.x + deltaX })),
+        ];
+        this.pushUndo();
+        this.chart.notes[i].beat = b;
+        this.chart.notes[i].x = x;
+        this.chart.notes[i].segs = newSegs;
+        this.chartChanged();
+        this.showToast(`始点を繰り上げました (seg ${newSegs.length} 個)`);
+        return true;
+      }
+      if (!this.allowUnorderedSeg) {
+        this.showToast('始点より前には追加できません (SETTING で変更可)');
+        return false;
+      }
+    }
+    let idx = n.segs.findIndex((s) => b.lessThan(n.beat.add(s.beat)));
+    if (idx === -1) idx = n.segs.length;
+    this.pushUndo();
+    this.chart.notes[i].segs.splice(idx, 0, { beat: b.sub(n.beat), x: x - n.x });
+    this.chartChanged();
+    this.showToast(`中継点を追加しました (seg #${idx + 1} / 計 ${this.chart.notes[i].segs.length} 個)`);
+    return true;
   }
 
   private hitSegAny(p: Point2D, g: LaneGeo): [number, number] | null {

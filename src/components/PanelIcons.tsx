@@ -355,6 +355,7 @@ export type MoreMenuIconKind =
   | 'flip'
   | 'grid'
   | 'slideModify'
+  | 'addSegment'
   | 'slideToWipe'
   | 'wipeToSlide'; // MoreMenuIcons.swift :: MoreMenuIconKind
 
@@ -433,6 +434,21 @@ export const MoreMenuIcon: React.FC<{ kind: MoreMenuIconKind; color: string; row
   const originX = 21.5; // MoreMenuIcons.swift :: MoreMenuIcon.originX
   const halfH = rowHeight / 2;
   const viewBox = `${-originX} ${-halfH} 64 ${rowHeight}`;
+
+  if (kind === 'addSegment') {
+    // MoreMenuIcons.swift :: MoreMenuIcon.drawAddSegment
+    return (
+      <svg width={64} height={rowHeight} viewBox={viewBox} style={{ display: 'block', overflow: 'visible' }}>
+        <g fill="none" stroke={color} strokeWidth={3.3} strokeLinecap="round" strokeLinejoin="round">
+          <line x1={-11.5} y1={11.5} x2={-3.5} y2={3.5} />
+          <line x1={3.5} y1={-3.5} x2={11.5} y2={-11.5} />
+          <circle cx={0} cy={0} r={4.5} />
+          <line x1={4.0} y1={8.5} x2={13.0} y2={8.5} />
+          <line x1={8.5} y1={4.0} x2={8.5} y2={13.0} />
+        </g>
+      </svg>
+    );
+  }
 
   if (kind === 'timeRange') {
     const lw = 3.6; // MoreMenuIcons.swift :: MoreMenuIcon.drawTimeRange

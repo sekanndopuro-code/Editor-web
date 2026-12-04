@@ -1432,6 +1432,17 @@ const SettingWindowContent: React.FC<{
           <SideDivider />
 
           {checkRow(
+            'Add segment で始点より前を始点に繰り上げ',
+            'オフのとき (初期値): Add segment で始点より前の拍をタップすると、「時系列外の seg 配置を許可」がオフなら追加せず通知します (オンなら先頭にマイナス拍の seg を挿入します)。オンにすると、タップした位置を新しい始点に繰り上げ、元の始点と既存 seg の相対位置を自動でずらします。',
+            state.addSegPromoteHead,
+            () => {
+              state.addSegPromoteHead = !state.addSegPromoteHead;
+            }
+          )}
+
+          <SideDivider />
+
+          {checkRow(
             'grid alignがオンの時、グリッド上に常にノーツの中心を合わせる',
             'オンのとき (初期値・本家と同じ): ノーツを動かすと、動かした先でいちばん近いグリッド線に中心が吸着します。置いたときと同じ座標になるので、グリッドに乗っていないノーツを動かして、置いたノーツに重ねても中心が必ずそろいます。スライドは始点と各 seg の中心がそれぞれ吸着します。オフにすると、動かす前の位置から「グリッド1マスの整数倍」だけずらす固定変位になります。',
             state.gridCenterAlign,

@@ -318,7 +318,7 @@ export const RightPanel: React.FC<{
                 state.popup === 'more' ||
                 state.tool === 'selectRange' ||
                 state.tool === 'lasso' ||
-                state.tool === 'slideModify'
+                (state.tool === 'slideModify' || state.tool === 'addSegment')
               }
               iconScale={iconScale}
               pitch={pitch}

@@ -332,7 +332,7 @@ function drawSprites(ctx: CanvasRenderingContext2D, g: LaneGeo, state: EditorSta
 
 function drawSlideModify(ctx: CanvasRenderingContext2D, g: LaneGeo, state: EditorState): void {
   // Renderers.swift :: LaneRenderer.drawSlideModify
-  if (state.tool !== 'slideModify' || state.modifySlideID === null) return;
+  if ((state.tool !== 'slideModify' && state.tool !== 'addSegment') || state.modifySlideID === null) return;
   const ni = state.indexOfNote(state.modifySlideID);
   if (ni === null) return;
   const n = state.chart.notes[ni];

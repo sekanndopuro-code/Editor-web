@@ -486,10 +486,14 @@ const TestPlayScreen: React.FC<{
       const rect = canvasRectRef.current;
       const eng = engineRef.current;
       if (!eng) return;
-      eng.areaWidth = rect.width;
-      eng.fieldWidth = rect.width;
+      const auto = eng.autoPlay;
       const perfMs = performance.now();
-      const nowMs = getChartSec(perfMs / 1000) * 1000;
+      let nowMs = 0;
+      if (!auto) {
+        eng.areaWidth = rect.width;
+        eng.fieldWidth = rect.width;
+        nowMs = getChartSec(perfMs / 1000) * 1000;
+      }
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
@@ -500,17 +504,25 @@ const TestPlayScreen: React.FC<{
           return;
         }
         recordTouchDown(t.identifier, x, y, perfMs);
-        eng.touchBegan(t.identifier, x, nowMs, false);
+        if (!auto) eng.touchBegan(t.identifier, x, nowMs, false);
       }
-      eng.follow(nowMs);
+      if (!auto) eng.follow(nowMs);
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      e.preventDefault();
       if (pausedRef.current) return;
       const rect = canvasRectRef.current;
       const eng = engineRef.current;
       if (!eng) return;
+      const auto = eng.autoPlay;
+      if (auto) {
+        if (!launch.touchEffect) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          recordTouchMove(t.identifier, t.clientX - rect.left, t.clientY - rect.top);
+        }
+        return;
+      }
       eng.areaWidth = rect.width;
       eng.fieldWidth = rect.width;
       const nowMs = getChartSec(nowHostSec()) * 1000;
@@ -526,10 +538,18 @@ const TestPlayScreen: React.FC<{
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      e.preventDefault();
       const rect = canvasRectRef.current;
       const eng = engineRef.current;
       if (!eng) return;
+      const auto = eng.autoPlay;
+      if (auto) {
+        if (launch.touchEffect) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            activeTouchPtsRef.current.delete(e.changedTouches[i].identifier);
+          }
+        }
+        return;
+      }
       const nowMs = getChartSec(nowHostSec()) * 1000;
 
       for (let i = 0; i < e.changedTouches.length; i++) {
@@ -554,10 +574,11 @@ const TestPlayScreen: React.FC<{
       mouseDown = true;
       const eng = engineRef.current;
       if (!eng) return;
-      eng.areaWidth = rect.width;
-      eng.fieldWidth = rect.width;
       const perfMs = performance.now();
       recordTouchDown(MOUSE_ID, x, y, perfMs);
+      if (eng.autoPlay) return;
+      eng.areaWidth = rect.width;
+      eng.fieldWidth = rect.width;
       eng.touchBegan(MOUSE_ID, x, getChartSec(perfMs / 1000) * 1000);
     };
     const onMouseMove = (e: MouseEvent) => {
@@ -566,20 +587,24 @@ const TestPlayScreen: React.FC<{
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       recordTouchMove(MOUSE_ID, x, y);
-      engineRef.current?.touchMoved(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
+      const eng = engineRef.current;
+      if (!eng || eng.autoPlay) return;
+      eng.touchMoved(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
     };
     const onMouseUp = (e: MouseEvent) => {
       if (!mouseDown) return;
       mouseDown = false;
       const rect = canvasRectRef.current;
       if (launch.touchEffect) activeTouchPtsRef.current.delete(MOUSE_ID);
-      engineRef.current?.touchEnded(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
+      const eng = engineRef.current;
+      if (!eng || eng.autoPlay) return;
+      eng.touchEnded(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
     };
 
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
-    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
-    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: true });
     canvas.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);

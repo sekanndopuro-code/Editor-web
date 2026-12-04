@@ -126,4 +126,39 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
     eng.follow(650);
     expect(eng.score.combo).toBeGreaterThanOrEqual(4);
   });
+
+  it('ignores all manual touches and follow() calls during AutoPlay', async () => {
+    const { SlideEngine } = await import('../SlideCore');
+    const chart = SlideChart.create({
+      title: 'autoplay-ignore-touch',
+      offsetMs: 0,
+      times: [{ beat: makeSlideBeat(0), bpm: 120 }],
+      effects: [],
+      notes: [
+        { beat: makeSlideBeat(1), x: 64, w: 40, segs: [{ beat: makeSlideBeat(2), x: 0 }] },
+        { beat: makeSlideBeat(2), x: 192, w: 40, segs: [] },
+      ],
+    })!;
+    const eng = new SlideEngine(chart, 2);
+    eng.areaWidth = 255;
+    eng.fieldWidth = 255;
+    eng.setAutoPlay(true);
+
+    // Manual touch before note should not register or judge
+    eng.touchBegan(1, 64, 480, false);
+    eng.follow(480);
+    expect(eng.activeTouches).toBe(0);
+    expect(chart.notes[0].judged).toBe(false);
+
+    // AutoPlay hits slide at 500ms; manual touch/release elsewhere must NOT break AutoPlay hold
+    eng.update(500);
+    expect(chart.notes[0].holding).toBe(true);
+    eng.touchBegan(1, 200, 600, false);
+    eng.touchMoved(1, 210, 600, false);
+    eng.follow(600);
+    eng.touchEnded(1, 210, 620, false);
+    eng.follow(620);
+    expect(eng.activeTouches).toBe(0);
+    expect(chart.notes[0].holding).toBe(true);
+  });
 });

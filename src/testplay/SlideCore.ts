@@ -729,18 +729,21 @@ export class SlideEngine {
   }
 
   touchBegan(id: number, x: number, now: number, runFollow = true): void {
+    if (this._autoPlay) return;
     const slot = this.allocateSlot(id);
     if (slot === null) return;
     this.onTouch(slot, x, 0, now, runFollow);
   }
 
   touchMoved(id: number, x: number, now: number, runFollow = true): void {
+    if (this._autoPlay) return;
     const slot = this.idToSlot.get(id);
     if (slot === undefined) return;
     this.onTouch(slot, x, 1, now, runFollow);
   }
 
   touchEnded(id: number, x: number, now: number, runFollow = true): void {
+    if (this._autoPlay) return;
     const slot = this.idToSlot.get(id);
     if (slot === undefined) return;
     this.idToSlot.delete(id);
@@ -817,6 +820,7 @@ export class SlideEngine {
   }
 
   follow(now: number): void {
+    if (this._autoPlay) return;
     const nowI = this.now32(now);
     let active = 0;
     let j = this.head;

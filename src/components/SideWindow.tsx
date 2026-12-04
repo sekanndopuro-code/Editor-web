@@ -11,6 +11,15 @@ import {
   panelLabelFontCss,
 } from '../state/EditorConstants';
 import type { EditorState, SidePanel } from '../state/EditorState';
+import {
+  SETTING_ITEM_BY_ID,
+  SETTING_TABS,
+  getVisibleSettingItems,
+  isSettingModified,
+  itemsInSettingTab,
+  type SettingItemID,
+  type SettingTab,
+} from './SettingCatalog';
 import { StorageManager } from './StorageManager';
 
 const SIDE_WINDOW_WIDTH = 445.5; // SideWindow.swift :: SideWindow.width
@@ -1097,21 +1106,65 @@ const SideDivider: React.FC = () => (
   />
 );
 
-const SettingWindowContent: React.FC<{
-  state: EditorState;
-  fontBoost: number;
-}> = ({ state, fontBoost }) => {
-  // SideWindow.swift :: SettingWindowContent (non-audio items)
-  const percent = (v: number) => `${Math.round(v * 100)}%`; // SideWindow.swift :: SettingWindowContent.percent
+const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, fontBoost }) => {
+  // SideWindow.swift :: SettingWindowContent (category tabs, collapsible notes, pinning, search)
+  const [selectedTab, setSelectedTab] = useState<SettingTab>(() =>
+    state.pinnedSettingIDs.length > 0 ? 'pinned' : 'audio'
+  );
+  const [toggledNotes, setToggledNotes] = useState<Set<SettingItemID>>(() => new Set());
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [selectedTab]);
+
+  const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+  const percent = (v: number) => `${Math.round(v * 100)}%`;
+
+  const isAvailable = (id: SettingItemID): boolean => {
+    if (id === 'bgDim') return state.bgUrl !== null;
+    return true;
+  };
+
+  const visibleItems = getVisibleSettingItems(selectedTab, searchQuery, state.pinnedSettingIDs, isAvailable);
+
+  const isNoteVisible = (id: SettingItemID): boolean => {
+    const meta = SETTING_ITEM_BY_ID[id];
+    if (!meta.noteText) return false;
+    return state.showSettingNotes !== toggledNotes.has(id);
+  };
+
+  const toggleNote = (id: SettingItemID) => {
+    setToggledNotes((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const tabHasModified = (tab: SettingTab): boolean =>
+    itemsInSettingTab(tab).some((item) => isAvailable(item.id) && isSettingModified(item.id, state));
 
   const noteText = (text: string) => (
-    // SideWindow.swift :: SettingWindowContent.note
     <div
       style={{
         fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-        fontSize: 11 * state.smallTextBoost, // SideWindow.swift :: SettingWindowContent.note (11 * state.smallTextBoost)
-        color: 'rgba(255, 255, 255, 0.55)', // SideWindow.swift :: SettingWindowContent.note (Color.white.opacity(0.55))
-        lineHeight: 1.35,
+        fontSize: 13 * state.smallTextBoost,
+        color: 'rgba(255, 255, 255, 0.58)',
+        lineHeight: 1.45,
         textAlign: 'left',
         width: '100%',
       }}
@@ -1120,202 +1173,779 @@ const SettingWindowContent: React.FC<{
     </div>
   );
 
-  const sliderRow = (
-    title: string,
+  const itemAccessories = (id: SettingItemID) => {
+    const meta = SETTING_ITEM_BY_ID[id];
+    const hasNote = Boolean(meta.noteText);
+    const noteOpen = hasNote && isNoteVisible(id);
+    const pinned = state.isSettingPinned(id);
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+        {hasNote && (
+          <button
+            type="button"
+            aria-label={`${meta.title} の説明を表示`}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleNote(id);
+            }}
+            style={{
+              width: 28,
+              height: 28,
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: noteOpen ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.45)',
+            }}
+          >
+            <svg width={16} height={16} viewBox="0 0 20 20" style={{ display: 'block' }}>
+              <circle
+                cx={10}
+                cy={10}
+                r={8.2}
+                fill={noteOpen ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                strokeWidth={1.6}
+              />
+              <path
+                d="M7.8 7.6a2.3 2.3 0 0 1 4.4.8c0 1.4-2.2 1.8-2.2 3.1"
+                fill="none"
+                stroke={noteOpen ? '#000000' : 'currentColor'}
+                strokeWidth={1.7}
+                strokeLinecap="round"
+              />
+              <circle cx={10} cy={14.5} r={1.05} fill={noteOpen ? '#000000' : 'currentColor'} />
+            </svg>
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={pinned ? `${meta.title} のピン留めを解除` : `${meta.title} をピン留め`}
+          onClick={(e) => {
+            e.stopPropagation();
+            state.toggleSettingPin(id);
+          }}
+          style={{
+            width: 28,
+            height: 28,
+            background: 'transparent',
+            border: 'none',
+            padding: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            color: pinned ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.38)',
+          }}
+        >
+          <svg width={15} height={15} viewBox="0 0 20 20" style={{ display: 'block' }}>
+            <polygon
+              points="10,2.2 12.4,7.1 17.8,7.9 13.9,11.7 14.8,17.1 10,14.5 5.2,17.1 6.1,11.7 2.2,7.9 7.6,7.1"
+              fill={pinned ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth={1.6}
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
+    );
+  };
+
+  const settingItemShell = (id: SettingItemID, content: React.ReactNode) => {
+    const meta = SETTING_ITEM_BY_ID[id];
+    const modified = isSettingModified(id, state);
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          width: '100%',
+          paddingLeft: 8,
+          borderLeft: `2.5px solid ${modified ? SwiftColors.panelBlue : 'transparent'}`,
+          boxSizing: 'border-box',
+        }}
+      >
+        {content}
+        {meta.noteText && isNoteVisible(id) ? noteText(meta.noteText) : null}
+      </div>
+    );
+  };
+
+  const sliderItem = (
+    id: SettingItemID,
     valueText: string,
     value: number,
     min: number,
     max: number,
     step: number,
-    onChange: (next: number) => void,
+    onChange: (v: number) => void,
     onEditingEnd?: () => void
-  ) => (
-    // SideWindow.swift :: SettingWindowContent.sliderRow
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: 8 }}>
-        <span
+  ) => {
+    const meta = SETTING_ITEM_BY_ID[id];
+    return settingItemShell(
+      id,
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+          <span
+            style={{
+              font: panelLabelFontCss(19, fontBoost),
+              color: '#ffffff',
+              textAlign: 'left',
+              lineHeight: 1.2,
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
+            {meta.title}
+          </span>
+          <span
+            style={{
+              font: panelLabelFontCss(19, fontBoost),
+              color: SwiftColors.panelBlue,
+              lineHeight: 1.2,
+              flexShrink: 0,
+            }}
+          >
+            {valueText}
+          </span>
+          {itemAccessories(id)}
+        </div>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onClick={(e) => e.stopPropagation()}
+          onPointerUp={() => onEditingEnd?.()}
+          onTouchEnd={() => onEditingEnd?.()}
+          onKeyUp={(e) => {
+            if (
+              onEditingEnd &&
+              (e.key === 'ArrowLeft' ||
+                e.key === 'ArrowRight' ||
+                e.key === 'ArrowUp' ||
+                e.key === 'ArrowDown' ||
+                e.key === 'Home' ||
+                e.key === 'End')
+            ) {
+              onEditingEnd();
+            }
+          }}
+          onChange={(e) => onChange(Number(e.target.value))}
           style={{
-            font: panelLabelFontCss(21, fontBoost), // SideWindow.swift :: sliderRow (PanelFont.label(21))
-            color: '#ffffff',
+            width: '100%',
+            accentColor: SwiftColors.panelBlue,
+            cursor: 'pointer',
+            margin: 0,
+            touchAction: 'none',
+          }}
+        />
+      </div>
+    );
+  };
+
+  const checkItem = (id: SettingItemID, isOn: boolean, onToggle: () => void) => {
+    const meta = SETTING_ITEM_BY_ID[id];
+    return settingItemShell(
+      id,
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle();
+          }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 34,
+            background: 'transparent',
+            border: 'none',
+            padding: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            cursor: 'pointer',
             textAlign: 'left',
-            lineHeight: 1.2,
           }}
         >
-          {title}
-        </span>
-        <div style={{ flex: 1, minWidth: 8 }} />
-        <span
-          style={{
-            font: panelLabelFontCss(21, fontBoost), // SideWindow.swift :: sliderRow (PanelFont.label(21))
-            color: SwiftColors.panelBlue, // SideWindow.swift :: sliderRow (Color.panelBlue)
-            lineHeight: 1.2,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {valueText}
-        </span>
+          <div
+            style={{
+              width: 26,
+              height: 26,
+              border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`,
+              boxSizing: 'border-box',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {isOn && (
+              <svg width={17} height={17} viewBox="0 0 18 18" style={{ display: 'block' }}>
+                <polyline
+                  points="3.5,9.5 7.5,13.5 14.5,4.5"
+                  fill="none"
+                  stroke={SwiftColors.panelBlue}
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </div>
+          <span
+            style={{
+              font: panelLabelFontCss(17, fontBoost),
+              color: '#ffffff',
+              textAlign: 'left',
+              lineHeight: 1.25,
+              flex: 1,
+            }}
+          >
+            {meta.title}
+          </span>
+        </button>
+        {itemAccessories(id)}
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          if (!onEditingEnd) return;
-          const finish = () => {
-            window.removeEventListener('pointerup', finish);
-            window.removeEventListener('pointercancel', finish);
-            onEditingEnd();
-          };
-          window.addEventListener('pointerup', finish, { once: true });
-          window.addEventListener('pointercancel', finish, { once: true });
-        }}
-        onKeyUp={(e) => {
-          if (
-            onEditingEnd &&
-            (e.key === 'ArrowLeft' ||
-              e.key === 'ArrowRight' ||
-              e.key === 'ArrowUp' ||
-              e.key === 'ArrowDown' ||
-              e.key === 'Home' ||
-              e.key === 'End')
-          ) {
-            onEditingEnd();
+    );
+  };
+
+  const renderItem = (id: SettingItemID): React.ReactNode => {
+    switch (id) {
+      case 'musicVolume':
+        return sliderItem('musicVolume', percent(state.musicVolume), state.musicVolume, 0, 1, 0.05, (v) => {
+          state.musicVolume = v;
+        });
+      case 'noteVolume':
+        return sliderItem(
+          'noteVolume',
+          percent(state.noteVolume),
+          state.noteVolume,
+          0,
+          1,
+          0.05,
+          (v) => {
+            state.noteVolume = v;
+          },
+          () => {
+            void KeySound.shared.preview();
           }
-        }}
-        onChange={(e) => onChange(Number(e.target.value))}
-        style={{
-          width: '100%',
-          accentColor: SwiftColors.panelBlue, // SideWindow.swift :: sliderRow (.tint(Color.panelBlue))
-          cursor: 'pointer',
-          margin: 0,
-          touchAction: 'none',
-        }}
-      />
-    </div>
-  );
-
-  const choiceRow = <T extends string>(
-    title: string,
-    options: readonly { id: T; label: string }[],
-    selected: T,
-    onSelect: (id: T) => void
-  ) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-      <span
-        style={{
-          font: panelLabelFontCss(21, fontBoost), // sliderRow のタイトルと同じ
-          color: '#ffffff',
-          textAlign: 'left',
-          lineHeight: 1.2,
-        }}
-      >
-        {title}
-      </span>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%' }}>
-        {options.map((o) => {
-          const isOn = o.id === selected;
-          return (
-            <button
-              key={o.id}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelect(o.id);
+        );
+      case 'noteSound':
+        return settingItemShell(
+          'noteSound',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+              <span
+                style={{
+                  font: panelLabelFontCss(19, fontBoost),
+                  color: '#ffffff',
+                  textAlign: 'left',
+                  lineHeight: 1.2,
+                  flex: 1,
+                }}
+              >
+                {SETTING_ITEM_BY_ID.noteSound.title}
+              </span>
+              {itemAccessories('noteSound')}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%' }}>
+              {NOTE_SOUND_OPTIONS.map((o) => {
+                const isOn = o.id === state.noteSound;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      state.noteSound = o.id;
+                      void KeySound.shared.preview();
+                    }}
+                    style={{
+                      flex: '1 1 calc(50% - 4px)',
+                      minWidth: 0,
+                      minHeight: 38,
+                      background: isOn ? 'rgba(0, 165, 224, 0.14)' : 'transparent',
+                      border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`,
+                      boxSizing: 'border-box',
+                      padding: '0 8px',
+                      cursor: 'pointer',
+                      font: panelLabelFontCss(17, fontBoost),
+                      color: isOn ? SwiftColors.panelBlue : '#ffffff',
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {o.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      case 'sharpStretch':
+        return checkItem('sharpStretch', state.sharpStretch, () => {
+          state.sharpStretch = !state.sharpStretch;
+        });
+      case 'allowUnorderedSeg':
+        return checkItem('allowUnorderedSeg', state.allowUnorderedSeg, () => {
+          state.allowUnorderedSeg = !state.allowUnorderedSeg;
+        });
+      case 'allowSegVerticalMove':
+        return checkItem('allowSegVerticalMove', state.allowSegVerticalMove, () => {
+          state.allowSegVerticalMove = !state.allowSegVerticalMove;
+        });
+      case 'addSegPromoteHead':
+        return checkItem('addSegPromoteHead', state.addSegPromoteHead, () => {
+          state.addSegPromoteHead = !state.addSegPromoteHead;
+        });
+      case 'gridCenterAlign':
+        return checkItem('gridCenterAlign', state.gridCenterAlign, () => {
+          state.gridCenterAlign = !state.gridCenterAlign;
+        });
+      case 'resnapExistingNotes':
+        return checkItem('resnapExistingNotes', state.resnapExistingNotes, () => {
+          state.resnapExistingNotes = !state.resnapExistingNotes;
+        });
+      case 'copyKeepsRangeOffset':
+        return checkItem('copyKeepsRangeOffset', state.copyKeepsRangeOffset, () => {
+          state.copyKeepsRangeOffset = !state.copyKeepsRangeOffset;
+        });
+      case 'allowNoteOverflow':
+        return checkItem('allowNoteOverflow', state.allowNoteOverflow, () => {
+          state.allowNoteOverflow = !state.allowNoteOverflow;
+        });
+      case 'holdDeselectSec':
+        return sliderItem(
+          'holdDeselectSec',
+          `${state.holdDeselectSec.toFixed(1)} 秒`,
+          state.holdDeselectSec,
+          0,
+          4,
+          0.1,
+          (v) => {
+            state.holdDeselectSec = v;
+          }
+        );
+      case 'twoFingerUndoRedo':
+        return checkItem('twoFingerUndoRedo', state.touchUndoRedo, () => {
+          state.touchUndoRedo = !state.touchUndoRedo;
+        });
+      case 'snapViewToLFB':
+        return checkItem('snapViewToLFB', state.snapViewToLFB, () => {
+          state.snapViewToLFB = !state.snapViewToLFB;
+        });
+      case 'clampToSongLength':
+        return checkItem('clampToSongLength', state.clampChartRange, () => {
+          state.clampChartRange = !state.clampChartRange;
+        });
+      case 'bgDim':
+        return sliderItem('bgDim', percent(state.bgDim), state.bgDim, 0, 0.95, 0.05, (v) => {
+          state.bgDim = v;
+        });
+      case 'touchEffect':
+        return checkItem('touchEffect', state.touchEffect, () => {
+          state.touchEffect = !state.touchEffect;
+        });
+      case 'renderDprCap':
+        return sliderItem(
+          'renderDprCap',
+          `${state.renderDprCap.toFixed(2)}倍`,
+          state.renderDprCap,
+          1.0,
+          2.0,
+          0.25,
+          (v) => {
+            state.renderDprCap = v;
+          }
+        );
+      case 'waveform':
+        return checkItem('waveform', state.showWaveform, () => {
+          state.showWaveform = !state.showWaveform;
+        });
+      case 'spectrogram':
+        return checkItem('spectrogram', state.showSpectrogram, () => {
+          state.showSpectrogram = !state.showSpectrogram;
+        });
+      case 'smallTextScale':
+        return sliderItem(
+          'smallTextScale',
+          percent(state.smallTextScale),
+          state.smallTextScale,
+          1.0,
+          3.0,
+          0.05,
+          (v) => {
+            state.smallTextScale = v;
+          }
+        );
+      case 'menuScale':
+        return sliderItem('menuScale', percent(state.menuScale), state.menuScale, 0.8, 1.8, 0.05, (v) => {
+          state.menuScale = v;
+        });
+      case 'noteHeightScale':
+        return sliderItem(
+          'noteHeightScale',
+          percent(state.noteHeightScale),
+          state.noteHeightScale,
+          NoteHeightConstants.min,
+          NoteHeightConstants.max,
+          NoteHeightConstants.step,
+          (v) => {
+            state.noteHeightScale = v;
+          }
+        );
+      case 'uiAdjust':
+        return checkItem('uiAdjust', state.uiAdjustMode, () => {
+          if (state.uiAdjustMode) state.exitUIAdjust();
+          else state.enterUIAdjust();
+        });
+      case 'advPanelWidth':
+        return sliderItem(
+          'advPanelWidth',
+          `${Math.round(state.advPanelWidth)}pt`,
+          state.advPanelWidth,
+          160,
+          360,
+          4,
+          (v) => {
+            state.advPanelWidth = v;
+          }
+        );
+      case 'clipNotesToTrack':
+        return checkItem('clipNotesToTrack', state.clipNotesToTrack, () => {
+          state.clipNotesToTrack = !state.clipNotesToTrack;
+        });
+      case 'overflowTools':
+        return settingItemShell(
+          'overflowTools',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+              <span
+                style={{
+                  font: panelLabelFontCss(19, fontBoost),
+                  color: '#ffffff',
+                  textAlign: 'left',
+                  lineHeight: 1.2,
+                  flex: 1,
+                }}
+              >
+                {SETTING_ITEM_BY_ID.overflowTools.title}
+              </span>
+              {itemAccessories('overflowTools')}
+            </div>
+            <SideButton
+              title="はみ出しノーツを数える"
+              fontBoost={fontBoost}
+              hitExtra={0}
+              fullWidth
+              onClick={() => {
+                const r = state.overflowNotes();
+                if (r.count === 0) {
+                  state.showToast('はみ出しているノーツはありません', 2.6);
+                } else if (r.firstBeat) {
+                  state.showToast(`はみ出し: ${r.count} 個 (最初は ${r.firstBeat.label})`, 2.6);
+                }
               }}
-              style={{
-                flex: '1 1 calc(50% - 4px)',
-                minWidth: 0,
-                minHeight: 40,
-                background: 'transparent',
-                border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`, // checkRow と同じ配色
-                boxSizing: 'border-box',
-                padding: '0 8px',
-                cursor: 'pointer',
-                font: panelLabelFontCss(18, fontBoost),
-                color: isOn ? SwiftColors.panelBlue : '#ffffff',
-                lineHeight: 1.2,
-              }}
-            >
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+            />
+            <SideButton
+              title="はみ出しを枠に収める"
+              fontBoost={fontBoost}
+              hitExtra={0}
+              fullWidth
+              onClick={() => state.fixOverflowNotes()}
+            />
+          </div>
+        );
+      case 'storageManager':
+        return settingItemShell(
+          'storageManager',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+              <span
+                style={{
+                  font: panelLabelFontCss(19, fontBoost),
+                  color: '#ffffff',
+                  textAlign: 'left',
+                  lineHeight: 1.2,
+                  flex: 1,
+                }}
+              >
+                {SETTING_ITEM_BY_ID.storageManager.title}
+              </span>
+              {itemAccessories('storageManager')}
+            </div>
+            <StorageManager state={state} fontBoost={fontBoost} />
+          </div>
+        );
+    }
+  };
 
-  const checkRow = (title: string, description: string | undefined, isOn: boolean, onToggle: () => void) => (
-    // SideWindow.swift :: SettingWindowContent.checkRow
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggle();
-        }}
+  const headerBtnStyle = (active: boolean, hasLabel: boolean): React.CSSProperties => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 30,
+    padding: hasLabel ? '0 10px' : '0 9px',
+    background: active ? 'rgba(0, 165, 224, 0.16)' : 'transparent',
+    border: `1.2px solid ${active ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.55)'}`,
+    color: active ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.85)',
+    font: panelLabelFontCss(14, fontBoost),
+    cursor: 'pointer',
+    boxSizing: 'border-box',
+    flexShrink: 0,
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
+      {/* Header bar: SETTING + Search + Notes toggle */}
+      <div
         style={{
-          width: '100%',
-          minHeight: 36, // SideWindow.swift :: checkRow (.frame(minHeight: 36))
-          background: 'transparent',
-          border: 'none',
-          padding: 0,
           display: 'flex',
           alignItems: 'center',
-          gap: 12, // SideWindow.swift :: checkRow HStack(spacing: 12)
-          cursor: 'pointer',
-          textAlign: 'left',
+          gap: 6,
+          width: '100%',
+          paddingTop: 22,
+          paddingBottom: 2,
+          flexShrink: 0,
         }}
       >
         <div
           style={{
-            width: 28, // SideWindow.swift :: checkRow (.frame(width: 28, height: 28))
-            height: 28,
-            border: `2px solid ${isOn ? SwiftColors.panelBlue : '#ffffff'}`, // SideWindow.swift :: checkRow (lineWidth: 2)
-            boxSizing: 'border-box',
+            font: panelLabelFontCss(32, fontBoost),
+            color: '#ffffff',
+            lineHeight: 1.1,
+            flex: 1,
+            minWidth: 0,
+            textAlign: 'left',
+          }}
+        >
+          SETTING
+        </div>
+
+        <button
+          type="button"
+          aria-label="設定を検索"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isSearchOpen) {
+              setIsSearchOpen(false);
+              setSearchQuery('');
+            } else {
+              setIsSearchOpen(true);
+            }
+          }}
+          style={headerBtnStyle(isSearchOpen || isSearching, false)}
+        >
+          <svg width={15} height={15} viewBox="0 0 20 20" style={{ display: 'block' }}>
+            <circle cx={9} cy={9} r={5.8} fill="none" stroke="currentColor" strokeWidth={1.9} />
+            <line x1={13.4} y1={13.4} x2={17.5} y2={17.5} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          aria-label="説明文を一括切り替え"
+          onClick={(e) => {
+            e.stopPropagation();
+            state.showSettingNotes = !state.showSettingNotes;
+            setToggledNotes(new Set());
+          }}
+          style={headerBtnStyle(state.showSettingNotes, true)}
+        >
+          <svg width={14} height={14} viewBox="0 0 20 20" style={{ display: 'block' }}>
+            <circle cx={10} cy={10} r={8.2} fill="none" stroke="currentColor" strokeWidth={1.7} />
+            <path
+              d="M7.8 7.6a2.3 2.3 0 0 1 4.4.8c0 1.4-2.2 1.8-2.2 3.1"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.7}
+              strokeLinecap="round"
+            />
+            <circle cx={10} cy={14.5} r={1.05} fill="currentColor" />
+          </svg>
+          <span>説明</span>
+        </button>
+      </div>
+
+      {/* Search bar */}
+      {isSearchOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
+            gap: 6,
+            height: 34,
+            marginTop: 8,
+            padding: '0 8px',
+            background: 'rgba(255, 255, 255, 0.06)',
+            border: '1.2px solid rgba(255, 255, 255, 0.65)',
+            boxSizing: 'border-box',
             flexShrink: 0,
           }}
         >
-          {isOn && (
-            <svg width={18} height={18} viewBox="0 0 18 18" style={{ display: 'block' }}>
-              <polyline
-                points="3.5,9.5 7.5,13.5 14.5,4.5"
-                fill="none"
-                stroke={SwiftColors.panelBlue}
-                strokeWidth={2.4}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+          <svg width={14} height={14} viewBox="0 0 20 20" style={{ display: 'block', color: 'rgba(255,255,255,0.55)', flexShrink: 0 }}>
+            <circle cx={9} cy={9} r={5.8} fill="none" stroke="currentColor" strokeWidth={1.8} />
+            <line x1={13.4} y1={13.4} x2={17.5} y2={17.5} stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
+          </svg>
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="検索 (例: seg, スナップ, 波形)"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: '#ffffff',
+              font: panelLabelFontCss(15, fontBoost),
+              padding: 0,
+            }}
+          />
+          {searchQuery.length > 0 && (
+            <button
+              type="button"
+              aria-label="検索をクリア"
+              onClick={() => setSearchQuery('')}
+              style={{
+                width: 24,
+                height: 24,
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'rgba(255, 255, 255, 0.65)',
+                flexShrink: 0,
+              }}
+            >
+              ×
+            </button>
           )}
         </div>
-        <span
+      )}
+
+      {/* Category tab bar or Search status row */}
+      {!isSearching ? (
+        <div
           style={{
-            font: panelLabelFontCss(18, fontBoost), // SideWindow.swift :: checkRow (PanelFont.label(18))
-            color: '#ffffff',
-            textAlign: 'left',
-            lineHeight: 1.25,
-            flex: 1,
+            display: 'flex',
+            gap: 5,
+            width: '100%',
+            marginTop: 8,
+            flexShrink: 0,
           }}
         >
-          {title}
-        </span>
-      </button>
-      {description ? noteText(description) : null}
-    </div>
-  );
+          {SETTING_TABS.map((tab) => {
+            const selected = selectedTab === tab.id;
+            const hasModified = tab.isCategory && tabHasModified(tab.id);
+            const pinCount = tab.id === 'pinned' ? state.pinnedSettingIDs.length : 0;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedTab(tab.id);
+                }}
+                style={{
+                  position: 'relative',
+                  flex: 1,
+                  minWidth: 0,
+                  height: 32,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  background: selected ? 'rgba(0, 165, 224, 0.18)' : 'transparent',
+                  border: `${selected ? 1.5 : 1}px solid ${selected ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.45)'}`,
+                  color: selected ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.85)',
+                  font: panelLabelFontCss(14, fontBoost),
+                  padding: '0 2px',
+                  cursor: 'pointer',
+                  boxSizing: 'border-box',
+                }}
+              >
+                <span>{tab.shortTitle}</span>
+                {tab.id === 'pinned' && pinCount > 0 && (
+                  <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11, fontWeight: 600 }}>
+                    {pinCount}
+                  </span>
+                )}
+                {hasModified && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 3,
+                      right: 3,
+                      width: 4.5,
+                      height: 4.5,
+                      borderRadius: '50%',
+                      background: SwiftColors.panelBlue,
+                    }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            width: '100%',
+            marginTop: 8,
+            flexShrink: 0,
+          }}
+        >
+          <span style={{ font: panelLabelFontCss(13, fontBoost), color: SwiftColors.panelBlue }}>
+            検索結果: {visibleItems.length} 件
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSearchQuery('');
+            }}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: '2px 4px',
+              cursor: 'pointer',
+              font: panelLabelFontCss(13, fontBoost),
+              color: 'rgba(255, 255, 255, 0.7)',
+            }}
+          >
+            クリア
+          </button>
+        </div>
+      )}
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
-      <SideTitle text="SETTING" fontBoost={fontBoost} />
+      <div style={{ marginTop: 8, flexShrink: 0 }}>
+        <SideDivider />
+      </div>
 
+      {/* Scrollable item list */}
       <div
+        ref={scrollRef}
         style={{
           flex: 1,
           minHeight: 0,
@@ -1329,395 +1959,56 @@ const SettingWindowContent: React.FC<{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-start',
-            gap: 16, // SideWindow.swift :: SettingWindowContent VStack(spacing: 16)
-            paddingTop: 8, // SideWindow.swift :: SettingWindowContent (.padding(.top, 8))
-            paddingBottom: 35, // SideWindow.swift :: SettingWindowContent (.padding(.bottom, 35))
+            gap: 12,
+            paddingTop: 10,
+            paddingBottom: 35,
             width: '100%',
           }}
         >
-          {/* SideWindow.swift :: SettingWindowContent.volumeRows */}
-          {sliderRow(
-            '曲の音量',
-            percent(state.musicVolume),
-            state.musicVolume,
-            0,
-            1,
-            0.05,
-            (v) => {
-              state.musicVolume = v;
-            }
-          )}
-
-          {sliderRow(
-            'ノーツサウンドの音量',
-            percent(state.noteVolume),
-            state.noteVolume,
-            0,
-            1,
-            0.05,
-            (v) => {
-              state.noteVolume = v;
-            },
-            () => {
-              // 指を離した時に1回鳴らして、音量を確かめられるようにする (SideWindow.swift :: volumeRows)
-              void KeySound.shared.preview();
-            }
-          )}
-
-          {choiceRow(
-            'ノーツサウンドの種類',
-            NOTE_SOUND_OPTIONS,
-            state.noteSound,
-            (id) => {
-              state.noteSound = id;
-              void KeySound.shared.preview(); // 選んだ音を1回鳴らして確かめられるようにする
-            }
-          )}
-
-          {noteText(
-            'ノーツサウンドは、再生中にノーツが再生ラインに触れる瞬間と、テストプレイで叩いた瞬間に鳴ります。0% で消せます。'
-          )}
-
-          <SideDivider />
-
-          {state.bgUrl !== null && (
-            <>
-              {sliderRow(
-                '背景画像の暗さ',
-                percent(state.bgDim),
-                state.bgDim,
-                0,
-                0.95,
-                0.05,
-                (v) => {
-                  state.bgDim = v;
-                }
+          {visibleItems.length === 0 ? (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 8,
+                width: '100%',
+                padding: '24px 4px',
+                textAlign: 'center',
+              }}
+            >
+              {isSearching ? (
+                <div style={{ font: panelLabelFontCss(15, fontBoost), color: 'rgba(255, 255, 255, 0.7)' }}>
+                  一致する設定がありません
+                </div>
+              ) : (
+                <>
+                  <div style={{ font: panelLabelFontCss(15, fontBoost), color: 'rgba(255, 255, 255, 0.8)' }}>
+                    よく使う設定はまだ登録されていません
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+                      fontSize: 13 * state.smallTextBoost,
+                      color: 'rgba(255, 255, 255, 0.55)',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    各タブの項目にある ☆ を押すと、ここに固定して 0 スクロールで切り替えられます。
+                  </div>
+                </>
               )}
-              <SideDivider />
-            </>
+            </div>
+          ) : (
+            visibleItems.map((item, idx) => (
+              <React.Fragment key={item.id}>
+                {idx > 0 && <SideDivider />}
+                {renderItem(item.id)}
+              </React.Fragment>
+            ))
           )}
 
-          {/* SideWindow.swift :: SettingWindowContent.checkRows */}
-          {checkRow(
-            '立ち上がりをはっきりさせる (伸ばす窓を小さく)',
-            '伸ばした音の、ドラムなどの出だしのにじみが約半分になります (0.1倍で前46ms・後74ms → 前26ms・後36ms)。そのかわり 60Hz付近の低音が少しゆらぎます。次の再生から変わります。',
-            state.sharpStretch,
-            () => {
-              state.sharpStretch = !state.sharpStretch;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'beatが時系列順でないsegを置くのを許可する',
-            'オフのとき (初期値): 直前に置いた seg (終点) より前の時間には、seg を置けません。Slide ツールでは、そこをタップすると「完」と同じく配置を終えます。Slide modify では、そこをタップすると選択が外れます。seg を縦にドラッグしても、前後の seg の時間を越えません。オンにすると、時間を行ったり来たりする seg や、始点より前 (beat がマイナス) の seg も置けます。',
-            state.allowUnorderedSeg,
-            () => {
-              state.allowUnorderedSeg = !state.allowUnorderedSeg;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'slide modifyでのsegの移動で縦方向の移動を許可する',
-            'オフのとき (初期値): Slide modify で seg を動かしても、横 (x) にだけ動きます。時間 (拍) は変わりません。オンにすると、縦にも動かせます (1/n 拍に吸着)。',
-            state.allowSegVerticalMove,
-            () => {
-              state.allowSegVerticalMove = !state.allowSegVerticalMove;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'Add segment で始点より前を始点に繰り上げ',
-            'オフのとき (初期値): Add segment で始点より前の拍をタップすると、「時系列外の seg 配置を許可」がオフなら追加せず通知します (オンなら先頭にマイナス拍の seg を挿入します)。オンにすると、タップした位置を新しい始点に繰り上げ、元の始点と既存 seg の相対位置を自動でずらします。',
-            state.addSegPromoteHead,
-            () => {
-              state.addSegPromoteHead = !state.addSegPromoteHead;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'grid alignがオンの時、グリッド上に常にノーツの中心を合わせる',
-            'オンのとき (初期値・本家と同じ): ノーツを動かすと、動かした先でいちばん近いグリッド線に中心が吸着します。置いたときと同じ座標になるので、グリッドに乗っていないノーツを動かして、置いたノーツに重ねても中心が必ずそろいます。スライドは始点と各 seg の中心がそれぞれ吸着します。オフにすると、動かす前の位置から「グリッド1マスの整数倍」だけずらす固定変位になります。',
-            state.gridCenterAlign,
-            () => {
-              state.gridCenterAlign = !state.gridCenterAlign;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            '既存のノーツを再スナップする',
-            'オフのとき (初期値): 選択したノーツを上下 (時間軸方向) に動かすと、指の移動量を 1/n 拍 (LFB) の整数倍に丸めた量だけ、いまの拍からずらします。もともとの LFB からのズレはそのまま保存されます。たとえば LFB を 24 にして 1 マス上へ → 32 に変えて 1 マス下へ戻すと、1/24 − 1/32 = 1/96 拍のズレのノーツを作れます (本家 Malody の手法)。オンにすると、動かした先でいちばん近い LFB の線に吸着します (以前の動き。ズレは消えます)。',
-            state.resnapExistingNotes,
-            () => {
-              state.resnapExistingNotes = !state.resnapExistingNotes;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'time rangeを用いたコピペで始点beatから最初のノーツまでの長さを保存する',
-            'オフのとき (初期値): Copy は、いちばん前のノーツの拍を基準にします。Paste すると、そのノーツが再生ラインの位置 (LFB の線) に来るので、もとのノーツが LFB に乗っていなくても、貼り付けた先ではズレが消えます。オンにすると、Time range の範囲が出ている間の Copy は、範囲の始点の拍を基準にします。Paste すると範囲の始点が再生ラインに来て、始点から最初のノーツまでの縦のズレ (たとえば 25:273/18392 の 273/18392 拍ぶん) もそのまま保たれます。再生ラインを範囲の始点に合わせて貼ると、もとのノーツと同じ拍に重なります (同時押し用)。Time range を抜けたあとの Copy は、この設定がオンでも最初のノーツが基準です。',
-            state.copyKeepsRangeOffset,
-            () => {
-              state.copyKeepsRangeOffset = !state.copyKeepsRangeOffset;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'レーンからノーツをはみ出せる',
-            'オフのとき (初期値): ノーツの端がレーンの外枠から出ないようになります。置く・動かす・幅を変える・seg を置く / 動かすのすべてが対象です。Grid align がオンのときも、端が外枠を越えるグリッド線には中心を合わせず、端が外枠ぴったりになる位置に止まります (端が収まるときは、今までどおり中心がグリッド線に合います)。オンにすると、ノーツの中心がレーンの中にあればよく、端は外へはみ出せます (以前の動き)。プラグインが置くノーツや、すでにはみ出している譜面は変わりません。',
-            state.allowNoteOverflow,
-            () => {
-              state.allowNoteOverflow = !state.allowNoteOverflow;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            '現在位置を分割(LFB)の線にスナップする',
-            'オンのとき (初期値): レーン・左の帯・シークバーを動かすと、再生ラインの位置が、いつも分割 (1/n 拍) の線の上で止まります。線から線へ動かして、時刻表示の差を見れば、分割 1 マスが何 ms かが分かります (分割 1/1 なら 1 拍が何 ms か)。再生を止めた位置と、「この拍へ飛ぶ」操作の位置は、そのままです。オフにすると、指の動きに合わせて線の間にも止まります。',
-            state.snapViewToLFB,
-            () => {
-              state.snapViewToLFB = !state.snapViewToLFB;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            '曲の長さ計算と移動範囲を正常範囲 (0〜曲長+60秒) に制限する',
-            'オンのとき (初期値・元の仕様): 曲の長さ (totalSec / maxBeat) の計算から「曲の長さ + 60秒」(音源なし時は3時間) を超える点のノーツ・seg を除外し、再生ラインの移動範囲を 0 〜 maxBeat、シークバー密度棒を 0 〜 totalSec に制限します (手動配置の beat < 0 も禁止)。オフにすると、範囲外のノーツ・seg も含めて曲の長さ・スクロール範囲・密度棒を計算し、マイナス拍への移動・配置も許可します。',
-            state.clampChartRange,
-            () => {
-              state.clampChartRange = !state.clampChartRange;
-            }
-          )}
-
-          <SideDivider />
-
-          {/* SideWindow.swift :: SettingWindowContent.holdRow */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
-            {sliderRow(
-              '長押しで選択解除',
-              `${state.holdDeselectSec.toFixed(1)} 秒`,
-              state.holdDeselectSec,
-              1.0,
-              5.0,
-              0.1,
-              (v) => {
-                state.holdDeselectSec = v;
-              }
-            )}
-            {noteText(
-              '編集ツールを選んでいないとき、レーンを動かさずに押し続けると、選択中のノーツが全部解除されます。'
-            )}
-          </div>
-
-          <SideDivider />
-
-          {/* SideWindow.swift :: SettingWindowContent.touchEffectRow */}
-          {checkRow(
-            'タッチエフェクト',
-            'オンにすると、画面に触れた所に白い輪が広がって消え、触れている間は赤い半透明の丸が指についてきます (テストプレイと同じ見た目)。レーン・左の帯・シークバー・右のボタンなど、エディタのどこを触っても出ます。操作の邪魔はしません。',
-            state.touchEffect,
-            () => {
-              state.touchEffect = !state.touchEffect;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'undo / redo を2点 / 3点同時押しで発動する',
-            'オンにすると、お絵描きソフトのようにレーンを 2本指で同時タップすると Undo (取り消し)、3本指で同時タップすると Redo (やり直し) が発動します (2本指で開く・閉じる動きをすると従来どおりピンチズームになります)。オンの間は EDIT 中の右メニューから Undo / Redo ボタンが非表示になり、UI調整モードでの EDIT 中のアイコン拡大上限も広がります。',
-            state.touchUndoRedo,
-            () => {
-              state.touchUndoRedo = !state.touchUndoRedo;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            '波形を表示',
-            undefined,
-            state.showWaveform,
-            () => {
-              state.showWaveform = !state.showWaveform;
-            }
-          )}
-
-          <SideDivider />
-
-          {checkRow(
-            'スペクトログラムを表示',
-            undefined,
-            state.showSpectrogram,
-            () => {
-              state.showSpectrogram = !state.showSpectrogram;
-            }
-          )}
-
-          <SideDivider />
-
-          {/* 描画の細かさ (Web版: スマホで重いときに下げる) */}
-          {sliderRow(
-            '描画の細かさ',
-            `${state.renderDprCap.toFixed(2)}倍`,
-            state.renderDprCap,
-            1.0,
-            3.0,
-            0.25,
-            (v) => {
-              state.renderDprCap = v;
-            }
-          )}
-          {noteText(
-            'レーンや帯を描く細かさの上限です (初期値 2.00倍)。数字を下げると、少し粗くなる代わりに描画がかなり軽くなります。ノーツが多い所でフリーズする・反応が遅いときは 1.00〜1.50倍 にしてください。端末が持っている倍率より大きくはなりません。'
-          )}
-
-          <SideDivider />
-
-          {/* ノーツの縦幅 (見た目と当たり判定) */}
-          {sliderRow(
-            'ノーツの縦幅',
-            percent(state.noteHeightScale),
-            state.noteHeightScale,
-            NoteHeightConstants.min,
-            NoteHeightConstants.max,
-            NoteHeightConstants.step,
-            (v) => {
-              state.noteHeightScale = v;
-            }
-          )}
-          {noteText(
-            'タップとワイプの縦の太さを、見た目と当たり判定の両方で変えます。100% が今までの大きさで、240% まで伸ばせます。スマホで細くて触りにくいときに大きくしてください。スライドのノーツは変わりません。'
-          )}
-
-          <SideDivider />
-
-          {/* SideWindow.swift :: SettingWindowContent.textSizeRows */}
-          {sliderRow(
-            '小さい文字の大きさ',
-            percent(state.smallTextScale),
-            state.smallTextScale,
-            1.0,
-            3.0,
-            0.05,
-            (v) => {
-              state.smallTextScale = v;
-            }
-          )}
-          {noteText(
-            'SETTING の説明文や Adv. メニューの文字など、小さく書かれた文字の拡大率です (iPhone 表示のときだけ効きます)。100% 〜 300% まで変えられます。'
-          )}
-
-          <SideDivider />
-
-          {sliderRow(
-            'メニューの文字の大きさ',
-            percent(state.menuScale),
-            state.menuScale,
-            1.0,
-            2.0,
-            0.05,
-            (v) => {
-              state.menuScale = v;
-            }
-          )}
-          {noteText(
-            'LFB (分割)・再生速度のメニューと、EDIT の More (•••) のメニューの大きさです。文字に合わせて、アイコンと枠も同じ倍率で大きくなります (iPad でも iPhone でも効きます)。100% 〜 200% まで。メニューが画面の縦からはみ出さないよう、項目の多い LFB (分割) は 150% 付近が上限になります。'
-          )}
-
-          <SideDivider />
-
-          {/* SideWindow.swift :: SettingWindowContent.uiAdjustRow */}
-          {checkRow(
-            'UI調整モード',
-            'オンにすると、譜面の編集や再生はできなくなり、画面構成だけを編集するモードになります。左の帯の右端を右へドラッグすると帯の幅が広がり、ズーム (−/＋) と FX のボタンも大きくなります (FX は、ノッチ / ダイナミックアイランドに掛かるときは、それを跨いで下へ移ります)。右メニューの左端を左へドラッグすると、右メニューのアイコンが大きくなります。縦に収まらなくなったり、アイコン同士の間隔が今より狭くなる大きさにはなりません (EDIT 中はアイコンが多いので、あまり大きくなりません)。画面の「完了」で、もとの画面に戻ります。',
-            state.uiAdjustMode,
-            () => {
-              if (state.uiAdjustMode) state.exitUIAdjust();
-              else state.enterUIAdjust();
-            }
-          )}
-
-          <SideDivider />
-
-          {/* SideWindow.swift :: SettingWindowContent.advAndClipRows */}
-          {sliderRow(
-            'プラグインメニューの幅',
-            `${Math.round(state.advPanelWidth)}pt`,
-            state.advPanelWidth,
-            160,
-            520,
-            4,
-            (v) => {
-              state.advPanelWidth = v;
-            }
-          )}
-          {noteText('Adv. (λ) を開いたときのメニューの幅です。広げるぶん、レーンは細くなります。')}
-
-          <SideDivider />
-
-          {checkRow(
-            'ノーツをレーンの枠で切り取る (表示のみ)',
-            'オンにすると、レーンの枠 (x: 0〜255) からはみ出して描かれるノーツを、枠の端で切って描きます。譜面データは変わりません。はみ出しが譜面データ側の問題かどうかを切り分けるための確認用です。',
-            state.clipNotesToTrack,
-            () => {
-              state.clipNotesToTrack = !state.clipNotesToTrack;
-            }
-          )}
-
-          <SideDivider />
-
-          <SideButton
-            title="はみ出しノーツを数える"
-            fontBoost={fontBoost}
-            hitExtra={0}
-            fullWidth
-            onClick={() => {
-              const r = state.overflowNotes();
-              if (r.count === 0) {
-                state.showToast('はみ出しているノーツはありません', 2.6);
-              } else if (r.firstBeat) {
-                state.showToast(`はみ出し: ${r.count} 個 (最初は ${r.firstBeat.label})`, 2.6);
-              }
-            }}
-          />
-
-          <SideButton
-            title="はみ出しを枠に収める"
-            fontBoost={fontBoost}
-            hitExtra={0}
-            fullWidth
-            onClick={() => state.fixOverflowNotes()}
-          />
-
-          {noteText(
-            '描画は譜面データに忠実なので、データの端が x: 0〜255 の外にあるノーツは、そのまま外へ描かれます (Malody から持ってきた譜面や、プラグインが置いたノーツに多い)。「枠に収める」は、幅は変えずに中心を内側へ寄せて収めます。Undo で戻せます。'
-          )}
-
-          <SideDivider />
-
-          {/* 保存データの一覧・消える条件・個別削除 */}
-          <StorageManager state={state} fontBoost={fontBoost} />
-
-          {/* SideWindow.swift :: SettingWindowContent.playInfoText */}
-          {state.playInfo && (
+          {!isSearching && selectedTab === 'audio' && state.playInfo && (
             <div
               style={{
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',

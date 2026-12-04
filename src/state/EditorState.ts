@@ -330,6 +330,8 @@ export class EditorState {
   private _touchUndoRedo = false;
   private _showWaveform = false;
   private _showSpectrogram = false;
+  private _showSettingNotes = false; // EditorSettings.swift :: EditorSettings.showSettingNotes
+  private _pinnedSettingIDs: string[] = []; // EditorSettings.swift :: EditorSettings.pinnedSettingIDs
   readonly audioVisuals: AudioVisualCache;
 
   // Cached FX map
@@ -506,6 +508,22 @@ export class EditorState {
     if (allowSegV !== null) this._allowSegVerticalMove = allowSegV;
     const addSegPromote = EditorState.readStoredBool('editor.addSegPromoteHead');
     if (addSegPromote !== null) this._addSegPromoteHead = addSegPromote;
+    const showNotes = EditorState.readStoredBool('editor.showSettingNotes');
+    if (showNotes !== null) this._showSettingNotes = showNotes;
+    const pinnedRaw = EditorState.readStoredString('editor.pinnedSettingIDs');
+    if (pinnedRaw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(pinnedRaw);
+        if (Array.isArray(parsed)) {
+          const seen = new Set<string>();
+          this._pinnedSettingIDs = parsed.filter(
+            (v): v is string => typeof v === 'string' && !seen.has(v) && (seen.add(v), true)
+          );
+        }
+      } catch {
+        // ignore corrupted pinned list
+      }
+    }
 
     const snapView = EditorState.readStoredBool('editor.snapViewToLFB');
     if (snapView !== null) this._snapViewToLFB = snapView;
@@ -739,6 +757,29 @@ export class EditorState {
   set addSegPromoteHead(v: boolean) {
     this._addSegPromoteHead = v;
     EditorState.writeStoredSetting('editor.addSegPromoteHead', v);
+    this.emitUI();
+  }
+  get showSettingNotes(): boolean { return this._showSettingNotes; }
+  set showSettingNotes(v: boolean) {
+    this._showSettingNotes = v;
+    EditorState.writeStoredSetting('editor.showSettingNotes', v);
+    this.emitUI();
+  }
+  get pinnedSettingIDs(): readonly string[] { return this._pinnedSettingIDs; }
+  isSettingPinned(id: string): boolean {
+    return this._pinnedSettingIDs.includes(id);
+  }
+  toggleSettingPin(id: string): void {
+    const idx = this._pinnedSettingIDs.indexOf(id);
+    if (idx >= 0) {
+      this._pinnedSettingIDs = [
+        ...this._pinnedSettingIDs.slice(0, idx),
+        ...this._pinnedSettingIDs.slice(idx + 1),
+      ];
+    } else {
+      this._pinnedSettingIDs = [...this._pinnedSettingIDs, id];
+    }
+    EditorState.writeStoredSetting('editor.pinnedSettingIDs', JSON.stringify(this._pinnedSettingIDs));
     this.emitUI();
   }
 

@@ -30,6 +30,9 @@ import { AdvPanel, PluginDialogLayer } from './PluginPanel';
 import { SidePanelLayer } from './SideWindow';
 import { TouchEffectLayer } from './TouchEffectLayer';
 import { UIAdjustLayer } from './UIAdjustLayer';
+import { TestStartDialog } from '../testplay/TestStartDialog';
+
+const LazyTestPlayScreen = React.lazy(() => import('../testplay/TestPlayScreen'));
 
 // Popup layout constants from EditorView.swift
 const POPUP_WIDTH = 57.8; // EditorView.swift :: EditorView.popupWidth
@@ -1660,6 +1663,16 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
             designHeight={designH}
             compact={compact}
           />
+        )}
+
+        {state.showTestDialog && (
+          <TestStartDialog state={state} viewportW={viewport.w} viewportH={viewport.h} />
+        )}
+
+        {state.testLaunch !== null && (
+          <React.Suspense fallback={null}>
+            <LazyTestPlayScreen launch={state.testLaunch} onClose={() => state.closeTestPlay()} />
+          </React.Suspense>
         )}
 
         {/* SidePanelLayer: BPM list / Effect list (EditorView.swift :: SidePanelLayer above gridDialogLayer, below toastLayer) */}

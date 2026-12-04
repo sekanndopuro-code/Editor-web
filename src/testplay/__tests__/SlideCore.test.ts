@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { Beat } from '../../core/Beat';
+import { ChartData } from '../../core/ChartModel';
+import { EditorState } from '../../state/EditorState';
+import { buildPlayableSlideChart } from '../SlideChartBuilder';
+import { SlideEngine } from '../SlideCore';
+import { SlidePlane } from '../SlideLayout';
+
+function makeTestChartData(): ChartData {
+  const chart = new EditorState().chart;
+  chart.times = [{ beat: new Beat(0, 0, 1), bpm: 120 }];
+  chart.notes = [
+    // Tap at beat 2 (1000ms)
+    { id: 1, beat: new Beat(2, 0, 1), x: 128, w: 50, type: 0, segs: [], extra: {} },
+    // Wipe (type 4) at beat 3 (1500ms)
+    { id: 2, beat: new Beat(3, 0, 1), x: 128, w: 50, type: 4, segs: [], extra: {} },
+    // Slide from beat 4 (2000ms) to beat 6 (3000ms)
+    {
+      id: 3,
+      beat: new Beat(4, 0, 1),
+      x: 100,
+      w: 50,
+      type: 0,
+      segs: [{ beat: new Beat(2, 0, 1), x: 40 }],
+      extra: {},
+    },
+  ];
+  return chart;
+}
+
+describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
+  it('builds playable SlideChart with accurate beat->ms conversion', () => {
+    const playable = buildPlayableSlideChart(makeTestChartData());
+    expect(playable).not.toBeNull();
+    expect(playable!.slide.notes).toHaveLength(3);
+    expect(playable!.slide.notes[0].startMs).toBe(1000);
+    expect(playable!.slide.notes[1].isType4).toBe(true);
+    expect(playable!.slide.notes[1].startMs).toBe(1500);
+    expect(playable!.slide.notes[2].isSlide).toBe(true);
+    expect(playable!.slide.notes[2].startMs).toBe(2000);
+    expect(playable!.slide.notes[2].endMs).toBe(3000);
+  });
+
+  it('judges tap, wipe, and slide cleanly in Autoplay mode', () => {
+    const playable = buildPlayableSlideChart(makeTestChartData())!;
+    const eng = new SlideEngine(playable.slide, 2, null);
+    eng.setAutoPlay(true);
+    let hits = 0;
+    eng.onHitSound = () => {
+      hits += 1;
+    };
+
+    for (let ms = 0; ms <= 4100; ms += 16) {
+      eng.update(ms);
+    }
+
+    expect(eng.score.n2).toBe(2); // tap + slide head BEST
+    expect(eng.score.n1).toBe(0);
+    expect(eng.score.combo).toBeGreaterThanOrEqual(3);
+    expect(hits).toBe(3); // tap + wipe + slide head
+    expect(eng.isFinished(4100)).toBe(true);
+  });
+
+  it('skips notes before startAtMs when starting mid-chart', () => {
+    const playable = buildPlayableSlideChart(makeTestChartData())!;
+    const eng = new SlideEngine(playable.slide, 2, 1600);
+    expect(eng.notes[0].skipped).toBe(true);
+    expect(eng.notes[1].skipped).toBe(true);
+    expect(eng.notes[2].skipped).toBe(false);
+    expect(eng.head).toBe(2);
+  });
+
+  it('projects judge line at ~88.6% height in SlidePlane', () => {
+    const plane = new SlidePlane(1024, 768);
+    const p = plane.screen(plane.fieldWidth * 0.5, 0);
+    expect(p.x).toBeCloseTo(512, 1);
+    expect(p.y / 768).toBeCloseTo(SlidePlane.judgeY, 2);
+  });
+});

@@ -418,6 +418,13 @@ export const RightPanel: React.FC<{
               onClick={() => state.openSidePanel('effect')}
             />
             <PanelButton
+              glyph="▶︎|"
+              iconScale={iconScale}
+              pitch={pitch}
+              renderIcon={(c) => <PanelIconView kind="test" color={c} />}
+              onClick={() => state.openTestPlayDialog()}
+            />
+            <PanelButton
               glyph="≡"
               iconScale={iconScale}
               pitch={pitch}

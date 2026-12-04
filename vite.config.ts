@@ -32,6 +32,7 @@ function serviceWorkerManifestPlugin(): Plugin {
           }
           if (rel === 'sw.js' || rel === 'index.html') continue;
           if (rel.startsWith('assets/heic-to-')) continue; // large optional HEIC decoder: runtime-cached on use
+          if (rel.startsWith('skins/')) continue; // TestPlay skin atlas: lazy-loaded & runtime-cached on use
           precache.push(`./${rel}`);
         }
       };

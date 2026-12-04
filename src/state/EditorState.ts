@@ -29,6 +29,8 @@ import {
   unlockAudioContext,
 } from '../audio/AudioEngine';
 import { AudioVisualCache } from '../audio/AudioVisualCache';
+import { buildPlayableSlideChart } from '../testplay/SlideChartBuilder';
+import type { TestPlayLaunch } from '../testplay/TestPlayScreen';
 import {
   VISUAL_RANGES,
   parseStoredSpectrogramChannel,
@@ -309,7 +311,10 @@ export class EditorState {
   private sessionPersistenceEnabled = true;
   metaOpen = false; // EditorState.swift :: EditorState.metaOpen
   reviewNoticeTick = 0; // EditorState.swift :: EditorState.reviewNoticeTick
-  showGridDialog = false; // EditorState.swift :: EditorState.showGridDialog
+  showGridDialog = false;
+  showTestDialog = false;
+  testLaunch: TestPlayLaunch | null = null;
+  private testLaunchSeq = 0; // EditorState.swift :: EditorState.showGridDialog
   sidePanel: SidePanel | null = null; // EditorState.swift :: EditorState.sidePanel
   uiAdjustMode = false; // EditorState.swift :: EditorState.uiAdjustMode
   onClose: (() => void) | null = null; // EditorState.swift :: EditorState.onClose
@@ -1884,6 +1889,52 @@ export class EditorState {
   }
 
   // MARK: UIAdjust (UIAdjust.swift)
+
+  // MARK: TestPlay (EditorState.swift :: openTestPlayDialog / startTestPlay)
+  openTestPlayDialog(): void {
+    if (this.isPlaying) this.pause();
+    this.popup = 'none';
+    if (this.sidePanel !== null) this.closeSidePanel();
+    this.showTestDialog = true;
+    this.emitUI();
+  }
+
+  startTestPlay(fromBeginning: boolean): void {
+    this.showTestDialog = false;
+    if (this.isPlaying) this.pause();
+    const playable = buildPlayableSlideChart(this.chart);
+    if (!playable) {
+      this.showToast('BPM が設定されていないためテストプレイを開始できません');
+      this.emitUI();
+      return;
+    }
+    if (playable.slide.notes.length === 0) {
+      this.showToast('ノーツが 1 つもないためテストプレイを開始できません');
+      this.emitUI();
+      return;
+    }
+    this.prepareEngineAudio();
+    const startSec = fromBeginning ? 0 : Math.max(0, this.timeMap.secAtBeat(this.viewBeat));
+    const skipBeforeMs = fromBeginning ? null : Math.round(startSec * 1000);
+    this.testLaunch = {
+      id: ++this.testLaunchSeq,
+      playable,
+      audio: this.engineAudio,
+      startSec,
+      skipBeforeMs,
+      bgUrl: this.bgUrl,
+      bgDim: this.bgDim,
+      renderDprCap: this.renderDprCap,
+      touchEffect: this.touchEffect,
+    };
+    this.emitUI();
+  }
+
+  closeTestPlay(): void {
+    this.testLaunch = null;
+    this.engineAudio?.setRate(this.playSpeed);
+    this.emitUI();
+  }
 
   enterUIAdjust(): void {
     // UIAdjust.swift :: EditorState.enterUIAdjust()

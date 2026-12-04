@@ -5,7 +5,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GameAudio } from '../audio/AudioEngine';
 import { KeySound } from '../audio/KeySound';
-import { TouchEffectLayer } from '../components/TouchEffectLayer';
 import { SwiftColors } from '../state/EditorConstants';
 import type { PlayableSlideChart } from './SlideChartBuilder';
 import { SlideEngine, slideTrunc, type SlideJudgeEvent } from './SlideCore';
@@ -44,6 +43,14 @@ interface SessionSettings {
 const SPEED_MIN = 1;
 const SPEED_MAX = 30;
 const COUNT_IN_SEC = 2.0;
+
+// Integrated WebGL2 touch feedback constants (matches TouchEffectLayer.tsx 1:1)
+const TOUCH_RING_DURATION_MS = 320;
+const TOUCH_RING_START_R = 10;
+const TOUCH_RING_END_R = 42;
+const TOUCH_RING_HALF_W = 1.25;
+const TOUCH_HOLD_DOT_R = 18;
+const TOUCH_HOLD_BORDER_HALF_W = 0.75;
 
 function readNum(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -117,8 +124,11 @@ function pushGlyphRow(
   g: number,
   b: number
 ): void {
-  const indices = SlideHUD.indices(text);
-  if (indices.length === 0) return;
+  let count = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (SlideHUD.glyphIndex(text[i]) !== null) count += 1;
+  }
+  if (count === 0) return;
   const font = isCombo ? SlideHUD.combo : SlideHUD.number;
   const cellW = isCombo ? 136 : 70;
   const cellH = isCombo ? 159 : 79;
@@ -126,27 +136,32 @@ function pushGlyphRow(
   const gh = cellH * font.glyphScale * unit;
   const prefix = isCombo ? 'combo' : 'num';
 
-  for (let i = 0; i < indices.length; i++) {
-    const frame = atlas.frames[`${prefix}${indices[i]}`];
-    if (!frame) continue;
-    const gx = centerX + SlideHUD.glyphCenterX(i, indices.length, font.pitch) * unit;
-    buf.pushAtlasSprite(
-      frame,
-      atlas.width,
-      atlas.height,
-      gx - gw * 0.5,
-      centerY - gh * 0.5,
-      gx + gw * 0.5,
-      centerY + gh * 0.5,
-      0,
-      0,
-      1,
-      1,
-      r,
-      g,
-      b,
-      1
-    );
+  let pos = 0;
+  for (let i = 0; i < text.length; i++) {
+    const idx = SlideHUD.glyphIndex(text[i]);
+    if (idx === null) continue;
+    const frame = atlas.frames[`${prefix}${idx}`];
+    if (frame) {
+      const gx = centerX + SlideHUD.glyphCenterX(pos, count, font.pitch) * unit;
+      buf.pushAtlasSprite(
+        frame,
+        atlas.width,
+        atlas.height,
+        gx - gw * 0.5,
+        centerY - gh * 0.5,
+        gx + gw * 0.5,
+        centerY + gh * 0.5,
+        0,
+        0,
+        1,
+        1,
+        r,
+        g,
+        b,
+        1
+      );
+    }
+    pos += 1;
   }
 }
 
@@ -183,6 +198,20 @@ const TestPlayScreen: React.FC<{
   const judgeBornRef = useRef(0);
   const drawHeadRef = useRef(0);
   const finishTriggeredRef = useRef(false);
+
+  // Cached canvas rect & projection matrices (updated only on resize, zero per-touch layout reads)
+  const canvasRectRef = useRef({ left: 0, top: 0, width: 1, height: 1 });
+  const planeCacheRef = useRef<{
+    w: number;
+    h: number;
+    plane: SlidePlane;
+    proj3D: Float32Array;
+    ortho2D: Float32Array;
+  } | null>(null);
+  const holdingSetRef = useRef<Set<number>>(new Set());
+  const allFXRef = useRef<HitFX[]>([]);
+  const touchRingsRef = useRef<{ x: number; y: number; startMs: number }[]>([]);
+  const activeTouchPtsRef = useRef<Map<number, { x: number; y: number }>>(new Map());
 
   // Reusable per-frame GPU vertex buffers
   const bgBufRef = useRef(new FloatVertexBuffer(64));
@@ -297,8 +326,10 @@ const TestPlayScreen: React.FC<{
   );
 
   const clearEffects = useCallback(() => {
-    fxLiveRef.current = [];
+    fxLiveRef.current.length = 0;
     holdFXRef.current.clear();
+    touchRingsRef.current.length = 0;
+    activeTouchPtsRef.current.clear();
     judgeGradeRef.current = -1;
     drawHeadRef.current = 0;
     finishTriggeredRef.current = false;
@@ -328,6 +359,7 @@ const TestPlayScreen: React.FC<{
     runningRef.current = false;
     launch.audio?.halt();
     engineRef.current?.releaseAllTouches();
+    activeTouchPtsRef.current.clear();
     pausedRef.current = true;
     setPaused(true);
   }, [getChartSec, launch.audio]);
@@ -400,20 +432,83 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch, beginAt, clearEffects, pauseGame]);
 
-  // Multi-touch & mouse input on fullscreen canvas
+  // Multi-touch & mouse input on fullscreen canvas (cached rect, batched follow, integrated WebGL2 touch FX)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const isPauseHit = (x: number, y: number, rect: DOMRect): boolean => {
-      const u = rect.height / SlidePlane.planeHeight;
+    const syncRect = () => {
+      const r = canvas.getBoundingClientRect();
+      canvasRectRef.current = {
+        left: r.left,
+        top: r.top,
+        width: Math.max(1, r.width),
+        height: Math.max(1, r.height),
+      };
+    };
+    syncRect();
+    const ro = new ResizeObserver(syncRect);
+    ro.observe(canvas);
+    window.addEventListener('resize', syncRect);
+    window.addEventListener('orientationchange', syncRect);
+
+    const isPauseHit = (x: number, y: number, h: number): boolean => {
+      const u = h / SlidePlane.planeHeight;
       return x >= 0 && x <= 120 * u && y >= 0 && y <= 112 * u;
+    };
+
+    const recordTouchDown = (id: number, x: number, y: number, perfMs: number) => {
+      if (!launch.touchEffect) return;
+      const existing = activeTouchPtsRef.current.get(id);
+      if (existing) {
+        existing.x = x;
+        existing.y = y;
+      } else {
+        activeTouchPtsRef.current.set(id, { x, y });
+      }
+      touchRingsRef.current.push({ x, y, startMs: perfMs });
+    };
+
+    const recordTouchMove = (id: number, x: number, y: number) => {
+      if (!launch.touchEffect) return;
+      const existing = activeTouchPtsRef.current.get(id);
+      if (existing) {
+        existing.x = x;
+        existing.y = y;
+      } else {
+        activeTouchPtsRef.current.set(id, { x, y });
+      }
     };
 
     const onTouchStart = (e: TouchEvent) => {
       e.preventDefault();
       if (pausedRef.current) return;
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRectRef.current;
+      const eng = engineRef.current;
+      if (!eng) return;
+      eng.areaWidth = rect.width;
+      eng.fieldWidth = rect.width;
+      const perfMs = performance.now();
+      const nowMs = getChartSec(perfMs / 1000) * 1000;
+
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const x = t.clientX - rect.left;
+        const y = t.clientY - rect.top;
+        if (isPauseHit(x, y, rect.height)) {
+          pauseGame();
+          return;
+        }
+        recordTouchDown(t.identifier, x, y, perfMs);
+        eng.touchBegan(t.identifier, x, nowMs, false);
+      }
+      eng.follow(nowMs);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      if (pausedRef.current) return;
+      const rect = canvasRectRef.current;
       const eng = engineRef.current;
       if (!eng) return;
       eng.areaWidth = rect.width;
@@ -424,51 +519,35 @@ const TestPlayScreen: React.FC<{
         const t = e.changedTouches[i];
         const x = t.clientX - rect.left;
         const y = t.clientY - rect.top;
-        if (isPauseHit(x, y, rect)) {
-          pauseGame();
-          return;
-        }
-        eng.touchBegan(t.identifier, x, nowMs);
+        recordTouchMove(t.identifier, x, y);
+        eng.touchMoved(t.identifier, x, nowMs, false);
       }
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      e.preventDefault();
-      if (pausedRef.current) return;
-      const rect = canvas.getBoundingClientRect();
-      const eng = engineRef.current;
-      if (!eng) return;
-      eng.areaWidth = rect.width;
-      eng.fieldWidth = rect.width;
-      const nowMs = getChartSec(nowHostSec()) * 1000;
-
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        eng.touchMoved(t.identifier, t.clientX - rect.left, nowMs);
-      }
+      eng.follow(nowMs);
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       e.preventDefault();
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRectRef.current;
       const eng = engineRef.current;
       if (!eng) return;
       const nowMs = getChartSec(nowHostSec()) * 1000;
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        eng.touchEnded(t.identifier, t.clientX - rect.left, nowMs);
+        if (launch.touchEffect) activeTouchPtsRef.current.delete(t.identifier);
+        eng.touchEnded(t.identifier, t.clientX - rect.left, nowMs, false);
       }
+      eng.follow(nowMs);
     };
 
     let mouseDown = false;
     const MOUSE_ID = -100;
     const onMouseDown = (e: MouseEvent) => {
       if (pausedRef.current) return;
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRectRef.current;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      if (isPauseHit(x, y, rect)) {
+      if (isPauseHit(x, y, rect.height)) {
         pauseGame();
         return;
       }
@@ -477,17 +556,23 @@ const TestPlayScreen: React.FC<{
       if (!eng) return;
       eng.areaWidth = rect.width;
       eng.fieldWidth = rect.width;
-      eng.touchBegan(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
+      const perfMs = performance.now();
+      recordTouchDown(MOUSE_ID, x, y, perfMs);
+      eng.touchBegan(MOUSE_ID, x, getChartSec(perfMs / 1000) * 1000);
     };
     const onMouseMove = (e: MouseEvent) => {
       if (!mouseDown || pausedRef.current) return;
-      const rect = canvas.getBoundingClientRect();
-      engineRef.current?.touchMoved(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
+      const rect = canvasRectRef.current;
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      recordTouchMove(MOUSE_ID, x, y);
+      engineRef.current?.touchMoved(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
     };
     const onMouseUp = (e: MouseEvent) => {
       if (!mouseDown) return;
       mouseDown = false;
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRectRef.current;
+      if (launch.touchEffect) activeTouchPtsRef.current.delete(MOUSE_ID);
       engineRef.current?.touchEnded(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
     };
 
@@ -500,6 +585,9 @@ const TestPlayScreen: React.FC<{
     window.addEventListener('mouseup', onMouseUp);
 
     return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncRect);
+      window.removeEventListener('orientationchange', syncRect);
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
       canvas.removeEventListener('touchend', onTouchEnd);
@@ -508,7 +596,7 @@ const TestPlayScreen: React.FC<{
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [getChartSec, pauseGame]);
+  }, [getChartSec, launch.touchEffect, pauseGame]);
 
   // Main WebGL2 render loop (1:1 port of SlideGameView.swift :: updateLogicAndHUD + draw)
   useEffect(() => {
@@ -557,7 +645,19 @@ const TestPlayScreen: React.FC<{
         }
       }
 
-      const plane = new SlidePlane(cssW, cssH);
+      let cached = planeCacheRef.current;
+      if (!cached || cached.w !== cssW || cached.h !== cssH) {
+        const nextPlane = new SlidePlane(cssW, cssH);
+        cached = {
+          w: cssW,
+          h: cssH,
+          plane: nextPlane,
+          proj3D: nextPlane.projectionMatrix3D(),
+          ortho2D: nextPlane.orthoMatrix2D(),
+        };
+        planeCacheRef.current = cached;
+      }
+      const { plane, proj3D, ortho2D } = cached;
       const u = plane.unit;
       const fw = plane.fieldWidth;
       const toLX = fw / 255.0;
@@ -566,8 +666,6 @@ const TestPlayScreen: React.FC<{
       const spawn = SlideScroll.spawnDistance(speedN);
       const slide = launch.playable.slide;
       const pNow = slide.pNow(nowMs);
-      const proj3D = plane.projectionMatrix3D();
-      const ortho2D = plane.orthoMatrix2D();
 
       const bgBuf = bgBufRef.current;
       const flatSolidBuf = flatSolidBufRef.current;
@@ -627,7 +725,8 @@ const TestPlayScreen: React.FC<{
       }
 
       // 2c) Collect slides, taps, wipes, and slide heads (exact SlideGameView.swift :: updateLogicAndHUD)
-      const holding = new Set<number>();
+      const holding = holdingSetRef.current;
+      holding.clear();
       const notes = slide.notes;
       let i = drawHeadRef.current;
 
@@ -746,31 +845,34 @@ const TestPlayScreen: React.FC<{
         }
       }
 
-      // Prune expired fxLive (exact SlideGameView.swift :: pruneEffects)
-      if (fxLiveRef.current.length > 0) {
+      // Prune expired fxLive in-place (zero array allocation)
+      const fxLive = fxLiveRef.current;
+      if (fxLive.length > 0) {
         const maxAge = Math.max(
           SlideHitLight.frameMs2 * SlideHitLight.count2,
           SlideHitLight.frameMs * (SlideHitLight.count - 1)
         );
-        fxLiveRef.current = fxLiveRef.current.filter((fx) => (wall - fx.born) * 1000 < maxAge);
+        let keep = 0;
+        for (let f = 0; f < fxLive.length; f++) {
+          const fx = fxLive[f];
+          if ((wall - fx.born) * 1000 < maxAge) {
+            fxLive[keep++] = fx;
+          }
+        }
+        fxLive.length = keep;
       }
 
       // Draw slide ribbons (1 GPU draw call, zero seams)
       renderer.drawSolid(ribbonBuf, proj3D);
 
-      // 2d) Judge line (above ribbons, below notes)
+      // 2d-2f) Batch Judge line + Notes (tap / wipe / slide head) + Judge text into 1 single 3D draw call
+      planeTexBuf.clear();
       if (atlas && atlas.frames.judge) {
         planeTexBuf.pushAtlasSprite(atlas.frames.judge, atlas.width, atlas.height, 0, 1080 - 14, fw, 1080 + 14);
-        renderer.drawTextured(planeTexBuf, proj3D, false, false);
-        planeTexBuf.clear();
       }
-
-      // 2e) Notes (tap / wipe / slide head)
-      renderer.drawTextured(tapBuf, proj3D, false, false);
-      renderer.drawTextured(wipeBuf, proj3D, false, false);
-      renderer.drawTextured(headBuf, proj3D, false, false);
-
-      // 2f) Judge text (score0..3 in 3D plane at (fw/2, 1080 - 100))
+      planeTexBuf.append(tapBuf);
+      planeTexBuf.append(wipeBuf);
+      planeTexBuf.append(headBuf);
       if (judgeGradeRef.current >= 0 && atlas) {
         const jFrame = atlas.frames[`score${judgeGradeRef.current}`];
         if (jFrame) {
@@ -801,14 +903,16 @@ const TestPlayScreen: React.FC<{
               1,
               alpha
             );
-            renderer.drawTextured(planeTexBuf, proj3D, false, false);
-            planeTexBuf.clear();
           }
         }
       }
+      renderer.drawTextured(planeTexBuf, proj3D, false, false);
 
       // 3) Hit light light2 (3D plane, Screen blend, behind HUD)
-      const allFX = [...fxLiveRef.current, ...holdFXRef.current.values()];
+      const allFX = allFXRef.current;
+      allFX.length = 0;
+      for (let f = 0; f < fxLive.length; f++) allFX.push(fxLive[f]);
+      for (const hfx of holdFXRef.current.values()) allFX.push(hfx);
       if (atlas && allFX.length > 0) {
         const wLight2 = SlideHitLight.size2.w;
         const hLight2 = SlideHitLight.size2.h;
@@ -918,6 +1022,53 @@ const TestPlayScreen: React.FC<{
         }
         renderer.drawTextured(lightHexBuf, ortho2D, false, true);
       }
+
+      // 6) Integrated 2D Touch feedback (drawn in WebGL2 — zero extra 2D canvas or compositor layer)
+      if (launch.touchEffect) {
+        const rings = touchRingsRef.current;
+        const activePts = activeTouchPtsRef.current;
+        if (rings.length > 0 || activePts.size > 0) {
+          flatSolidBuf.clear();
+          const nowPerfMs = wall * 1000;
+          let keep = 0;
+          for (let rIdx = 0; rIdx < rings.length; rIdx++) {
+            const ring = rings[rIdx];
+            const elapsed = nowPerfMs - ring.startMs;
+            if (elapsed >= TOUCH_RING_DURATION_MS) continue;
+            rings[keep++] = ring;
+            const t = elapsed <= 0 ? 0 : elapsed / TOUCH_RING_DURATION_MS;
+            const ease = 1 - (1 - t) * (1 - t);
+            const radius = TOUCH_RING_START_R + (TOUCH_RING_END_R - TOUCH_RING_START_R) * ease;
+            const alpha = 0.9 * (1 - t);
+            flatSolidBuf.pushSolidRing(
+              ring.x,
+              ring.y,
+              radius - TOUCH_RING_HALF_W,
+              radius + TOUCH_RING_HALF_W,
+              1,
+              1,
+              1,
+              alpha
+            );
+          }
+          rings.length = keep;
+
+          for (const pt of activePts.values()) {
+            flatSolidBuf.pushSolidCircle(pt.x, pt.y, TOUCH_HOLD_DOT_R, 1, 59 / 255, 48 / 255, 0.45);
+            flatSolidBuf.pushSolidRing(
+              pt.x,
+              pt.y,
+              TOUCH_HOLD_DOT_R - TOUCH_HOLD_BORDER_HALF_W,
+              TOUCH_HOLD_DOT_R + TOUCH_HOLD_BORDER_HALF_W,
+              1,
+              110 / 255,
+              100 / 255,
+              0.72
+            );
+          }
+          renderer.drawSolid(flatSolidBuf, ortho2D);
+        }
+      }
     };
 
     rafId = requestAnimationFrame(frame);
@@ -949,8 +1100,6 @@ const TestPlayScreen: React.FC<{
         }}
       />
 
-      {/* Exact same TouchEffectLayer as Editor (white expanding ring + red dot under each finger) */}
-      <TouchEffectLayer enabled={launch.touchEffect} containerRef={containerRef} />
 
       {/* Finish Result Banner */}
       {finished && !paused && (

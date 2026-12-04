@@ -728,23 +728,23 @@ export class SlideEngine {
     return slideTrunc(now);
   }
 
-  touchBegan(id: number, x: number, now: number): void {
+  touchBegan(id: number, x: number, now: number, runFollow = true): void {
     const slot = this.allocateSlot(id);
     if (slot === null) return;
-    this.onTouch(slot, x, 0, now);
+    this.onTouch(slot, x, 0, now, runFollow);
   }
 
-  touchMoved(id: number, x: number, now: number): void {
+  touchMoved(id: number, x: number, now: number, runFollow = true): void {
     const slot = this.idToSlot.get(id);
     if (slot === undefined) return;
-    this.onTouch(slot, x, 1, now);
+    this.onTouch(slot, x, 1, now, runFollow);
   }
 
-  touchEnded(id: number, x: number, now: number): void {
+  touchEnded(id: number, x: number, now: number, runFollow = true): void {
     const slot = this.idToSlot.get(id);
     if (slot === undefined) return;
     this.idToSlot.delete(id);
-    this.onTouch(slot, x, 2, now);
+    this.onTouch(slot, x, 2, now, runFollow);
   }
 
   releaseAllTouches(): void {
@@ -759,9 +759,12 @@ export class SlideEngine {
   private allocateSlot(id: number): number | null {
     const existing = this.idToSlot.get(id);
     if (existing !== undefined) return existing;
-    const used = new Set(this.idToSlot.values());
+    let usedMask = 0;
+    for (const s of this.idToSlot.values()) {
+      usedMask |= 1 << s;
+    }
     for (let i = 0; i < this.slots.length; i++) {
-      if (!used.has(i)) {
+      if ((usedMask & (1 << i)) === 0) {
         this.idToSlot.set(id, i);
         return i;
       }
@@ -769,7 +772,7 @@ export class SlideEngine {
     return null;
   }
 
-  private onTouch(slot: number, x: number, phase: number, now: number): void {
+  private onTouch(slot: number, x: number, phase: number, now: number, runFollow: boolean): void {
     if (this._autoPlay) return;
     const xf = x - (this.areaWidth - this.fieldWidth) * 0.5;
     if (xf < 0 || xf > this.fieldWidth) return;
@@ -782,7 +785,7 @@ export class SlideEngine {
       this.slots[slot] = val;
       if (phase === 0) this.headRegister(val, now);
     }
-    this.follow(now);
+    if (runFollow) this.follow(now);
   }
 
   private headRegister(touchX: number, now: number): void {

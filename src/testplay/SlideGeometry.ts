@@ -6,6 +6,16 @@ import type { AtlasFrame } from './SlideSkinAtlas';
 
 const FLOAT32_ULP_OF_ONE = 1.1920928955078125e-7; // 2^-23 (Float.ulpOfOne)
 
+// Precomputed unit-circle cos/sin tables for zero-trig-per-frame WebGL2 touch rings & circles
+const CIRCLE_SEGMENTS = 24;
+const UNIT_COS = new Float32Array(CIRCLE_SEGMENTS + 1);
+const UNIT_SIN = new Float32Array(CIRCLE_SEGMENTS + 1);
+for (let i = 0; i <= CIRCLE_SEGMENTS; i++) {
+  const angle = (i / CIRCLE_SEGMENTS) * Math.PI * 2;
+  UNIT_COS[i] = Math.cos(angle);
+  UNIT_SIN[i] = Math.sin(angle);
+}
+
 /** Growable typed vertex buffer for zero-GC per-frame batching */
 export class FloatVertexBuffer {
   data: Float32Array;
@@ -27,6 +37,14 @@ export class FloatVertexBuffer {
     const grown = new Float32Array(nextLen);
     grown.set(this.data.subarray(0, this.count));
     this.data = grown;
+  }
+
+  /** Append all vertices from another buffer with the same vertex layout */
+  append(other: FloatVertexBuffer): void {
+    if (other.count === 0) return;
+    this.ensure(other.count);
+    this.data.set(other.data.subarray(0, other.count), this.count);
+    this.count += other.count;
   }
 
   /** Solid vertex: (x, y, r, g, b, a) = 6 floats */
@@ -69,6 +87,73 @@ export class FloatVertexBuffer {
     a: number
   ): void {
     this.pushSolidQuad(x, y, x + w, y, x + w, y + h, x, y + h, r, g, b, a);
+  }
+
+  /** Solid ring (for WebGL2 touch feedback without a separate 2D canvas) */
+  pushSolidRing(
+    cx: number,
+    cy: number,
+    innerR: number,
+    outerR: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number
+  ): void {
+    if (outerR <= innerR || a <= 0) return;
+    const r0 = Math.max(0, innerR);
+    this.ensure(CIRCLE_SEGMENTS * 36);
+    const d = this.data;
+    let o = this.count;
+    for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
+      const c0 = UNIT_COS[i];
+      const s0 = UNIT_SIN[i];
+      const c1 = UNIT_COS[i + 1];
+      const s1 = UNIT_SIN[i + 1];
+      const ix0 = cx + c0 * r0;
+      const iy0 = cy + s0 * r0;
+      const ox0 = cx + c0 * outerR;
+      const oy0 = cy + s0 * outerR;
+      const ox1 = cx + c1 * outerR;
+      const oy1 = cy + s1 * outerR;
+      const ix1 = cx + c1 * r0;
+      const iy1 = cy + s1 * r0;
+      // tri 1
+      d[o++] = ix0; d[o++] = iy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = ox0; d[o++] = oy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = ox1; d[o++] = oy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      // tri 2
+      d[o++] = ix0; d[o++] = iy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = ox1; d[o++] = oy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = ix1; d[o++] = iy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+    }
+    this.count = o;
+  }
+
+  /** Solid filled circle (for WebGL2 hold dot without a separate 2D canvas) */
+  pushSolidCircle(
+    cx: number,
+    cy: number,
+    radius: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number
+  ): void {
+    if (radius <= 0 || a <= 0) return;
+    this.ensure(CIRCLE_SEGMENTS * 18);
+    const d = this.data;
+    let o = this.count;
+    for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
+      const x1 = cx + UNIT_COS[i] * radius;
+      const y1 = cy + UNIT_SIN[i] * radius;
+      const x2 = cx + UNIT_COS[i + 1] * radius;
+      const y2 = cy + UNIT_SIN[i + 1] * radius;
+      d[o++] = cx; d[o++] = cy; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = x1; d[o++] = y1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+      d[o++] = x2; d[o++] = y2; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+    }
+    this.count = o;
   }
 
   /** Textured vertex: (x, y, u, v, r, g, b, a) = 8 floats */
@@ -172,7 +257,7 @@ export interface CollectSlideResult {
 }
 
 /**
- * Exact 1:1 port of SlideGameView.swift :: collectSlide.
+ * Exact 1:1 port of SlideGameView.swift :: collectSlide (zero per-segment object allocations).
  * Preserves:
  * - Non-monotone (future <-> past) segments via lo/hi sorting before [yMin, yMax] clamping
  * - Decorative backward/zero-time segment protection via `judgedSeg`
@@ -211,19 +296,14 @@ export function collectSlideGeometry(
   const scale = speedFactor * baseScale;
   const nowLen64 = (pNow - note.pStart) * baseScale;
 
-  const dispX = (x: number) => (mirror ? 255 - x : x);
-  const point = (j: number): { x: number; p: number; len32: number } =>
-    j === 0
-      ? { x: dispX(note.x) * toLX, p: note.pStart, len32: 0 }
-      : {
-          x: dispX(note.drawX(j - 1)) * toLX,
-          p: note.segP[j - 1],
-          len32: note.segCumLen32[j - 1],
-        };
-
   const ulpP = (note.maxAbsCumLen32 * FLOAT32_ULP_OF_ONE) / baseScale * 2.0 + 2.0;
   const pLow = pNow - 160 / Math.max(scale, 1e-6) - ulpP;
   const pHigh = pNow + 1200 / Math.max(scale, 1e-6) + ulpP;
+
+  const segP = note.segP;
+  const segCumLen32 = note.segCumLen32;
+  const judgedSeg = note.judgedSeg;
+  const judgedLen = judgedSeg.length;
 
   let k = 0;
   if (note.pMonotone && m > 16) {
@@ -231,7 +311,7 @@ export function collectSlideGeometry(
     let hi = m;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (note.segP[mid] < pLow) lo = mid + 1;
+      if (segP[mid] < pLow) lo = mid + 1;
       else hi = mid;
     }
     k = lo;
@@ -240,7 +320,7 @@ export function collectSlideGeometry(
   const cut = note.cutP > note.pStart;
   const cutLen64 = (note.cutP - note.pStart) * baseScale;
   const cutLen32 = Math.fround(cutLen64);
-  let headX = dispX(note.x) * toLX;
+  let headX = (mirror ? 255 - note.x : note.x) * toLX;
   let gotHead = !cut;
 
   const yMin = -160.0;
@@ -250,67 +330,95 @@ export function collectSlideGeometry(
   const minDenom = 0.25;
   let emitted = 0;
 
-  const clampGuardX = (v: number): number => {
-    if (Number.isNaN(v)) return 0;
-    return v < xClampMin ? xClampMin : v > xClampMax ? xClampMax : v;
-  };
-
   while (k < m && emitted < 2400) {
-    let a = point(k);
-    const b = point(k + 1);
-    if (note.pMonotone && a.p > pHigh) break;
+    let ax: number;
+    let ap: number;
+    let aLen32: number;
+    if (k === 0) {
+      ax = (mirror ? 255 - note.x : note.x) * toLX;
+      ap = note.pStart;
+      aLen32 = 0;
+    } else {
+      const dxA = note.drawX(k - 1);
+      ax = (mirror ? 255 - dxA : dxA) * toLX;
+      ap = segP[k - 1];
+      aLen32 = segCumLen32[k - 1];
+    }
 
-    const origLenA = a.len32;
-    const origLenB = b.len32;
+    if (note.pMonotone && ap > pHigh) break;
+
+    const dxB = note.drawX(k);
+    let bx = (mirror ? 255 - dxB : dxB) * toLX;
+    const bp = segP[k];
+    const bLen32 = segCumLen32[k];
+
+    const origLenA = aLen32;
+    const origLenB = bLen32;
     const dl32 = origLenB - origLenA;
-    const signedDenom = Math.abs(dl32) >= minDenom ? dl32 : b.p >= a.p ? minDenom : -minDenom;
+    const signedDenom = Math.abs(dl32) >= minDenom ? dl32 : bp >= ap ? minDenom : -minDenom;
 
-    if (k >= note.judgedSeg.length || note.judgedSeg[k]) {
-      if (b.p <= note.cutP && note.cutP > -Infinity) {
+    if (k >= judgedLen || judgedSeg[k]) {
+      if (bp <= note.cutP && note.cutP > -Infinity) {
         k += 1;
         continue;
       }
-      if (a.p < note.cutP && b.p > a.p) {
+      if (ap < note.cutP && bp > ap) {
         const t = (cutLen64 - origLenA) / signedDenom;
-        const cx = clampGuardX(a.x + (b.x - a.x) * t);
-        a = { x: cx, p: note.cutP, len32: cutLen32 };
+        let cx = ax + (bx - ax) * t;
+        if (Number.isNaN(cx)) cx = 0;
+        else if (cx < xClampMin) cx = xClampMin;
+        else if (cx > xClampMax) cx = xClampMax;
+        ax = cx;
+        ap = note.cutP;
+        aLen32 = cutLen32;
       }
       if (!gotHead) {
-        headX = a.x;
+        headX = ax;
         gotHead = true;
       }
     }
 
-    const yA = (a.len32 - nowLen64) * speedFactor;
-    let yB = (b.len32 - nowLen64) * speedFactor;
-    let bx = b.x;
+    const yA = (aLen32 - nowLen64) * speedFactor;
+    let yB = (bLen32 - nowLen64) * speedFactor;
     k += 1;
 
     // Float32 quantization: short seg crushed to same Y -> horizontal explosion sliver
     if (Math.abs(yB - yA) < 1e-4) {
-      const trueLen = (b.p - a.p) * baseScale;
-      if (Math.abs(trueLen) > 1e-6 && Math.abs(bx - a.x) > 1e-6) {
-        bx = clampGuardX(a.x + (bx - a.x) * (trueLen / signedDenom));
+      const trueLen = (bp - ap) * baseScale;
+      if (Math.abs(trueLen) > 1e-6 && Math.abs(bx - ax) > 1e-6) {
+        let ex = ax + (bx - ax) * (trueLen / signedDenom);
+        if (Number.isNaN(ex)) ex = 0;
+        else if (ex < xClampMin) ex = xClampMin;
+        else if (ex > xClampMax) ex = xClampMax;
+        bx = ex;
         yB = yA + (trueLen >= 0 ? 1.5 : -1.5);
       } else {
         continue;
       }
     }
 
-    if (Math.max(yA, yB) < yMin || Math.min(yA, yB) > yMax) continue;
+    if ((yA > yB ? yA : yB) < yMin || (yA < yB ? yA : yB) > yMax) continue;
 
     // Sort lo/hi so backward (future -> past, yB < yA) segments clamp identically to forward segments!
-    const loX = yA < yB ? a.x : bx;
+    const loX = yA < yB ? ax : bx;
     const loY = yA < yB ? yA : yB;
-    const hiX = yA < yB ? bx : a.x;
+    const hiX = yA < yB ? bx : ax;
     const hiY = yA < yB ? yB : yA;
     const span = hiY - loY;
     if (span <= 1e-6) continue;
 
-    const y0 = Math.max(loY, yMin);
-    const y1 = Math.min(hiY, yMax);
-    const x0 = clampGuardX(y0 === loY ? loX : loX + ((hiX - loX) * (y0 - loY)) / span);
-    const x1 = clampGuardX(y1 === hiY ? hiX : loX + ((hiX - loX) * (y1 - loY)) / span);
+    const y0 = loY > yMin ? loY : yMin;
+    const y1 = hiY < yMax ? hiY : yMax;
+    let x0 = y0 === loY ? loX : loX + ((hiX - loX) * (y0 - loY)) / span;
+    if (Number.isNaN(x0)) x0 = 0;
+    else if (x0 < xClampMin) x0 = xClampMin;
+    else if (x0 > xClampMax) x0 = xClampMax;
+
+    let x1 = y1 === hiY ? hiX : loX + ((hiX - loX) * (y1 - loY)) / span;
+    if (Number.isNaN(x1)) x1 = 0;
+    else if (x1 < xClampMin) x1 = xClampMin;
+    else if (x1 > xClampMax) x1 = xClampMax;
+
     const ly0 = SlidePlane.planeHeight - y0;
     const ly1 = SlidePlane.planeHeight - y1;
 
@@ -335,8 +443,12 @@ export function collectSlideGeometry(
   const yH = cut ? (cutLen32 - nowLen64) * speedFactor : (note.pStart - pNow) * scale;
   let headCap: SlideHeadCap | null = null;
   if (gotHead && yH >= -80 && yH <= SlidePlane.planeHeight + 80) {
+    let cx = headX;
+    if (Number.isNaN(cx)) cx = 0;
+    else if (cx < xClampMin) cx = xClampMin;
+    else if (cx > xClampMax) cx = xClampMax;
     headCap = {
-      cx: clampGuardX(headX),
+      cx,
       cy: SlidePlane.planeHeight - yH,
       width: bandW,
     };

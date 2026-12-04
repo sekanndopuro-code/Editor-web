@@ -84,4 +84,46 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
     // Quantized float32 cutLen32 differs from float64 nowLen64, causing non-zero tremble offset on headCap.cy
     expect(Math.abs(res.headCap!.cy - SlidePlane.planeHeight)).toBeGreaterThan(0);
   });
+
+  it('supports FloatVertexBuffer.append, pushSolidCircle, and pushSolidRing for batched WebGL2 rendering', () => {
+    const a = new FloatVertexBuffer(64);
+    const b = new FloatVertexBuffer(64);
+    a.pushSolidRect(0, 0, 10, 10, 1, 1, 1, 1);
+    b.pushSolidCircle(50, 50, 18, 1, 0.2, 0.2, 0.45);
+    b.pushSolidRing(50, 50, 16, 20, 1, 1, 1, 0.9);
+    const prevA = a.count;
+    const prevB = b.count;
+    expect(prevB).toBe(24 * 18 + 24 * 36);
+    a.append(b);
+    expect(a.count).toBe(prevA + prevB);
+    expect(a.data[prevA]).toBeCloseTo(50, 5);
+  });
+
+  it('batches multi-touch moves with runFollow=false followed by a single follow()', async () => {
+    const { SlideEngine } = await import('../SlideCore');
+    const chart = SlideChart.create({
+      title: 'batch-touch',
+      offsetMs: 0,
+      times: [{ beat: makeSlideBeat(0), bpm: 120 }],
+      effects: [],
+      notes: [
+        { beat: makeSlideBeat(1), x: 64, w: 40, segs: [{ beat: makeSlideBeat(2), x: 0 }] },
+        { beat: makeSlideBeat(1), x: 192, w: 40, segs: [{ beat: makeSlideBeat(2), x: 0 }] },
+      ],
+    })!;
+    const eng = new SlideEngine(chart, 2);
+    eng.areaWidth = 255;
+    eng.fieldWidth = 255;
+    eng.touchBegan(1, 64, 500, false);
+    eng.touchBegan(2, 192, 500, false);
+    eng.follow(500);
+    expect(eng.activeTouches).toBe(2);
+    expect(chart.notes[0].holding).toBe(true);
+    expect(chart.notes[1].holding).toBe(true);
+
+    eng.touchMoved(1, 65, 650, false);
+    eng.touchMoved(2, 191, 650, false);
+    eng.follow(650);
+    expect(eng.score.combo).toBeGreaterThanOrEqual(4);
+  });
 });

@@ -1,5 +1,5 @@
 // WebGL2 renderer matching IPA's Metal SlideGameView.swift pipeline 1:1.
-// Uses 2 tiny shaders (solid + textured) and 1 single WebP skin atlas texture for 60-120fps on iPad Safari.
+// Uses 2 tiny shaders (solid + textured) and 1 single WebP skin atlas texture for 60-120fps on iPad Safari & Android.
 import { FloatVertexBuffer } from './SlideGeometry';
 import type { LoadedSkinAtlas } from './SlideSkinAtlas';
 
@@ -90,13 +90,14 @@ export class SlideWebGLRenderer {
   private texProg: WebGLProgram;
   private solidProjLoc: WebGLUniformLocation;
   private texProjLoc: WebGLUniformLocation;
-  private texSamplerLoc: WebGLUniformLocation;
   private texScreenLoc: WebGLUniformLocation;
 
   private solidVao: WebGLVertexArrayObject;
   private solidVbo: WebGLBuffer;
+  private solidVboCapacity = 0; // bytes
   private texVao: WebGLVertexArrayObject;
   private texVbo: WebGLBuffer;
+  private texVboCapacity = 0; // bytes
 
   private atlasTex: WebGLTexture | null = null;
   private atlasImageRef: ImageBitmap | HTMLImageElement | null = null;
@@ -106,7 +107,7 @@ export class SlideWebGLRenderer {
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
       alpha: false,
-      antialias: true,
+      antialias: false,
       depth: false,
       stencil: false,
       powerPreference: 'high-performance',
@@ -121,8 +122,13 @@ export class SlideWebGLRenderer {
     this.texProg = linkProgram(gl, TEX_VS, TEX_FS);
     this.solidProjLoc = gl.getUniformLocation(this.solidProg, 'u_proj')!;
     this.texProjLoc = gl.getUniformLocation(this.texProg, 'u_proj')!;
-    this.texSamplerLoc = gl.getUniformLocation(this.texProg, 'u_tex')!;
+    const texSamplerLoc = gl.getUniformLocation(this.texProg, 'u_tex')!;
     this.texScreenLoc = gl.getUniformLocation(this.texProg, 'u_screenMode')!;
+
+    // Bind texture unit 0 once
+    gl.useProgram(this.texProg);
+    gl.uniform1i(texSamplerLoc, 0);
+    gl.activeTexture(gl.TEXTURE0);
 
     // Solid VAO: (x, y, r, g, b, a) = 24 bytes
     this.solidVao = gl.createVertexArray()!;
@@ -197,6 +203,24 @@ export class SlideWebGLRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
+  private uploadVbo(
+    vbo: WebGLBuffer,
+    buf: FloatVertexBuffer,
+    capacity: number
+  ): number {
+    const gl = this.gl;
+    const byteLen = buf.count * 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    if (byteLen > capacity) {
+      let nextCap = capacity > 0 ? capacity * 2 : 65536;
+      while (nextCap < byteLen) nextCap *= 2;
+      gl.bufferData(gl.ARRAY_BUFFER, nextCap, gl.DYNAMIC_DRAW);
+      capacity = nextCap;
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, buf.data.subarray(0, buf.count));
+    return capacity;
+  }
+
   drawSolid(buf: FloatVertexBuffer, proj: Float32Array): void {
     if (buf.count === 0) return;
     const gl = this.gl;
@@ -204,8 +228,7 @@ export class SlideWebGLRenderer {
     gl.useProgram(this.solidProg);
     gl.uniformMatrix4fv(this.solidProjLoc, false, proj);
     gl.bindVertexArray(this.solidVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, buf.data.subarray(0, buf.count), gl.STREAM_DRAW);
+    this.solidVboCapacity = this.uploadVbo(this.solidVbo, buf, this.solidVboCapacity);
     gl.drawArrays(gl.TRIANGLES, 0, buf.count / 6);
   }
 
@@ -228,13 +251,10 @@ export class SlideWebGLRenderer {
     }
     gl.useProgram(this.texProg);
     gl.uniformMatrix4fv(this.texProjLoc, false, proj);
-    gl.uniform1i(this.texSamplerLoc, 0);
     gl.uniform1i(this.texScreenLoc, screenBlend ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.bindVertexArray(this.texVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.texVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, buf.data.subarray(0, buf.count), gl.STREAM_DRAW);
+    this.texVboCapacity = this.uploadVbo(this.texVbo, buf, this.texVboCapacity);
     gl.drawArrays(gl.TRIANGLES, 0, buf.count / 8);
   }
 
@@ -252,5 +272,7 @@ export class SlideWebGLRenderer {
     this.bgTex = null;
     this.atlasImageRef = null;
     this.bgImageRef = null;
+    this.solidVboCapacity = 0;
+    this.texVboCapacity = 0;
   }
 }

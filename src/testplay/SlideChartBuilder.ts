@@ -8,6 +8,7 @@ export interface PlayableSlideChart {
   readonly title: string;
   readonly offsetSec: number;
   readonly slide: SlideChart;
+  readonly raw: SlideRawChart;
 }
 
 function asDouble(v: unknown): number | undefined {
@@ -73,5 +74,6 @@ export function buildPlayableSlideChart(chart: ChartData): PlayableSlideChart | 
     title: raw.title,
     offsetSec: offsetMs / 1000.0,
     slide,
+    raw,
   };
 }

@@ -1,7 +1,10 @@
 // WebGL2 renderer matching IPA's Metal SlideGameView.swift pipeline 1:1.
-// Uses 2 tiny shaders (solid + textured) and 1 single WebP skin atlas texture for 60-120fps on iPad Safari & Android.
+// Works on both HTMLCanvasElement (main thread) and OffscreenCanvas (Web Worker).
 import { FloatVertexBuffer } from './SlideGeometry';
 import type { LoadedSkinAtlas } from './SlideSkinAtlas';
+
+export type RenderCanvasTarget = HTMLCanvasElement | OffscreenCanvas;
+export type BackgroundImageSource = ImageBitmap | HTMLImageElement;
 
 const SOLID_VS = `#version 300 es
 precision highp float;
@@ -102,9 +105,9 @@ export class SlideWebGLRenderer {
   private atlasTex: WebGLTexture | null = null;
   private atlasImageRef: ImageBitmap | HTMLImageElement | null = null;
   private bgTex: WebGLTexture | null = null;
-  private bgImageRef: HTMLImageElement | null = null;
+  private bgImageRef: BackgroundImageSource | null = null;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: RenderCanvasTarget) {
     const gl = canvas.getContext('webgl2', {
       alpha: false,
       antialias: false,
@@ -112,7 +115,7 @@ export class SlideWebGLRenderer {
       stencil: false,
       powerPreference: 'high-performance',
       premultipliedAlpha: false,
-    });
+    }) as WebGL2RenderingContext | null;
     if (!gl) {
       throw new Error('WebGL2 context unavailable');
     }
@@ -173,7 +176,7 @@ export class SlideWebGLRenderer {
     this.atlasImageRef = atlas.image;
   }
 
-  syncBackground(img: HTMLImageElement | null): void {
+  syncBackground(img: BackgroundImageSource | null): void {
     const gl = this.gl;
     if (!img) {
       if (this.bgTex) {

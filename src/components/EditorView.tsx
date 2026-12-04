@@ -1560,12 +1560,13 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         touchAction: 'none',
       }}
     >
-      {/* Background lives behind entire scaled editor (EditorView.swift :: EditorBackground) */}
-      <EditorBackground state={state} />
+      {/* Hide editor background & canvas tree while fullscreen TestPlay portal is open so Safari does zero background hit-testing/compositing */}
+      {state.testLaunch === null && <EditorBackground state={state} />}
 
       {/* DesignCanvas scaling 820pt height verbatim from EditorView.swift :: DesignCanvas */}
       <div
         style={{
+          display: state.testLaunch !== null ? 'none' : undefined,
           position: 'relative',
           width: designW,
           height: designH,
@@ -1842,7 +1843,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
       </div>
 
       {/* Touch effect overlay (EditorView.swift :: TouchEffectInstaller) */}
-      <TouchEffectLayer enabled={state.touchEffect} containerRef={rootRef} />
+      <TouchEffectLayer enabled={state.touchEffect && state.testLaunch === null} containerRef={rootRef} />
     </div>
   );
 };

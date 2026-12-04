@@ -258,9 +258,14 @@ export class AudioVisualCache {
     const cached = this.spectrograms.get(key);
     if (cached) {
       this.touchAccessOrder(key);
+      this.releaseInactiveTileImages(key);
       this.pendingSpecOptions = null;
       const wantedParamsKey = spectrogramDisplayParamsKey(options.mode, displayParams);
-      if (cached.renderedParamsKey !== wantedParamsKey) {
+      const missingGpuTiles =
+        typeof ImageData !== 'undefined' &&
+        cached.tiles.length > 0 &&
+        cached.tiles.some((t) => t.image === null);
+      if (cached.renderedParamsKey !== wantedParamsKey || missingGpuTiles) {
         void this.recolorCachedEntry(key, cached, displayParams);
       } else {
         this.onReady();
@@ -311,6 +316,18 @@ export class AudioVisualCache {
     }
     this.spectrograms.clear();
     this.accessOrder = [];
+  }
+
+  /** Release GPU ImageBitmaps of non-active cached entries while keeping compact RG8 data in RAM */
+  private releaseInactiveTileImages(activeKey: string): void {
+    for (const [k, entry] of this.spectrograms.entries()) {
+      if (k === activeKey) continue;
+      for (const tile of entry.tiles) {
+        if (tile.image !== null) {
+          closeTileImage(tile);
+        }
+      }
+    }
   }
 
   private touchAccessOrder(key: string): void {
@@ -517,6 +534,7 @@ export class AudioVisualCache {
       renderedParamsKey: paramsKey,
     });
     this.touchAccessOrder(key);
+    this.releaseInactiveTileImages(key);
     this.onReady();
     this.maybeDispatchPending();
   }

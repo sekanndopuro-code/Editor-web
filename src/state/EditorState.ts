@@ -406,6 +406,8 @@ export class EditorState {
   private rateNow = 1;
   private frameHost = 0;
   private rafId: number | null = null;
+  private frameRafId: number | null = null;
+  audioVisualRevision = 0;
   seekWasPlaying = false;
 
   // Key sound scheduling (EditorState.swift)
@@ -470,7 +472,10 @@ export class EditorState {
       // Ignore storage access errors
     }
     this.audioVisuals = new AudioVisualCache(
-      () => this.emitFrame(),
+      () => {
+        this.audioVisualRevision += 1;
+        this.emitFrame();
+      },
       (msg) => this.showToast(msg)
     );
     this.audioVisuals.setSong(song);
@@ -1023,7 +1028,25 @@ export class EditorState {
     this.emitFrame();
   }
 
+  /** Coalesce high-frequency pointer/state frame requests to at most 1 paint per display vsync */
   emitFrame(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      for (const fn of this.frameListeners) fn();
+      return;
+    }
+    if (this.frameRafId !== null) return;
+    this.frameRafId = requestAnimationFrame(() => {
+      this.frameRafId = null;
+      for (const fn of this.frameListeners) fn();
+    });
+  }
+
+  /** Flush frame listeners immediately (used inside the playback rAF tick to avoid 1-frame lag) */
+  flushFrameNow(): void {
+    if (this.frameRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.frameRafId);
+      this.frameRafId = null;
+    }
     for (const fn of this.frameListeners) fn();
   }
 
@@ -1243,6 +1266,10 @@ export class EditorState {
     // EditorState.swift :: EditorState.currentBeat()
     if (this.bpmDetect.active) return this.timeMap.beatAtSec(this.currentSec());
     return this.isPlaying ? this.timeMap.beatAtSec(this.currentSec()) : this._viewBeat;
+  }
+
+  get chartTimingRevision(): number {
+    return this.fxRevision;
   }
 
   get fxEffectMap(): EffectMap {
@@ -1486,7 +1513,7 @@ export class EditorState {
         this.engineAudio.refreshAnchor();
       }
       this.scheduleKeySounds(now);
-      this.emitFrame();
+      this.flushFrameNow();
       if (this.currentSec() > this.totalSec + 0.5) {
         // EditorState.swift :: EditorState.onFrame(_:)
         this.pause();
@@ -1927,6 +1954,10 @@ export class EditorState {
     this.stopPlugin();
     this.stopInteractivePlugin();
     if (this.isPlaying) this.pause();
+    if (this.frameRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.frameRafId);
+      this.frameRafId = null;
+    }
     KeySound.shared.cancelScheduled();
     this.audioVisuals.dispose();
     this.engineAudio?.shutdown();

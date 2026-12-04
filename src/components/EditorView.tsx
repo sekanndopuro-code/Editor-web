@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SongPCM, unlockAudioContext } from '../audio/AudioEngine';
 import { BACKGROUND_MAX_LONG_SIDE, prepareBackgroundImage } from '../core/ImageNormalize';
 import { detectFileKind, pickMediaForChart, unpackMCZ } from '../core/MCZArchive';
+import { drawAudioVisuals } from '../canvas/LaneAudioVisuals';
 import { LaneRenderer } from '../canvas/LaneRenderer';
 import { SeekRenderer, StripRenderer, TimeLabelRenderer } from '../canvas/StripAndSeekRenderer';
 import {
@@ -104,14 +105,19 @@ const FrameCanvas: React.FC<{
   width: number;
   height: number;
   designScale: number;
+  paintKey?: () => string;
   draw: (ctx: CanvasRenderingContext2D, size: { width: number; height: number }) => void;
-}> = ({ state, width, height, designScale, draw }) => {
+}> = ({ state, width, height, designScale, paintKey, draw }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawRef = useRef(draw);
   drawRef.current = draw;
+  const paintKeyRef = useRef(paintKey);
+  paintKeyRef.current = paintKey;
+  const lastKeyRef = useRef<string | null>(null);
   const dprCap = state.renderDprCap;
 
   const paint = useCallback(() => {
+    if (state.testLaunch !== null) return;
     const canvas = canvasRef.current;
     if (!canvas || width <= 0 || height <= 0) return;
     // 描画解像度の上限 (SETTING「描画の細かさ」)。端末の倍率がそれ以下ならそのまま。
@@ -124,16 +130,24 @@ const FrameCanvas: React.FC<{
       designScale < 1 ? Math.max(1, Math.min(deviceDpr * designScale, targetScale)) : targetScale;
     const pw = Math.max(1, Math.round(width * backingScale));
     const ph = Math.max(1, Math.round(height * backingScale));
-    if (canvas.width !== pw || canvas.height !== ph) {
+    const resized = canvas.width !== pw || canvas.height !== ph;
+    if (resized) {
       canvas.width = pw;
       canvas.height = ph;
+      lastKeyRef.current = null;
+    }
+    const keyFn = paintKeyRef.current;
+    if (keyFn) {
+      const nextKey = `${pw}x${ph}|${keyFn()}`;
+      if (!resized && nextKey === lastKeyRef.current) return;
+      lastKeyRef.current = nextKey;
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
     ctx.clearRect(0, 0, width, height);
     drawRef.current(ctx, { width, height });
-  }, [width, height, designScale, dprCap]);
+  }, [state, width, height, designScale, dprCap]);
 
   useEffect(() => {
     paint();
@@ -429,6 +443,12 @@ const StripView: React.FC<{
         width={state.stripWidth}
         height={designHeight}
         designScale={designScale}
+        paintKey={() => {
+          const isBpm = state.bpmDetectMode;
+          const pos = isBpm ? state.currentSec() : state.currentBeat();
+          const span = isBpm ? state.bpmDetect.visibleSec : state.stripBeats;
+          return `${isBpm ? 1 : 0}|${pos.toFixed(4)}|${span.toFixed(4)}|${state.snapDen}|${state.compactLayout ? 1 : 0}`;
+        }}
         draw={(ctx, size) => StripRenderer.draw(ctx, size, state)}
       />
 
@@ -591,6 +611,11 @@ const SeekPanel: React.FC<{
             width={SeekPanelConstants.seekWidth}
             height={H}
             designScale={designScale}
+            paintKey={() => {
+              const span = Math.max(1.0, state.totalSec - state.minSec);
+              const pyQuant = Math.round(((state.currentSec() - state.minSec) / span) * H * 2);
+              return `${pyQuant}|${state.minSec.toFixed(2)}|${state.totalSec.toFixed(2)}|${state.chart.notesRevision}|${state.chartTimingRevision}`;
+            }}
             draw={(ctx, size) => SeekRenderer.draw(ctx, size, state)}
           />
         </div>
@@ -600,6 +625,9 @@ const SeekPanel: React.FC<{
             width={SeekPanelConstants.labelWidth}
             height={H}
             designScale={designScale}
+            paintKey={() =>
+              `${state.compactLayout ? 1 : 0}|${state.timeString(state.totalSec)}|${state.timeString(state.currentSec())}`
+            }
             draw={(ctx, size) => TimeLabelRenderer.draw(ctx, size, state)}
           />
         </div>
@@ -972,6 +1000,54 @@ const LaneView: React.FC<{
         flexShrink: 0,
       }}
     >
+      {/* Dedicated cached canvas strictly for spectrogram/waveform: only repaints on scroll/zoom/visual changes, never on note edits */}
+      {(state.showSpectrogram || state.showWaveform) && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: laneWidth,
+            height: designHeight,
+            pointerEvents: 'none',
+          }}
+        >
+          <FrameCanvas
+            state={state}
+            width={laneWidth}
+            height={designHeight}
+            designScale={designScale}
+            paintKey={() => {
+              const isBpm = state.bpmDetectMode;
+              const pos = isBpm ? state.currentSec() : state.currentBeat();
+              const zoom = isBpm ? state.bpmDetect.visibleSec : state.visibleBeats;
+              const spec = state.audioVisuals.spectrogram;
+              const wf = state.audioVisuals.waveform;
+              return [
+                isBpm ? 1 : 0,
+                state.fxMode ? 1 : 0,
+                pos.toFixed(5),
+                zoom.toFixed(4),
+                state.chart.offsetMs,
+                state.chartTimingRevision,
+                state.audioVisualRevision,
+                state.showSpectrogram ? 1 : 0,
+                state.showWaveform ? 1 : 0,
+                spec ? spec.renderedParamsKey : '',
+                state.spectrogramOpacity.toFixed(3),
+                wf ? wf.duration.toFixed(2) : '',
+                state.waveformOpacity.toFixed(3),
+                state.waveformContrast.toFixed(3),
+              ].join('|');
+            }}
+            draw={(ctx) => {
+              const g = state.geo(laneWidth, designHeight);
+              drawAudioVisuals(ctx, g, state);
+            }}
+          />
+        </div>
+      )}
+
       {/* Expanded canvas spilling under StripView, SeekPanel, and RightPanel */}
       <div
         style={{
@@ -991,7 +1067,7 @@ const LaneView: React.FC<{
           draw={(ctx) => {
             ctx.save();
             ctx.translate(spillL, 0);
-            LaneRenderer.draw(ctx, { width: laneWidth, height: designHeight }, state);
+            LaneRenderer.draw(ctx, { width: laneWidth, height: designHeight }, state, true);
             ctx.restore();
           }}
         />

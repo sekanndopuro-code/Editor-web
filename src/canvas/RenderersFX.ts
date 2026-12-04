@@ -215,14 +215,19 @@ function drawFXNotes(
   }
 }
 
-export function drawFX(ctx: CanvasRenderingContext2D, g: LaneGeo, state: EditorState): void {
+export function drawFX(
+  ctx: CanvasRenderingContext2D,
+  g: LaneGeo,
+  state: EditorState,
+  skipAudioVisuals = false
+): void {
   // RenderersFX.swift :: LaneRenderer.drawFX
   const f = g.fx;
   if (!f) return;
 
   ctx.fillStyle = SwiftColors.timePanel;
   ctx.fillRect(0, 0, g.trackL, g.H); // RenderersFX.swift :: LaneRenderer.drawFX
-  drawAudioVisuals(ctx, g, state);
+  if (!skipAudioVisuals) drawAudioVisuals(ctx, g, state);
   drawVLines(ctx, g, state.gridLines);
 
   const ranges = fxRanges(g, f, state.totalSec);

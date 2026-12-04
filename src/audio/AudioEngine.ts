@@ -1055,6 +1055,34 @@ export class GameAudio {
     return this.anchorChartTime + (audibleCtx - this.anchorCtxTime) * this.rate;
   }
 
+  /**
+   * Exact audible clock anchor for off-thread consumers (TestPlay Worker).
+   * Accounts for the initial 50ms/80ms audio start lead and suspended-context recovery
+   * so the Worker never runs ahead of the BGM.
+   */
+  clockAnchorForHost(hostSec: number): {
+    active: boolean;
+    anchorHostSec: number;
+    anchorChartSec: number;
+  } {
+    if (!this.playing || this.waitingAudioResume || this.waitingFirstChunk || this.ctx.state !== 'running') {
+      return { active: false, anchorHostSec: hostSec, anchorChartSec: this.anchorChartTime };
+    }
+    const audibleCtx = hostSec - this.hostToCtxOffset;
+    if (audibleCtx < this.anchorCtxTime) {
+      return {
+        active: true,
+        anchorHostSec: hostSec + (this.anchorCtxTime - audibleCtx),
+        anchorChartSec: this.anchorChartTime,
+      };
+    }
+    return {
+      active: true,
+      anchorHostSec: hostSec,
+      anchorChartSec: this.anchorChartTime + (audibleCtx - this.anchorCtxTime) * this.rate,
+    };
+  }
+
   /** EditorState.swift :: a.halt() */
   halt(): void {
     this.playGen += 1;

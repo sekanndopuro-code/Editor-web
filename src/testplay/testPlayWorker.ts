@@ -91,7 +91,8 @@ function nowEpochMs(): number {
 
 function currentChartMs(): number {
   if (!running) return anchorChartSec * 1000;
-  return (anchorChartSec + (nowEpochMs() - anchorEpochMs) / 1000) * 1000;
+  const elapsedSec = Math.max(0, (nowEpochMs() - anchorEpochMs) / 1000);
+  return (anchorChartSec + elapsedSec) * 1000;
 }
 
 function loop(): void {

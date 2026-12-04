@@ -36,6 +36,8 @@ interface SessionSettings extends SlideSessionSettings {
 const SPEED_MIN = 1;
 const SPEED_MAX = 30;
 const COUNT_IN_SEC = 2.0;
+const AUTO_SE_LOOKAHEAD_SEC = 0.35;
+const CLOCK_SYNC_INTERVAL_MS = 100;
 
 const transferredCanvases = new WeakSet<HTMLCanvasElement>();
 
@@ -107,6 +109,11 @@ const TestPlayScreen: React.FC<{
   const silentStartHostRef = useRef(0);
   const silentStartChartRef = useRef(launch.startSec - COUNT_IN_SEC);
 
+  // Sample-accurate AutoPlay SE lookahead state (decoupled from visual FPS & Worker IPC)
+  const autoKeyTimesRef = useRef<number[]>([]);
+  const autoKeyDoneRef = useRef(-Infinity);
+  const lastAudioLaunchSeqRef = useRef(-1);
+
   // Cached canvas rect (updated only on resize, zero per-pointer layout reads)
   const canvasRectRef = useRef({ left: 0, top: 0, width: 1, height: 1 });
 
@@ -130,6 +137,17 @@ const TestPlayScreen: React.FC<{
   const syncWorkerClock = useCallback(
     (isRunning: boolean, chartSecOverride?: number) => {
       const hostSec = nowHostSec();
+      const audio = launch.audio;
+      if (isRunning && audio) {
+        const snap = audio.clockAnchorForHost(hostSec);
+        postToWorker({
+          type: 'clock',
+          running: snap.active,
+          anchorEpochMs: performance.timeOrigin + snap.anchorHostSec * 1000,
+          anchorChartSec: snap.anchorChartSec,
+        });
+        return;
+      }
       const chartSec = chartSecOverride !== undefined ? chartSecOverride : getChartSec(hostSec);
       postToWorker({
         type: 'clock',
@@ -138,8 +156,75 @@ const TestPlayScreen: React.FC<{
         anchorChartSec: chartSec,
       });
     },
-    [getChartSec, postToWorker]
+    [getChartSec, launch.audio, postToWorker]
   );
+
+  const resetAutoKeyScheduler = useCallback((fromChartSec: number) => {
+    KeySound.shared.cancelScheduled();
+    autoKeyDoneRef.current = fromChartSec - 0.000001;
+    lastAudioLaunchSeqRef.current = launch.audio ? launch.audio.launchSeq : -1;
+  }, [launch.audio]);
+
+  const scheduleAutoPlayKeySounds = useCallback(() => {
+    if (!runningRef.current || !settingsRef.current.autoPlay || !settingsRef.current.hitSound) {
+      return;
+    }
+    const keyTimes = autoKeyTimesRef.current;
+    if (keyTimes.length === 0) return;
+
+    const audio = launch.audio;
+    if (audio) {
+      if (audio.launchSeq !== lastAudioLaunchSeqRef.current) {
+        lastAudioLaunchSeqRef.current = audio.launchSeq;
+        KeySound.shared.cancelScheduled();
+        autoKeyDoneRef.current = audio.anchorChartSec - 0.000001;
+      }
+      const nowCtx = audio.currentAudioTime;
+      const horizon = audio.chartTimeAtCtx(nowCtx + AUTO_SE_LOOKAHEAD_SEC);
+      if (horizon <= autoKeyDoneRef.current) return;
+
+      let lo = 0;
+      let hi = keyTimes.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (keyTimes[mid] <= autoKeyDoneRef.current) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo; i < keyTimes.length && keyTimes[i] <= horizon; i++) {
+        const whenCtx = audio.ctxTimeForChartTime(keyTimes[i]);
+        if (whenCtx > nowCtx - 0.05) {
+          KeySound.shared.playAtCtxTime(whenCtx);
+        }
+      }
+      autoKeyDoneRef.current = horizon;
+      return;
+    }
+
+    // Silent (no BGM) fallback: schedule against performance clock + AudioContext currentTime
+    const hostSec = nowHostSec();
+    const curChart = silentStartChartRef.current + (hostSec - silentStartHostRef.current);
+    const horizon = curChart + AUTO_SE_LOOKAHEAD_SEC;
+    if (horizon <= autoKeyDoneRef.current) return;
+    let lo = 0;
+    let hi = keyTimes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (keyTimes[mid] <= autoKeyDoneRef.current) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < keyTimes.length && keyTimes[i] <= horizon; i++) {
+      const dt = keyTimes[i] - curChart;
+      if (dt >= -0.05) {
+        const ctxNow = KeySound.shared.currentAudioTime();
+        if (ctxNow !== null) {
+          KeySound.shared.playAtCtxTime(ctxNow + Math.max(0, dt));
+        } else {
+          KeySound.shared.playNow();
+        }
+      }
+    }
+    autoKeyDoneRef.current = horizon;
+  }, [launch.audio]);
 
   const updateSetting = useCallback(
     <K extends keyof SessionSettings>(key: K, value: SessionSettings[K]) => {
@@ -152,6 +237,10 @@ const TestPlayScreen: React.FC<{
           const partial: Partial<SlideSessionSettings> = { [key]: value };
           postToWorker({ type: 'settings', partial });
           fallbackSessionRef.current?.updateSettings(partial);
+          if (key === 'autoPlay' || key === 'hitSound') {
+            KeySound.shared.cancelScheduled();
+            autoKeyDoneRef.current = getChartSec(nowHostSec()) - 0.000001;
+          }
         }
         return next;
       });
@@ -161,6 +250,7 @@ const TestPlayScreen: React.FC<{
 
   const beginAt = useCallback(
     (chartSec: number) => {
+      KeySound.shared.prepare();
       const audio = launch.audio;
       const offsetTotal = launch.playable.offsetSec + settingsRef.current.offsetMs / 1000.0;
       if (audio) {
@@ -172,9 +262,11 @@ const TestPlayScreen: React.FC<{
       runningRef.current = true;
       pausedRef.current = false;
       setPaused(false);
+      resetAutoKeyScheduler(chartSec);
       syncWorkerClock(true, chartSec);
+      scheduleAutoPlayKeySounds();
     },
-    [launch.audio, launch.playable.offsetSec, syncWorkerClock]
+    [launch.audio, launch.playable.offsetSec, resetAutoKeyScheduler, scheduleAutoPlayKeySounds, syncWorkerClock]
   );
 
   const pauseGame = useCallback(() => {
@@ -183,6 +275,7 @@ const TestPlayScreen: React.FC<{
     pausedChartSecRef.current = curSec;
     runningRef.current = false;
     launch.audio?.halt();
+    KeySound.shared.cancelScheduled();
     postToWorker({ type: 'releaseTouches' });
     fallbackSessionRef.current?.releaseTouches();
     syncWorkerClock(false, curSec);
@@ -222,6 +315,7 @@ const TestPlayScreen: React.FC<{
   const quitGame = useCallback(() => {
     runningRef.current = false;
     launch.audio?.halt();
+    KeySound.shared.cancelScheduled();
     onClose();
   }, [launch.audio, onClose]);
 
@@ -232,6 +326,22 @@ const TestPlayScreen: React.FC<{
 
     let alive = true;
     let clockTimer = 0;
+
+    // Precompute deduplicated note hit times (sec) for sample-accurate AutoPlay SE scheduling
+    const rawTimes: number[] = [];
+    const skipBefore = launch.skipBeforeMs;
+    for (const n of launch.playable.slide.notes) {
+      if (skipBefore !== null && n.startMs < skipBefore) continue;
+      rawTimes.push(n.startMs / 1000.0);
+    }
+    rawTimes.sort((a, b) => a - b);
+    const uniqTimes: number[] = [];
+    for (const t of rawTimes) {
+      if (uniqTimes.length > 0 && t - uniqTimes[uniqTimes.length - 1] < 0.001) continue;
+      uniqTimes.push(t);
+    }
+    autoKeyTimesRef.current = uniqTimes;
+    KeySound.shared.prepare();
 
     const getViewport = () => {
       const r = canvas.getBoundingClientRect();
@@ -259,7 +369,11 @@ const TestPlayScreen: React.FC<{
           launch.touchEffect
         );
         s.atlas = getSkinAtlasSync();
-        s.onHitSound = () => KeySound.shared.playNow();
+        s.onHitSound = () => {
+          if (settingsRef.current.hitSound && !settingsRef.current.autoPlay) {
+            KeySound.shared.playNow();
+          }
+        };
         s.onFinished = (summary) => {
           if (alive) setFinished(summary);
         };
@@ -315,7 +429,9 @@ const TestPlayScreen: React.FC<{
           if (!alive) return;
           const msg = ev.data;
           if (msg.type === 'hitSound') {
-            if (settingsRef.current.hitSound) KeySound.shared.playNow();
+            if (settingsRef.current.hitSound && !settingsRef.current.autoPlay) {
+              KeySound.shared.playNow();
+            }
           } else if (msg.type === 'finished') {
             setFinished(msg.summary);
           } else if (msg.type === 'initError') {
@@ -381,14 +497,17 @@ const TestPlayScreen: React.FC<{
     const screenOrient = typeof screen !== 'undefined' ? screen.orientation : undefined;
     screenOrient?.addEventListener?.('change', onOrientationChange);
 
-    // Start playback + periodic audio clock resync (500ms) for Worker
+    // Start playback + 100ms audio anchor refresh, Worker clock resync & AutoPlay SE lookahead
     setFinished(null);
     beginAt(launch.startSec - COUNT_IN_SEC);
     clockTimer = window.setInterval(() => {
-      if (runningRef.current && workerRef.current) {
+      if (!runningRef.current) return;
+      launch.audio?.refreshAnchor();
+      if (workerRef.current) {
         syncWorkerClock(true);
       }
-    }, 500);
+      scheduleAutoPlayKeySounds();
+    }, CLOCK_SYNC_INTERVAL_MS);
 
     const onVisibility = () => {
       if (document.hidden && runningRef.current) {
@@ -408,6 +527,7 @@ const TestPlayScreen: React.FC<{
       document.removeEventListener('visibilitychange', onVisibility);
       runningRef.current = false;
       launch.audio?.halt();
+      KeySound.shared.cancelScheduled();
 
       if (workerRef.current) {
         try {
@@ -425,7 +545,7 @@ const TestPlayScreen: React.FC<{
       fallbackSessionRef.current?.dispose();
       fallbackSessionRef.current = null;
     };
-  }, [launch, beginAt, getChartSec, pauseGame, syncWorkerClock]);
+  }, [launch, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
   // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls)
   useEffect(() => {
@@ -461,6 +581,7 @@ const TestPlayScreen: React.FC<{
 
     const onPointerDown = (e: PointerEvent) => {
       if (pausedRef.current) return;
+      launch.audio?.nudgeFromUserGesture();
       const rect = canvasRectRef.current;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;

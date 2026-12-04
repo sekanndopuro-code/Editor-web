@@ -224,6 +224,11 @@ export class KeySound {
     this.playNow();
   }
 
+  currentAudioTime(): number | null {
+    if (!this.ensureConfigured() || !this.ctx) return null;
+    return this.ctx.currentTime;
+  }
+
   /** KeySound.swift :: KeySound.playNow() */
   playNow(): void {
     if (this._volume <= 0.001) return;

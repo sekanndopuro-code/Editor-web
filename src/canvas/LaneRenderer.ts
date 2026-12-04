@@ -580,14 +580,15 @@ export const LaneRenderer = {
   draw(
     ctx: CanvasRenderingContext2D,
     size: { width: number; height: number },
-    state: EditorState
+    state: EditorState,
+    skipAudioVisuals = false
   ): void {
     // Renderers.swift :: LaneRenderer.draw
     const g = state.geo(size.width, size.height);
     if (g.bpmDetectMode) {
       ctx.fillStyle = SwiftColors.timePanel;
       ctx.fillRect(0, 0, g.trackL, g.H);
-      drawAudioVisuals(ctx, g, state);
+      if (!skipAudioVisuals) drawAudioVisuals(ctx, g, state);
       drawVLines(ctx, g, state.gridLines);
       drawBPMDetectScene(ctx, g, state);
       drawLasso(ctx, state);
@@ -595,13 +596,13 @@ export const LaneRenderer = {
       return;
     }
     if (g.fx) {
-      drawFX(ctx, g, state);
+      drawFX(ctx, g, state, skipAudioVisuals);
       return;
     }
 
     ctx.fillStyle = SwiftColors.timePanel;
     ctx.fillRect(0, 0, g.trackL, g.H); // Renderers.swift :: LaneRenderer.draw (left beat label panel)
-    drawAudioVisuals(ctx, g, state);
+    if (!skipAudioVisuals) drawAudioVisuals(ctx, g, state);
     drawVLines(ctx, g, state.gridLines);
     drawHLines(ctx, g, state.snapDen);
     drawBPM(ctx, g, state);

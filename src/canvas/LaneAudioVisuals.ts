@@ -112,6 +112,9 @@ function drawSpectrogramSegments(
   ctx.rect(g.trackL, 0, g.trackW, g.H);
   ctx.clip();
   ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) {
+    ctx.imageSmoothingQuality = 'low';
+  }
   ctx.globalAlpha = Math.min(Math.max(opacity, 0.05), 1.0);
 
   const tiles = spec.tiles;

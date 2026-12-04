@@ -278,4 +278,45 @@ describe('GameAudio recovery sync', () => {
 
     audio.shutdown();
   });
+
+  it('clockAnchorForHost preserves the 50ms pre-start lead so TestPlay Worker never runs ahead of BGM', () => {
+    const MockAudioContext = vi.fn(function () {
+      return createMockAudioContext({ state: 'running', initialTime: 2.0 });
+    });
+    vi.stubGlobal('window', {
+      AudioContext: MockAudioContext,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+    });
+
+    const ctx = recreateSharedAudioContext() as unknown as ReturnType<
+      typeof createMockAudioContext
+    >;
+    ctx.currentTime = 2.05; // Past baseline so clock is ready immediately
+
+    const frames = 48000 * 5;
+    const pcm = new SongPCM(
+      new Float32Array(frames),
+      null,
+      frames,
+      48000,
+      'mono',
+      ctx.createBuffer(1, frames, 48000),
+      ctx
+    );
+    const audio = new GameAudio(pcm);
+    const nowHost = performance.now() / 1000;
+    audio.begin(-2.0, 0.287);
+
+    const snap = audio.clockAnchorForHost(nowHost);
+    expect(snap.active).toBe(true);
+    expect(snap.anchorChartSec).toBeCloseTo(-2.0, 6);
+    // anchorHostSec must be in the future by at least the 50ms playback lead
+    expect(snap.anchorHostSec - nowHost).toBeGreaterThanOrEqual(0.045);
+
+    audio.halt();
+    const halted = audio.clockAnchorForHost(nowHost + 0.1);
+    expect(halted.active).toBe(false);
+
+    audio.shutdown();
+  });
 });

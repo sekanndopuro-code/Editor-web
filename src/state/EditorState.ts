@@ -868,6 +868,9 @@ export class EditorState {
   set showWaveform(v: boolean) {
     this._showWaveform = v;
     EditorState.writeStoredSetting('editor.showWaveform', v);
+    if (v && !this.song) {
+      this.showToast('音源が読み込まれていません');
+    }
     this.audioVisuals.ensureWaveform(v);
     this.emitUI();
   }
@@ -911,6 +914,9 @@ export class EditorState {
   set showSpectrogram(v: boolean) {
     this._showSpectrogram = v;
     EditorState.writeStoredSetting('editor.showSpectrogram', v);
+    if (v && !this.song) {
+      this.showToast('音源が読み込まれていません');
+    }
     this.syncSpectrogramVisuals();
     this.emitUI();
   }
@@ -1327,6 +1333,12 @@ export class EditorState {
   handleAppForeground(): void {
     markAudioContextNeedsUnlock();
     unlockAudioContext();
+    if (this._showWaveform && this.song && !this.audioVisuals.waveform) {
+      this.audioVisuals.ensureWaveform(true);
+    }
+    if (this._showSpectrogram && this.song && !this.audioVisuals.spectrogram) {
+      this.syncSpectrogramVisuals();
+    }
   }
 
   /** Called on touchend / pointerup / click to wake an iOS-interrupted AudioContext. */

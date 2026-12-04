@@ -1,14 +1,18 @@
 // Manages precomputed waveform mipmaps and composite-key LRU cached spectrogram tiles (RG8 -> GPU ImageBitmap).
-// Ported from Sources/Audio/AudioVisuals.swift with Web Worker coalescing and ImageBitmap memory cleanup.
+// Ported from Sources/Audio/AudioVisuals.swift with resilient Web Worker recovery, watchdogs,
+// zero-copy chunked waveform computation, and main-thread spectrogram fallback.
 import type { SongPCM } from './AudioEngine';
 import {
+  computeSpectrogramRG,
   renderRGToRGBA,
   spectrogramDisplayParamsKey,
   spectrogramOptionsKey,
   spectrogramOptionsLabel,
   type SpectrogramDisplayParams,
   type SpectrogramOptions,
+  type SpectrogramRGResult,
 } from './SpectrogramDSP';
+import { computeWaveformMipmapAsync } from './WaveformDSP';
 import type {
   AudioVisualWorkerInMessage,
   AudioVisualWorkerOutMessage,
@@ -43,7 +47,16 @@ export interface SpectrogramData {
   renderedParamsKey: string;
 }
 
+export interface AudioVisualCacheOptions {
+  workerFactory?: () => Worker;
+  startTimeoutMs?: number;
+  computeTimeoutMs?: number;
+}
+
 const MAX_CACHED_SPECTROGRAMS = 3;
+const DEFAULT_START_TIMEOUT_MS = 2500;
+const DEFAULT_COMPUTE_TIMEOUT_MS = 45_000;
+const MAX_WORKER_RETRIES = 1;
 
 function isImageBitmap(img: ImageBitmap | HTMLCanvasElement | null): img is ImageBitmap {
   return img !== null && typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
@@ -107,25 +120,49 @@ export class AudioVisualCache {
 
   waveform: WaveformData | null = null;
   private waveformRequested = false;
+  private waveformSeq = 0;
 
   private readonly spectrograms = new Map<string, SpectrogramData>();
   private accessOrder: string[] = [];
+  private spectrogramWanted = false;
   private activeOptions: SpectrogramOptions = { mode: 'standard', channel: 'mid', suppressFlutter: false };
   private activeDisplayParams: SpectrogramDisplayParams = { contrast: 1.0, strength: 0.7, threshold: 0.15 };
 
   private specJobSeq = 0;
   private inFlightSpecJobId: number | null = null;
   private inFlightSpecKey: string | null = null;
+  private inFlightSpecOptions: SpectrogramOptions | null = null;
   private pendingSpecOptions: SpectrogramOptions | null = null;
+  private workerRetryCount = 0;
+  private workerDisabled = false;
+  private fallbackSeq = 0;
+  private fallbackRunning = false;
   private recolorSeq = 0;
 
   private readonly onReady: () => void;
   private readonly onStatus?: (msg: string) => void;
-  private specToastTimer: number | null = null;
+  private readonly workerFactory: () => Worker;
+  private readonly startTimeoutMs: number;
+  private readonly computeTimeoutMs: number;
 
-  constructor(onReady: () => void, onStatus?: (msg: string) => void) {
+  private specToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private specWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    onReady: () => void,
+    onStatus?: (msg: string) => void,
+    opts?: AudioVisualCacheOptions
+  ) {
     this.onReady = onReady;
     this.onStatus = onStatus;
+    this.workerFactory =
+      opts?.workerFactory ??
+      (() =>
+        new Worker(new URL('./audioVisualWorker.ts', import.meta.url), {
+          type: 'module',
+        }));
+    this.startTimeoutMs = opts?.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+    this.computeTimeoutMs = opts?.computeTimeoutMs ?? DEFAULT_COMPUTE_TIMEOUT_MS;
   }
 
   get spectrogram(): SpectrogramData | null {
@@ -144,11 +181,17 @@ export class AudioVisualCache {
     this.songSent = false;
     this.waveform = null;
     this.waveformRequested = false;
+    this.waveformSeq += 1;
+    this.workerRetryCount = 0;
     this.clearAllSpectrograms();
 
     if (this.worker) {
-      const msg: AudioVisualWorkerInMessage = { type: 'clear' };
-      this.worker.postMessage(msg);
+      try {
+        const msg: AudioVisualWorkerInMessage = { type: 'clear' };
+        this.worker.postMessage(msg);
+      } catch {
+        this.resetWorker();
+      }
     }
   }
 
@@ -157,17 +200,40 @@ export class AudioVisualCache {
       const had = this.waveform !== null;
       this.waveform = null;
       this.waveformRequested = false;
+      this.waveformSeq += 1;
       if (had) this.onReady();
       return;
     }
     if (!this.song || this.waveform || this.waveformRequested) return;
     this.waveformRequested = true;
-    this.sendSongIfNeeded();
-    const msg: AudioVisualWorkerInMessage = {
-      type: 'computeWaveform',
-      songId: this.songId,
-    };
-    this.ensureWorker().postMessage(msg);
+    const seq = ++this.waveformSeq;
+    const expectedSongId = this.songId;
+    const song = this.song;
+
+    // Run zero-copy chunked waveform computation asynchronously so it never copies 50MB PCM,
+    // never blocks behind spectrogram FFTs, and never fails from iPad Safari Worker kills.
+    setTimeout(() => {
+      if (this.songId !== expectedSongId || this.waveformSeq !== seq) return;
+      void computeWaveformMipmapAsync(
+        song.left,
+        song.right !== song.left ? song.right : null,
+        song.frames,
+        song.sampleRate,
+        () => this.songId !== expectedSongId || this.waveformSeq !== seq
+      )
+        .then((res) => {
+          if (this.songId !== expectedSongId || this.waveformSeq !== seq) return;
+          this.waveformRequested = false;
+          if (!res) return;
+          this.waveform = res;
+          this.onReady();
+        })
+        .catch(() => {
+          if (this.songId !== expectedSongId || this.waveformSeq !== seq) return;
+          this.waveformRequested = false;
+          this.onStatus?.('波形の読み込みに失敗しました');
+        });
+    }, 0);
   }
 
   ensureSpectrogram(
@@ -175,6 +241,7 @@ export class AudioVisualCache {
     options: SpectrogramOptions,
     displayParams: SpectrogramDisplayParams
   ): void {
+    this.spectrogramWanted = need;
     this.activeOptions = { ...options };
     this.activeDisplayParams = { ...displayParams };
 
@@ -207,13 +274,14 @@ export class AudioVisualCache {
       return;
     }
 
-    // If another spectrogram job is currently running in the single-threaded worker,
-    // coalesce rapid option changes so only the latest requested option runs next.
-    if (this.inFlightSpecJobId !== null) {
+    // If another spectrogram job is currently running, coalesce rapid option changes
+    // so only the latest requested option runs next.
+    if (this.inFlightSpecJobId !== null || this.fallbackRunning) {
       this.pendingSpecOptions = { ...options };
       return;
     }
 
+    this.workerRetryCount = 0;
     this.dispatchSpectrogramJob(options);
   }
 
@@ -224,17 +292,19 @@ export class AudioVisualCache {
     this.songSent = false;
     this.waveform = null;
     this.waveformRequested = false;
+    this.waveformSeq += 1;
+    this.spectrogramWanted = false;
     this.clearAllSpectrograms();
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
-    }
+    this.resetWorker();
   }
 
   private clearAllSpectrograms(): void {
     this.inFlightSpecJobId = null;
     this.inFlightSpecKey = null;
+    this.inFlightSpecOptions = null;
     this.pendingSpecOptions = null;
+    this.fallbackSeq += 1;
+    this.fallbackRunning = false;
     this.recolorSeq += 1;
     for (const data of this.spectrograms.values()) {
       closeSpectrogramData(data);
@@ -263,35 +333,192 @@ export class AudioVisualCache {
   }
 
   private dispatchSpectrogramJob(options: SpectrogramOptions): void {
-    if (!this.song) return;
-    const key = spectrogramOptionsKey(options);
-    this.sendSongIfNeeded();
+    if (!this.song || !this.spectrogramWanted) return;
 
+    if (this.workerDisabled || typeof Worker === 'undefined') {
+      this.runMainThreadSpectrogramFallback(options);
+      return;
+    }
+
+    const key = spectrogramOptionsKey(options);
     const jobId = ++this.specJobSeq;
     this.inFlightSpecJobId = jobId;
     this.inFlightSpecKey = key;
+    this.inFlightSpecOptions = { ...options };
     this.pendingSpecOptions = null;
 
     this.clearTimers();
-    if (this.onStatus && typeof window !== 'undefined') {
-      const expectedSongId = this.songId;
-      const expectedJobId = jobId;
-      const label = spectrogramOptionsLabel(options);
-      this.specToastTimer = window.setTimeout(() => {
-        this.specToastTimer = null;
-        if (this.songId === expectedSongId && this.inFlightSpecJobId === expectedJobId) {
-          this.onStatus?.(`${label}を計算中...`);
-        }
-      }, 180);
+    this.armToastTimer(jobId, options);
+
+    try {
+      const worker = this.ensureWorker();
+      this.sendSongIfNeeded(worker);
+      const msg: AudioVisualWorkerInMessage = {
+        type: 'computeSpectrogram',
+        songId: this.songId,
+        jobId,
+        options,
+      };
+      worker.postMessage(msg);
+      this.armWatchdog(jobId, this.startTimeoutMs, 'timeout_start');
+    } catch {
+      this.handleWorkerFailure('dispatch_error');
+    }
+  }
+
+  private armToastTimer(jobId: number, options: SpectrogramOptions): void {
+    if (!this.onStatus) return;
+    const expectedSongId = this.songId;
+    const label = spectrogramOptionsLabel(options);
+    this.specToastTimer = setTimeout(() => {
+      this.specToastTimer = null;
+      if (
+        this.spectrogramWanted &&
+        this.songId === expectedSongId &&
+        (this.inFlightSpecJobId === jobId || this.fallbackRunning)
+      ) {
+        this.onStatus?.(`${label}を計算中...`);
+      }
+    }, 180);
+  }
+
+  private armWatchdog(jobId: number, timeoutMs: number, reason: string): void {
+    this.clearWatchdog();
+    const expectedSongId = this.songId;
+    this.specWatchdogTimer = setTimeout(() => {
+      this.specWatchdogTimer = null;
+      if (this.songId !== expectedSongId || this.inFlightSpecJobId !== jobId) return;
+      this.handleWorkerFailure(reason);
+    }, timeoutMs);
+  }
+
+  private handleWorkerFailure(_reason: string): void {
+    const failedOptions = this.pendingSpecOptions ?? this.inFlightSpecOptions ?? this.activeOptions;
+    const shouldRecover = this.spectrogramWanted && this.song !== null;
+
+    this.resetWorker();
+
+    if (!shouldRecover) return;
+
+    if (this.workerRetryCount < MAX_WORKER_RETRIES) {
+      this.workerRetryCount += 1;
+      this.dispatchSpectrogramJob(failedOptions);
+      return;
     }
 
-    const msg: AudioVisualWorkerInMessage = {
-      type: 'computeSpectrogram',
-      songId: this.songId,
-      jobId,
-      options,
-    };
-    this.ensureWorker().postMessage(msg);
+    // Worker repeatedly failed (e.g. iPad Safari memory pressure or stale SW chunk after deploy):
+    // fall back to zero-copy main-thread computation so the spectrogram still loads reliably.
+    this.workerDisabled = true;
+    this.runMainThreadSpectrogramFallback(failedOptions);
+  }
+
+  private runMainThreadSpectrogramFallback(options: SpectrogramOptions): void {
+    if (!this.song || !this.spectrogramWanted) return;
+    const song = this.song;
+    const expectedSongId = this.songId;
+    const seq = ++this.fallbackSeq;
+    const key = spectrogramOptionsKey(options);
+
+    this.fallbackRunning = true;
+    this.inFlightSpecKey = key;
+    this.inFlightSpecOptions = { ...options };
+    this.pendingSpecOptions = null;
+
+    this.clearTimers();
+    this.armToastTimer(0, options);
+
+    setTimeout(() => {
+      if (!this.spectrogramWanted || this.songId !== expectedSongId || this.fallbackSeq !== seq) {
+        this.fallbackRunning = false;
+        this.inFlightSpecKey = null;
+        this.inFlightSpecOptions = null;
+        return;
+      }
+
+      let res: SpectrogramRGResult | null = null;
+      try {
+        res = computeSpectrogramRG(song.left, song.right, song.frames, song.sampleRate, options);
+      } catch {
+        res = null;
+      }
+
+      this.fallbackRunning = false;
+      this.inFlightSpecKey = null;
+      this.inFlightSpecOptions = null;
+      this.clearTimers();
+
+      if (!this.spectrogramWanted || this.songId !== expectedSongId || this.fallbackSeq !== seq) {
+        return;
+      }
+
+      if (!res) {
+        this.onStatus?.('スペクトログラムの読み込みに失敗しました');
+        this.maybeDispatchPending();
+        return;
+      }
+
+      if (this.pendingSpecOptions !== null) {
+        this.maybeDispatchPending();
+        return;
+      }
+
+      void this.commitSpectrogramTiles(
+        expectedSongId,
+        options,
+        res.duration,
+        res.width,
+        res.rowsPerSec,
+        res.tiles.map((t) => ({
+          t0: t.t0,
+          t1: t.t1,
+          width: t.width,
+          height: t.rows,
+          rg: t.rg,
+          image: null,
+        }))
+      );
+    }, 0);
+  }
+
+  private async commitSpectrogramTiles(
+    expectedSongId: number,
+    options: SpectrogramOptions,
+    duration: number,
+    width: number,
+    rowsPerSec: number,
+    tiles: SpectrogramTile[]
+  ): Promise<void> {
+    const key = spectrogramOptionsKey(options);
+    const displayParams = this.activeDisplayParams;
+    const paramsKey = spectrogramDisplayParamsKey(options.mode, displayParams);
+
+    for (const tile of tiles) {
+      if (!this.spectrogramWanted || this.songId !== expectedSongId) {
+        for (const done of tiles) closeTileImage(done);
+        return;
+      }
+      tile.image = await renderTileImage(tile, options.mode, displayParams);
+    }
+
+    if (!this.spectrogramWanted || this.songId !== expectedSongId) {
+      for (const done of tiles) closeTileImage(done);
+      return;
+    }
+
+    const old = this.spectrograms.get(key);
+    if (old) closeSpectrogramData(old);
+
+    this.spectrograms.set(key, {
+      options: { ...options },
+      duration,
+      width,
+      rowsPerSec,
+      tiles,
+      renderedParamsKey: paramsKey,
+    });
+    this.touchAccessOrder(key);
+    this.onReady();
+    this.maybeDispatchPending();
   }
 
   private async recolorCachedEntry(
@@ -341,35 +568,58 @@ export class AudioVisualCache {
     this.onReady();
   }
 
+  private clearWatchdog(): void {
+    if (this.specWatchdogTimer !== null) {
+      clearTimeout(this.specWatchdogTimer);
+      this.specWatchdogTimer = null;
+    }
+  }
+
   private clearTimers(): void {
-    if (this.specToastTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(this.specToastTimer);
+    if (this.specToastTimer !== null) {
+      clearTimeout(this.specToastTimer);
       this.specToastTimer = null;
     }
+    this.clearWatchdog();
+  }
+
+  private resetWorker(): void {
+    this.clearTimers();
+    if (this.worker) {
+      this.worker.onmessage = null;
+      this.worker.onerror = null;
+      this.worker.onmessageerror = null;
+      try {
+        this.worker.terminate();
+      } catch {
+        // Ignore terminate errors
+      }
+      this.worker = null;
+    }
+    this.songSent = false;
+    this.inFlightSpecJobId = null;
+    this.inFlightSpecKey = null;
+    this.inFlightSpecOptions = null;
   }
 
   private ensureWorker(): Worker {
     if (this.worker) return this.worker;
-    const w = new Worker(new URL('./audioVisualWorker.ts', import.meta.url), {
-      type: 'module',
-    });
+    const w = this.workerFactory();
     w.onmessage = (event: MessageEvent<AudioVisualWorkerOutMessage>) => {
       void this.handleWorkerMessage(event.data);
     };
     w.onerror = () => {
-      this.waveformRequested = false;
-      this.inFlightSpecJobId = null;
-      this.inFlightSpecKey = null;
-      this.pendingSpecOptions = null;
-      this.clearTimers();
+      this.handleWorkerFailure('worker_error');
+    };
+    w.onmessageerror = () => {
+      this.handleWorkerFailure('worker_message_error');
     };
     this.worker = w;
     return w;
   }
 
-  private sendSongIfNeeded(): void {
+  private sendSongIfNeeded(worker: Worker): void {
     if (this.songSent || !this.song) return;
-    this.songSent = true;
     const song = this.song;
     const leftCopy = song.left.slice();
     const rightCopy = song.right !== song.left ? song.right.slice() : null;
@@ -382,20 +632,34 @@ export class AudioVisualCache {
       right: rightCopy ? rightCopy.buffer : null,
     };
     const transfer: Transferable[] = rightCopy ? [leftCopy.buffer, rightCopy.buffer] : [leftCopy.buffer];
-    this.ensureWorker().postMessage(msg, transfer);
+    worker.postMessage(msg, transfer);
+    this.songSent = true;
   }
 
   private async handleWorkerMessage(msg: AudioVisualWorkerOutMessage): Promise<void> {
     if (msg.songId !== this.songId) return;
 
+    if (msg.type === 'started') {
+      if (msg.jobId === this.inFlightSpecJobId) {
+        this.armWatchdog(msg.jobId, this.computeTimeoutMs, 'timeout_compute');
+      }
+      return;
+    }
+
     if (msg.type === 'error') {
       if (msg.kind === 'waveform') {
         this.waveformRequested = false;
       } else {
+        if (msg.jobId !== undefined && msg.jobId !== this.inFlightSpecJobId) return;
+        if (msg.message === 'song_not_loaded') {
+          this.handleWorkerFailure('song_not_loaded');
+          return;
+        }
         this.inFlightSpecJobId = null;
         this.inFlightSpecKey = null;
+        this.inFlightSpecOptions = null;
         this.clearTimers();
-        this.maybeDispatchPending();
+        this.handleWorkerFailure(msg.message || 'worker_compute_error');
       }
       return;
     }
@@ -415,12 +679,17 @@ export class AudioVisualCache {
 
     if (msg.type === 'spectrogram') {
       const expectedSongId = msg.songId;
-      const key = spectrogramOptionsKey(msg.options);
       const isCurrentJob = msg.jobId === this.inFlightSpecJobId;
       if (isCurrentJob) {
         this.inFlightSpecJobId = null;
         this.inFlightSpecKey = null;
+        this.inFlightSpecOptions = null;
+        this.workerRetryCount = 0;
         this.clearTimers();
+      }
+
+      if (!this.spectrogramWanted) {
+        return;
       }
 
       // If user already switched to a newer option, skip image decoding and run pending right away
@@ -429,8 +698,6 @@ export class AudioVisualCache {
         return;
       }
 
-      const displayParams = this.activeDisplayParams;
-      const paramsKey = spectrogramDisplayParamsKey(msg.options.mode, displayParams);
       const tiles: SpectrogramTile[] = msg.tiles.map((t: SpectrogramRGTileTransfer) => ({
         t0: t.t0,
         t1: t.t1,
@@ -440,38 +707,19 @@ export class AudioVisualCache {
         image: null,
       }));
 
-      for (const tile of tiles) {
-        if (this.songId !== expectedSongId) {
-          for (const done of tiles) closeTileImage(done);
-          return;
-        }
-        tile.image = await renderTileImage(tile, msg.options.mode, displayParams);
-      }
-
-      if (this.songId !== expectedSongId) {
-        for (const done of tiles) closeTileImage(done);
-        return;
-      }
-
-      const old = this.spectrograms.get(key);
-      if (old) closeSpectrogramData(old);
-
-      this.spectrograms.set(key, {
-        options: { ...msg.options },
-        duration: msg.duration,
-        width: msg.width,
-        rowsPerSec: msg.rowsPerSec,
-        tiles,
-        renderedParamsKey: paramsKey,
-      });
-      this.touchAccessOrder(key);
-      this.onReady();
-      this.maybeDispatchPending();
+      await this.commitSpectrogramTiles(
+        expectedSongId,
+        msg.options,
+        msg.duration,
+        msg.width,
+        msg.rowsPerSec,
+        tiles
+      );
     }
   }
 
   private maybeDispatchPending(): void {
-    if (!this.pendingSpecOptions || !this.song) return;
+    if (!this.pendingSpecOptions || !this.song || !this.spectrogramWanted) return;
     const next = this.pendingSpecOptions;
     this.pendingSpecOptions = null;
     const key = spectrogramOptionsKey(next);
@@ -480,6 +728,7 @@ export class AudioVisualCache {
       this.onReady();
       return;
     }
+    this.workerRetryCount = 0;
     this.dispatchSpectrogramJob(next);
   }
 }

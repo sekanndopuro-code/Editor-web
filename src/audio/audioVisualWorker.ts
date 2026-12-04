@@ -3,6 +3,7 @@ import {
   computeSpectrogramRG,
   type SpectrogramOptions,
 } from './SpectrogramDSP';
+import { computeWaveformMipmap } from './WaveformDSP';
 
 export interface WaveformLevelTransfer {
   rate: number;
@@ -31,6 +32,11 @@ export type AudioVisualWorkerInMessage =
   | { type: 'clear' };
 
 export type AudioVisualWorkerOutMessage =
+  | {
+      type: 'started';
+      songId: number;
+      jobId: number;
+    }
   | {
       type: 'waveform';
       songId: number;
@@ -61,60 +67,20 @@ let currentFrames = 0;
 let currentLeft: Float32Array | null = null;
 let currentRight: Float32Array | null = null;
 
-function computeWaveform(): { duration: number; levels: WaveformLevelTransfer[] } | null {
-  if (!currentLeft || currentFrames <= 0 || currentSampleRate <= 0) return null;
-  const left = currentLeft;
-  const right = currentRight;
-  const frames = currentFrames;
-  const sr = currentSampleRate;
-  const duration = frames / sr;
-
-  const baseRate = 2000.0;
-  const count0 = Math.max(1, Math.ceil(duration * baseRate));
-  const peaks0 = new Uint8Array(count0);
-
-  for (let i = 0; i < count0; i++) {
-    const f0 = Math.floor((i * sr) / baseRate);
-    let f1 = Math.floor(((i + 1) * sr) / baseRate);
-    if (f1 <= f0) f1 = f0 + 1;
-    if (f1 > frames) f1 = frames;
-    let mx = 0;
-    if (right) {
-      for (let f = f0; f < f1; f++) {
-        const v = Math.abs(0.5 * (left[f] + right[f]));
-        if (v > mx) mx = v;
-      }
-    } else {
-      for (let f = f0; f < f1; f++) {
-        const v = Math.abs(left[f]);
-        if (v > mx) mx = v;
-      }
-    }
-    const u8 = Math.round(Math.min(1, mx) * 255);
-    peaks0[i] = u8;
-  }
-
-  const levels: WaveformLevelTransfer[] = [{ rate: baseRate, peaks: peaks0.buffer }];
-  let prev = peaks0;
-  let rate = baseRate;
-  for (let lv = 1; lv < 4; lv++) {
-    rate *= 0.25;
-    const nextLen = Math.max(1, Math.ceil(prev.length / 4));
-    const next = new Uint8Array(nextLen);
-    for (let i = 0; i < nextLen; i++) {
-      const base = i * 4;
-      let m = 0;
-      const end = Math.min(prev.length, base + 4);
-      for (let k = base; k < end; k++) {
-        if (prev[k] > m) m = prev[k];
-      }
-      next[i] = m;
-    }
-    levels.push({ rate, peaks: next.buffer });
-    prev = next;
-  }
-
-  return { duration, levels };
+function postError(
+  songId: number,
+  kind: 'waveform' | 'spectrogram',
+  message: string,
+  jobId?: number
+): void {
+  const out: AudioVisualWorkerOutMessage = {
+    type: 'error',
+    songId,
+    jobId,
+    kind,
+    message,
+  };
+  (self as unknown as Worker).postMessage(out);
 }
 
 self.onmessage = (event: MessageEvent<AudioVisualWorkerInMessage>) => {
@@ -135,35 +101,52 @@ self.onmessage = (event: MessageEvent<AudioVisualWorkerInMessage>) => {
     return;
   }
   if (msg.type === 'computeWaveform') {
-    if (msg.songId !== currentSongId) return;
+    if (msg.songId !== currentSongId || !currentLeft) {
+      postError(msg.songId, 'waveform', 'song_not_loaded');
+      return;
+    }
     try {
-      const res = computeWaveform();
-      if (!res) return;
+      const res = computeWaveformMipmap(currentLeft, currentRight, currentFrames, currentSampleRate);
+      if (!res) {
+        postError(msg.songId, 'waveform', 'empty_result');
+        return;
+      }
+      const levels: WaveformLevelTransfer[] = res.levels.map((l) => ({
+        rate: l.rate,
+        peaks: l.peaks.buffer as ArrayBuffer,
+      }));
       const out: AudioVisualWorkerOutMessage = {
         type: 'waveform',
         songId: msg.songId,
         duration: res.duration,
-        levels: res.levels,
+        levels,
       };
-      const transfer: Transferable[] = res.levels.map((l) => l.peaks);
+      const transfer: Transferable[] = levels.map((l) => l.peaks);
       (self as unknown as Worker).postMessage(out, transfer);
     } catch (err) {
-      const out: AudioVisualWorkerOutMessage = {
-        type: 'error',
-        songId: msg.songId,
-        kind: 'waveform',
-        message: err instanceof Error ? err.message : String(err),
-      };
-      (self as unknown as Worker).postMessage(out);
+      postError(msg.songId, 'waveform', err instanceof Error ? err.message : String(err));
     }
     return;
   }
   if (msg.type === 'computeSpectrogram') {
-    if (msg.songId !== currentSongId || !currentLeft) return;
+    if (msg.songId !== currentSongId || !currentLeft) {
+      postError(msg.songId, 'spectrogram', 'song_not_loaded', msg.jobId);
+      return;
+    }
     try {
+      const startedMsg: AudioVisualWorkerOutMessage = {
+        type: 'started',
+        songId: msg.songId,
+        jobId: msg.jobId,
+      };
+      (self as unknown as Worker).postMessage(startedMsg);
+
       const right = currentRight ?? currentLeft;
       const res = computeSpectrogramRG(currentLeft, right, currentFrames, currentSampleRate, msg.options);
-      if (!res) return;
+      if (!res) {
+        postError(msg.songId, 'spectrogram', 'empty_result', msg.jobId);
+        return;
+      }
       const tiles: SpectrogramRGTileTransfer[] = res.tiles.map((t) => ({
         t0: t.t0,
         t1: t.t1,
@@ -184,14 +167,12 @@ self.onmessage = (event: MessageEvent<AudioVisualWorkerInMessage>) => {
       const transfer: Transferable[] = tiles.map((t) => t.rg);
       (self as unknown as Worker).postMessage(out, transfer);
     } catch (err) {
-      const out: AudioVisualWorkerOutMessage = {
-        type: 'error',
-        songId: msg.songId,
-        jobId: msg.jobId,
-        kind: 'spectrogram',
-        message: err instanceof Error ? err.message : String(err),
-      };
-      (self as unknown as Worker).postMessage(out);
+      postError(
+        msg.songId,
+        'spectrogram',
+        err instanceof Error ? err.message : String(err),
+        msg.jobId
+      );
     }
   }
 };

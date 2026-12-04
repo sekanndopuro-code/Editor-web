@@ -103,7 +103,31 @@ export class PluginBridgeWorker {
   private pendingSlides = new Set<number>();
   private nextTempId = 0;
 
+  private static readonly MAX_LOG_CHARS = 65_536;
+  private static readonly LOG_TRUNCATED_NOTICE = '\n[... ログが長すぎるため以降を省略しました ...]\n';
   private logText = '';
+  private logTruncated = false;
+
+  private appendLog(chunk: string, emit: boolean): void {
+    if (!chunk) return;
+    if (this.logTruncated) return;
+    const remaining = PluginBridgeWorker.MAX_LOG_CHARS - this.logText.length;
+    if (remaining <= 0) {
+      this.logTruncated = true;
+      this.logText += PluginBridgeWorker.LOG_TRUNCATED_NOTICE;
+      if (emit) this.callbacks.onLog?.(PluginBridgeWorker.LOG_TRUNCATED_NOTICE);
+      return;
+    }
+    if (chunk.length > remaining) {
+      const head = chunk.slice(0, remaining) + PluginBridgeWorker.LOG_TRUNCATED_NOTICE;
+      this.logText += head;
+      this.logTruncated = true;
+      if (emit) this.callbacks.onLog?.(head);
+      return;
+    }
+    this.logText += chunk;
+    if (emit) this.callbacks.onLog?.(chunk);
+  }
   private unsupportedList: string[] = [];
   private notified = false;
   private readonly promptAnswers: PluginPromptAnswer[];
@@ -231,16 +255,16 @@ export class PluginBridgeWorker {
     return this.promptCursor < this.promptAnswers.length;
   }
 
-  private consumeOrSuspend(prompt: PluginPromptRequest): string {
+  private consumeOrSuspend(prompt: PluginPromptRequest): unknown {
     if (this.promptCursor < this.promptAnswers.length) {
       const ans = this.promptAnswers[this.promptCursor];
       this.promptCursor += 1;
-      if (ans.value === null) return NULL_JSON;
+      if (ans.value === null) return null;
       if (prompt.kind === 'choice') {
         const idx = Number.parseInt(ans.value, 10);
-        return Number.isFinite(idx) ? this.json(idx) : NULL_JSON;
+        return Number.isFinite(idx) ? idx : null;
       }
-      return this.json(ans.value);
+      return ans.value;
     }
     throw new LuaSuspendError(prompt);
   }
@@ -301,18 +325,21 @@ export class PluginBridgeWorker {
   // MARK: - Main native entry (PluginBridge.swift :: handle)
 
   handle(name: string, argsJSON: string): string {
-    const a = this.parseArgs(argsJSON);
+    const res = this.handleDirect(name, this.parseArgs(argsJSON));
+    return res === null || res === undefined ? NULL_JSON : this.json(res);
+  }
+
+  handleDirect(name: string, a: unknown[]): unknown {
     switch (name) {
       case 'poll':
         // Cancellation is handled immediately by worker.terminate() on the main thread
-        return '[false]';
+        return false;
 
       case 'log': {
         const s = this.text(a, 0);
         const emit = !this.isReplaying();
-        this.logText += s;
-        if (s && emit) this.callbacks.onLog?.(s);
-        return NULL_JSON;
+        this.appendLog(s, emit);
+        return null;
       }
 
       case 'unsupported': {
@@ -320,32 +347,29 @@ export class PluginBridgeWorker {
         if (fnName && !this.unsupportedList.includes(fnName)) {
           this.unsupportedList.push(fnName);
         }
-        return NULL_JSON;
+        return null;
       }
 
       case 'message': {
         const s = this.text(a, 0);
-        if (!s) return NULL_JSON;
+        if (!s) return null;
         const emit = !this.isReplaying();
         const line = `[メッセージ] ${s}\n`;
-        this.logText += line;
         this.notified = true;
-        if (emit) {
-          this.callbacks.onLog?.(line);
-          this.callbacks.onNotice?.(s);
-        }
-        return NULL_JSON;
+        this.appendLog(line, emit);
+        if (emit) this.callbacks.onNotice?.(s);
+        return null;
       }
 
       case 'tip': {
         const s = this.text(a, 0);
-        if (!s) return NULL_JSON;
+        if (!s) return null;
         const emit = !this.isReplaying();
         this.notified = true;
         if (emit) {
           this.callbacks.onNotice?.(s);
         }
-        return NULL_JSON;
+        return null;
       }
 
       case 'input': {
@@ -353,18 +377,18 @@ export class PluginBridgeWorker {
         if (title.startsWith(BULK_HOLDS_TAG)) {
           const parts = title.split(' ');
           const den = parts.length >= 2 ? Number.parseInt(parts[1], 10) : NaN;
-          if (!Number.isSafeInteger(den) || den < 1 || den > 1_048_576) return NULL_JSON;
+          if (!Number.isSafeInteger(den) || den < 1 || den > 1_048_576) return null;
           const raw = this.text(a, 1);
           const nums = raw === '' ? [] : raw.split(',').map((s) => Number.parseInt(s, 10) || 0);
-          if (nums.length < 3) return this.json('ok 0');
-          return this.json(`ok ${this.addHolds(nums, den)}`);
+          if (nums.length < 3) return 'ok 0';
+          return `ok ${this.addHolds(nums, den)}`;
         }
         if (title.startsWith(BULK_WIPES_TAG)) {
           const raw = this.text(a, 1);
           const nums = raw === '' ? [] : raw.split(',').map((s) => Number.parseFloat(s) || 0);
-          if (nums.length < 5) return this.json('ok 0');
-          if (nums.length % 5 !== 0) return NULL_JSON;
-          return this.json(`ok ${this.addWipes(nums)}`);
+          if (nums.length < 5) return 'ok 0';
+          if (nums.length % 5 !== 0) return null;
+          return `ok ${this.addWipes(nums)}`;
         }
         return this.consumeOrSuspend({
           kind: 'input',
@@ -377,7 +401,7 @@ export class PluginBridgeWorker {
         const title = this.text(a, 0);
         const rawOpts = Array.isArray(a[1]) ? a[1] : [];
         const options = rawOpts.map((v) => (typeof v === 'string' ? v : String(v ?? '')));
-        if (options.length === 0) return NULL_JSON;
+        if (options.length === 0) return null;
         return this.consumeOrSuspend({
           kind: 'choice',
           message: title,
@@ -399,7 +423,7 @@ export class PluginBridgeWorker {
       case 'imagePreview': {
         const title = this.text(a, 0);
         const imageBase64 = this.text(a, 1);
-        if (!imageBase64) return NULL_JSON;
+        if (!imageBase64) return null;
         return this.consumeOrSuspend({
           kind: 'imagePreview',
           message: title,
@@ -423,7 +447,7 @@ export class PluginBridgeWorker {
           height > 65536 ||
           width * height > 64_000_000
         ) {
-          return NULL_JSON;
+          return null;
         }
         return this.consumeOrSuspend({
           kind: 'decodeImage',
@@ -437,28 +461,28 @@ export class PluginBridgeWorker {
       case 'spriteAdd':
       case 'spriteSet':
       case 'spriteRemove':
-        return NULL_JSON;
+        return null;
 
       case 'clickBeat':
       case 'clickBeatFree':
-        return this.json([0, 0, 1]);
+        return [0, 0, 1];
 
       // ---- 情報の取得 ----
       case 'currentTimeMs':
-        return this.json(this.currentSecValue * 1000.0);
+        return this.currentSecValue * 1000.0;
 
       case 'currentBeat':
-        return this.json(this.beatArr(this.snapBeat(this.currentBeatValue)));
+        return this.beatArr(this.snapBeat(this.currentBeatValue));
 
       case 'divide':
-        return this.json(this.divide);
+        return this.divide;
 
       case 'ordered': {
         const ids: string[] = [];
         for (const id of this.orderIDs) {
           if (this.noteIndex(String(id)) !== null) ids.push(String(id));
         }
-        return this.json(ids);
+        return ids;
       }
 
       case 'clearOrder':
@@ -466,7 +490,7 @@ export class PluginBridgeWorker {
           this.orderIDs = [];
           this.orderChanged = true;
         }
-        return NULL_JSON;
+        return null;
 
       case 'selected': {
         const ids = this.notes
@@ -476,11 +500,11 @@ export class PluginBridgeWorker {
             return c !== 0 ? c : x.x - y.x;
           })
           .map((n) => String(n.id));
-        return this.json(ids);
+        return ids;
       }
 
       case 'noteCount':
-        return this.json(this.notes.length);
+        return this.notes.length;
 
       case 'chartInfo': {
         const key = this.text(a, 0);
@@ -489,9 +513,9 @@ export class PluginBridgeWorker {
           v = (this.meta.song as Record<string, unknown>)[key];
         }
         if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-          return this.json(v);
+          return v;
         }
-        return NULL_JSON;
+        return null;
       }
 
       case 'clearSelect':
@@ -499,101 +523,101 @@ export class PluginBridgeWorker {
           this.selectedSet.clear();
           this.selectedChanged = true;
         }
-        return NULL_JSON;
+        return null;
 
       case 'noteAt': {
         const ids = this.sortedIDs();
         const i = this.intv(a, 0);
-        if (i >= 0 && i < ids.length) return this.json(String(ids[i]));
-        return NULL_JSON;
+        if (i >= 0 && i < ids.length) return String(ids[i]);
+        return null;
       }
 
       case 'noteTime': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(0.0);
+        if (i === null) return 0.0;
         const n = this.notes[i];
         const b = this.flag(a, 1) ? n.beat : this.tailBeat(n);
-        return this.json(this.getTimeMap().secAtBeat(b.value) * 1000.0);
+        return this.getTimeMap().secAtBeat(b.value) * 1000.0;
       }
 
       case 'noteBeat': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const n = this.notes[i];
-        return this.json(this.beatArr(this.flag(a, 1) ? n.beat : this.tailBeat(n)));
+        return this.beatArr(this.flag(a, 1) ? n.beat : this.tailBeat(n));
       }
 
       case 'noteX': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(0);
-        return this.json(this.notes[i].x);
+        if (i === null) return 0;
+        return this.notes[i].x;
       }
 
       case 'noteW': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(0);
-        return this.json(this.notes[i].w);
+        if (i === null) return 0;
+        return this.notes[i].w;
       }
 
       case 'noteType': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(1);
-        return this.json(this.typeCode(this.notes[i]));
+        if (i === null) return 1;
+        return this.typeCode(this.notes[i]);
       }
 
       case 'segCount': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(0);
-        return this.json(this.notes[i].segs.length);
+        if (i === null) return 0;
+        return this.notes[i].segs.length;
       }
 
       case 'segBeat': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const j = this.intv(a, 1);
         const segs = this.notes[i].segs;
-        if (j < 0 || j >= segs.length) return NULL_JSON;
-        return this.json(this.beatArr(segs[j].beat));
+        if (j < 0 || j >= segs.length) return null;
+        return this.beatArr(segs[j].beat);
       }
 
       case 'segX': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return this.json(0);
+        if (i === null) return 0;
         const j = this.intv(a, 1);
         const segs = this.notes[i].segs;
-        if (j < 0 || j >= segs.length) return this.json(0);
-        return this.json(segs[j].x);
+        if (j < 0 || j >= segs.length) return 0;
+        return segs[j].x;
       }
 
       case 'segAll': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const segs = this.notes[i].segs;
         const flat: number[] = [];
         for (const g of segs) {
           flat.push(g.beat.m, g.beat.n, g.beat.d, g.x);
         }
-        return this.json(flat);
+        return flat;
       }
 
       case 'timeCount':
-        return this.json(this.times.length);
+        return this.times.length;
 
       case 'timeAt': {
         const i = this.intv(a, 0);
-        if (i < 0 || i >= this.times.length) return NULL_JSON;
+        if (i < 0 || i >= this.times.length) return null;
         const t = this.times[i];
-        return this.json([t.beat.m, t.beat.n, t.beat.d, t.bpm]);
+        return [t.beat.m, t.beat.n, t.beat.d, t.bpm];
       }
 
       case 'effectCount':
-        return this.json(this.effects.length);
+        return this.effects.length;
 
       case 'effectAt': {
         const i = this.intv(a, 0);
-        if (i < 0 || i >= this.effects.length) return NULL_JSON;
+        if (i < 0 || i >= this.effects.length) return null;
         const e = this.effects[i];
-        return this.json([e.beat.m, e.beat.n, e.beat.d, e.kind, e.value]);
+        return [e.beat.m, e.beat.n, e.beat.d, e.kind, e.value];
       }
 
       // ---- ノーツの編集 ----
@@ -613,50 +637,50 @@ export class PluginBridgeWorker {
         this.notes.push(note);
         this.indexMap.set(note.id, this.notes.length - 1);
         if (t === 2048) this.pendingSlides.add(note.id);
-        return this.json(String(note.id));
+        return String(note.id);
       }
 
       case 'deleteNote': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         const id = this.notes[i].id;
         this.notes.splice(i, 1);
         this.indexMap.clear();
         this.pendingSlides.delete(id);
         if (this.selectedSet.delete(id)) this.selectedChanged = true;
-        return NULL_JSON;
+        return null;
       }
 
       case 'setNoteBeat': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         let b = PluginBridgeWorker.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         if (b.value < 0) b = Beat.zero;
         this.notes[i].beat = b;
-        return NULL_JSON;
+        return null;
       }
 
       case 'setNoteX': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         this.notes[i].x = this.clampInt(this.num(a, 1), 0, 255);
-        return NULL_JSON;
+        return null;
       }
 
       case 'setNoteW': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         this.notes[i].w = this.clampInt(this.num(a, 1), 1, 255);
-        return NULL_JSON;
+        return null;
       }
 
       case 'addSeg': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         const b = PluginBridgeWorker.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         const segs = this.notes[i].segs;
@@ -664,33 +688,33 @@ export class PluginBridgeWorker {
         while (pos > 0 && segs[pos - 1].beat.greaterThan(b)) pos -= 1;
         segs.splice(pos, 0, { beat: b, x: 0 });
         this.pendingSlides.delete(this.notes[i].id);
-        return this.json(pos);
+        return pos;
       }
 
       case 'appendSeg': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         const b = PluginBridgeWorker.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         this.notes[i].segs.push({ beat: b, x: 0 });
         this.pendingSlides.delete(this.notes[i].id);
-        return this.json(this.notes[i].segs.length - 1);
+        return this.notes[i].segs.length - 1;
       }
 
       case 'setSegX': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const j = this.intv(a, 1);
         const segs = this.notes[i].segs;
-        if (j < 0 || j >= segs.length) return NULL_JSON;
+        if (j < 0 || j >= segs.length) return null;
         this.touch();
         segs[j].x = this.clampInt(this.num(a, 2), -100_000, 100_000);
-        return NULL_JSON;
+        return null;
       }
 
       case 'delSeg': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         this.touch();
         const segs = this.notes[i].segs;
         const wasSlide = segs.length > 0;
@@ -704,14 +728,14 @@ export class PluginBridgeWorker {
         if (wasSlide && this.notes[i].segs.length === 0) {
           this.pendingSlides.add(this.notes[i].id);
         }
-        return NULL_JSON;
+        return null;
       }
 
       case 'setSegs': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const arr = a[1];
-        if (!Array.isArray(arr)) return NULL_JSON;
+        if (!Array.isArray(arr)) return null;
         this.touch();
         const segs: WorkerSeg[] = [];
         for (let k = 0; k + 3 < arr.length; k += 4) {
@@ -728,19 +752,19 @@ export class PluginBridgeWorker {
         this.notes[i].segs = segs;
         if (segs.length === 0) this.pendingSlides.add(noteID);
         else this.pendingSlides.delete(noteID);
-        return NULL_JSON;
+        return null;
       }
 
       case 'deleteNotes': {
         const list = a[0];
-        if (!Array.isArray(list)) return NULL_JSON;
+        if (!Array.isArray(list)) return null;
         const doomed = new Set<number>();
         for (const v of list) {
           if (typeof v === 'string' && this.noteIndex(v) !== null) {
             doomed.add(Number.parseInt(v, 10));
           }
         }
-        if (doomed.size === 0) return NULL_JSON;
+        if (doomed.size === 0) return null;
         this.touch();
         for (let i = this.notes.length - 1; i >= 0; i--) {
           if (doomed.has(this.notes[i].id)) {
@@ -752,12 +776,12 @@ export class PluginBridgeWorker {
           this.pendingSlides.delete(id);
           if (this.selectedSet.delete(id)) this.selectedChanged = true;
         }
-        return NULL_JSON;
+        return null;
       }
 
       case 'select': {
         const i = this.noteIndex(this.text(a, 0));
-        if (i === null) return NULL_JSON;
+        if (i === null) return null;
         const id = this.notes[i].id;
         if (this.flag(a, 1)) {
           if (!this.selectedSet.has(id)) {
@@ -769,13 +793,13 @@ export class PluginBridgeWorker {
             this.selectedChanged = true;
           }
         }
-        return NULL_JSON;
+        return null;
       }
 
       // ---- BPM・エフェクト ----
       case 'addTime': {
         const b = PluginBridgeWorker.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
-        if (b.value < 0) return NULL_JSON;
+        if (b.value < 0) return null;
         this.touch();
         this.timeMapDirty = true;
         const bpm = Math.max(10.0, Math.min(3000.0, this.num(a, 3)));
@@ -783,16 +807,16 @@ export class PluginBridgeWorker {
         if (idx >= 0) this.times[idx].bpm = bpm;
         else this.times.push({ beat: b, bpm });
         this.times.sort((x, y) => Beat.compare(x.beat, y.beat));
-        return NULL_JSON;
+        return null;
       }
 
       case 'delTime': {
         const idx = this.intv(a, 0);
-        if (idx <= 0 || idx >= this.times.length) return NULL_JSON;
+        if (idx <= 0 || idx >= this.times.length) return null;
         this.touch();
         this.timeMapDirty = true;
         this.times.splice(idx, 1);
-        return NULL_JSON;
+        return null;
       }
 
       case 'addEffect': {
@@ -800,39 +824,39 @@ export class PluginBridgeWorker {
         const value = this.num(a, 4);
         const kind = this.text(a, 3);
         if (b.value < 0 || !Number.isFinite(value) || (kind !== 'scroll' && kind !== 'jump')) {
-          return NULL_JSON;
+          return null;
         }
         this.touch();
         const idx = this.effects.findIndex((e) => e.beat.equals(b) && e.kind === kind);
         if (idx >= 0) this.effects[idx].value = value;
         else this.effects.push({ beat: b, kind, value, extra: {} });
         this.effects.sort((x, y) => Beat.compare(x.beat, y.beat));
-        return NULL_JSON;
+        return null;
       }
 
       case 'delEffect': {
         const idx = this.intv(a, 0);
-        if (idx < 0 || idx >= this.effects.length) return NULL_JSON;
+        if (idx < 0 || idx >= this.effects.length) return null;
         this.touch();
         this.effects.splice(idx, 1);
-        return NULL_JSON;
+        return null;
       }
 
       // ---- 画面 ----
       case 'setGrid':
         this.gridLines = Math.max(1, Math.min(255, this.intv(a, 0)));
         this.gridChanged = true;
-        return NULL_JSON;
+        return null;
 
       case 'seekTo': {
         const b = PluginBridgeWorker.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
         this.seekToBeat = this.beatArr(b);
-        return NULL_JSON;
+        return null;
       }
 
       case 'batch':
       default:
-        return NULL_JSON;
+        return null;
     }
   }
 

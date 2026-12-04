@@ -1,5 +1,6 @@
 // Web Worker host for running Lua plugins off the main UI thread.
-// Installs LuaEngineSource (Lua -> JS transpiler + stdlib + Editor API + LuaHost) once in the Worker scope.
+// Installs LuaEngineSource (Lua -> JS transpiler + stdlib + Editor API + LuaHost) once in the Worker scope
+// and reuses the warm Worker across runs. Uses __nativeDirect to bypass JSON roundtrips and batches log posts.
 
 import { installLuaEngine } from './LuaEngineSource';
 import { LuaSuspendError, PluginBridgeWorker } from './PluginBridgeWorker';
@@ -13,6 +14,7 @@ interface LuaHostGlobal {
 const g = globalThis as unknown as {
   LuaHost?: LuaHostGlobal;
   __native?: (name: string, argsJSON: string) => string;
+  __nativeDirect?: (name: string, args: unknown[]) => unknown;
 };
 
 let engineInstalled = false;
@@ -24,6 +26,11 @@ function ensureEngine(): LuaHostGlobal {
       if (activeBridge) return activeBridge.handle(name, argsJSON);
       if (name === 'poll') return '[false]';
       return '[null]';
+    };
+    g.__nativeDirect = (name: string, args: unknown[]): unknown => {
+      if (activeBridge) return activeBridge.handleDirect(name, args);
+      if (name === 'poll') return false;
+      return null;
     };
     installLuaEngine(globalThis);
     engineInstalled = true;
@@ -37,6 +44,9 @@ function ensureEngine(): LuaHostGlobal {
 function post(msg: LuaWorkerResponse): void {
   self.postMessage(msg);
 }
+
+const LOG_FLUSH_CHARS = 2048;
+const LOG_FLUSH_MS = 32;
 
 self.addEventListener('message', (ev: MessageEvent<LuaWorkerRequest>) => {
   const req = ev.data;
@@ -107,12 +117,29 @@ self.addEventListener('message', (ev: MessageEvent<LuaWorkerRequest>) => {
   }
 
   if (req.type === 'run') {
+    let pendingLog = '';
+    let lastFlush = performance.now();
+    const flushLog = () => {
+      if (!pendingLog) return;
+      post({ type: 'log', id: req.id, text: pendingLog });
+      pendingLog = '';
+      lastFlush = performance.now();
+    };
+
     const bridge = new PluginBridgeWorker(
       req.snapshot,
       req.pluginName,
       {
-        onLog: (chunk) => post({ type: 'log', id: req.id, text: chunk }),
-        onNotice: (text) => post({ type: 'notice', id: req.id, text }),
+        onLog: (chunk) => {
+          pendingLog += chunk;
+          if (pendingLog.length >= LOG_FLUSH_CHARS || performance.now() - lastFlush >= LOG_FLUSH_MS) {
+            flushLog();
+          }
+        },
+        onNotice: (text) => {
+          flushLog();
+          post({ type: 'notice', id: req.id, text });
+        },
       },
       req.promptAnswers ?? []
     );
@@ -120,6 +147,7 @@ self.addEventListener('message', (ev: MessageEvent<LuaWorkerRequest>) => {
     try {
       const host = ensureEngine();
       const raw = host.run(req.source, req.fileName);
+      flushLog();
       const parsed = JSON.parse(raw) as { ok?: boolean; aborted?: boolean; error?: string };
       let result: Extract<LuaWorkerResponse, { type: 'runResult' }>['result'];
       if (parsed.ok) {
@@ -139,6 +167,7 @@ self.addEventListener('message', (ev: MessageEvent<LuaWorkerRequest>) => {
         patch: parsed.ok ? bridge.buildPatch() : undefined,
       });
     } catch (err) {
+      flushLog();
       if (
         err instanceof LuaSuspendError ||
         (err && typeof err === 'object' && '__luaSuspend' in err && 'prompt' in err)

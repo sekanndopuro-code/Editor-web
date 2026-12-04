@@ -2388,6 +2388,10 @@ function beatCombine(a, b, sign) {
 }
 
 function native(name, ...args) {
+  if (typeof root.__nativeDirect === 'function') {
+    const x = root.__nativeDirect(name, args);
+    return x === null ? undefined : x;
+  }
   const r = root.__native(name, JSON.stringify(args));
   const v = JSON.parse(r);
   const x = v[0];

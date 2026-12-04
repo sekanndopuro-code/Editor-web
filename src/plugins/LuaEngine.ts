@@ -36,9 +36,26 @@ export interface RunningPluginHandle {
 }
 
 let requestSeq = 0;
+let idleWorker: Worker | null = null;
 
-function createLuaWorker(): Worker {
+function acquireLuaWorker(): Worker {
+  if (idleWorker) {
+    const w = idleWorker;
+    idleWorker = null;
+    return w;
+  }
   return new Worker(new URL('./luaWorker.ts', import.meta.url), { type: 'module' });
+}
+
+function releaseLuaWorker(w: Worker | null, recycle: boolean): void {
+  if (!w) return;
+  w.onmessage = null;
+  w.onerror = null;
+  if (recycle && !idleWorker) {
+    idleWorker = w;
+  } else {
+    w.terminate();
+  }
 }
 
 export const LuaEngine = {
@@ -52,7 +69,7 @@ export const LuaEngine = {
       let settled = false;
       let worker: Worker;
       try {
-        worker = createLuaWorker();
+        worker = acquireLuaWorker();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const fallback: Record<string, PluginInfo> = {};
@@ -93,18 +110,18 @@ export const LuaEngine = {
         resolve(fallback);
       }, 10_000);
 
-      const finish = (results: Record<string, PluginInfo>) => {
+      const finish = (results: Record<string, PluginInfo>, recycle: boolean) => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timeout);
-        worker.terminate();
+        releaseLuaWorker(worker, recycle);
         resolve(results);
       };
 
       worker.onmessage = (ev: MessageEvent<LuaWorkerResponse>) => {
         const msg = ev.data;
         if (msg?.type === 'inspectResult' && msg.id === id) {
-          finish(msg.results);
+          finish(msg.results, true);
         }
       };
 
@@ -123,7 +140,7 @@ export const LuaEngine = {
             error: errMsg,
           };
         }
-        finish(fallback);
+        finish(fallback, false);
       };
 
       const req: LuaWorkerRequest = { type: 'inspect', id, items: inputs };
@@ -155,16 +172,16 @@ export const LuaEngine = {
       resolveFn = resolve;
     });
 
-    const settle = (outcome: RunOutcome) => {
+    const settle = (outcome: RunOutcome, recycle = false) => {
       if (settled) return;
       settled = true;
-      worker?.terminate();
+      releaseLuaWorker(worker, recycle);
       worker = null;
       resolveFn(outcome);
     };
 
     try {
-      worker = createLuaWorker();
+      worker = acquireLuaWorker();
     } catch (err) {
       settle({
         result: {
@@ -229,13 +246,16 @@ export const LuaEngine = {
       } else if (msg.type === 'suspend') {
         void handleSuspend(msg.prompt);
       } else if (msg.type === 'runResult') {
-        settle({
-          result: msg.result,
-          log: msg.log,
-          unsupported: msg.unsupported,
-          notified: msg.notified,
-          patch: msg.patch,
-        });
+        settle(
+          {
+            result: msg.result,
+            log: msg.log,
+            unsupported: msg.unsupported,
+            notified: msg.notified,
+            patch: msg.patch,
+          },
+          true
+        );
       }
     };
 

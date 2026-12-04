@@ -320,16 +320,82 @@ export class PluginStore {
     this.inspectPending();
   }
 
+  private static readonly INFO_CACHE_KEY = 'editor.pluginInfoCache.v1';
+  private static readonly INFO_CACHE_MAX = 200;
+
+  static hashPluginSource(source: string): string {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < source.length; i++) {
+      h ^= source.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return `${source.length}:${(h >>> 0).toString(16)}`;
+  }
+
+  private static readInfoCache(): Record<string, PluginInfo> {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return {};
+      const raw = window.localStorage.getItem(PluginStore.INFO_CACHE_KEY);
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, PluginInfo>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private static writeInfoCache(cache: Record<string, PluginInfo>): void {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      const keys = Object.keys(cache);
+      if (keys.length > PluginStore.INFO_CACHE_MAX) {
+        const trimmed: Record<string, PluginInfo> = {};
+        for (const k of keys.slice(keys.length - PluginStore.INFO_CACHE_MAX)) {
+          trimmed[k] = cache[k];
+        }
+        window.localStorage.setItem(PluginStore.INFO_CACHE_KEY, JSON.stringify(trimmed));
+      } else {
+        window.localStorage.setItem(PluginStore.INFO_CACHE_KEY, JSON.stringify(cache));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
   inspectPending(): void {
+    const cache = PluginStore.readInfoCache();
+    let hydrated = false;
+    for (const it of this.items) {
+      if (it.info === null) {
+        const cached = cache[PluginStore.hashPluginSource(it.source)];
+        if (cached && typeof cached.name === 'string') {
+          it.info = cached;
+          hydrated = true;
+        }
+      }
+    }
+    if (hydrated) {
+      this.sortUserItems();
+      this.notify();
+    }
+
     const todo = this.items.filter((it) => it.info === null && !this.inspecting.has(it.id));
     if (todo.length === 0) return;
     for (const it of todo) this.inspecting.add(it.id);
     const inputs = todo.map((it) => ({ id: it.id, name: it.fileName, source: it.source }));
     void LuaEngine.inspect(inputs).then((results) => {
+      let cacheDirty = false;
       for (const it of this.items) {
         const res = results[it.id];
-        if (res) it.info = res;
+        if (res) {
+          it.info = res;
+          if (!res.error) {
+            cache[PluginStore.hashPluginSource(it.source)] = res;
+            cacheDirty = true;
+          }
+        }
       }
+      if (cacheDirty) PluginStore.writeInfoCache(cache);
       for (const id of Object.keys(results)) {
         this.inspecting.delete(id);
       }

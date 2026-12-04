@@ -239,7 +239,9 @@ export interface BPMDetectComputed {
 export function previewBeatTimesForSegment(
   seg: BPMDetectSegment,
   loSec: number,
-  hiSec: number
+  hiSec: number,
+  maxCount = 512,
+  allowStride = true
 ): number[] {
   if (seg.bpm === null || !Number.isFinite(seg.bpm) || seg.bpm < 10 || seg.bpm > 3000) return [];
   const spb = 60.0 / seg.bpm;
@@ -253,11 +255,20 @@ export function previewBeatTimesForSegment(
   const kEnd = Math.floor((hi - origin) / spb + 1e-9);
   if (kEnd < kStart) return [];
 
-  const count = kEnd - kStart + 1;
-  if (count > 512) return [];
+  const totalCount = kEnd - kStart + 1;
+  const limit = Math.max(1, Math.trunc(maxCount));
+  let step = 1;
+  let effectiveEnd = kEnd;
+  if (totalCount > limit) {
+    if (allowStride) {
+      step = Math.max(2, Math.ceil(totalCount / limit));
+    } else {
+      effectiveEnd = kStart + limit - 1;
+    }
+  }
 
   const out: number[] = [];
-  for (let k = kStart; k <= kEnd; k++) {
+  for (let k = kStart; k <= effectiveEnd; k += step) {
     const t = origin + k * spb;
     if (t >= lo - 1e-6 && t <= hi + 1e-6) {
       out.push(t);

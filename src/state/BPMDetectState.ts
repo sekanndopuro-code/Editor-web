@@ -81,6 +81,7 @@ export class BPMDetectState {
   moveAnchorSec = 0;
   moveAnchorX = 0;
   widthTargets: BPMDetectWidthTarget[] = [];
+  widthUndoPushed = false;
   loadedForChartKey: string | null = null;
 
   // Memoized compute cache
@@ -111,6 +112,7 @@ export class BPMDetectState {
     this.dragSnapshotPushed = false;
     this.moveTargets = [];
     this.widthTargets = [];
+    this.widthUndoPushed = false;
   }
 
   // MARK: Dedicated Undo / Redo

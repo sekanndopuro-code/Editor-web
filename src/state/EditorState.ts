@@ -4619,9 +4619,13 @@ export class EditorState {
         beatsFromPrev: this.bpmDetect.defaultBeatsFromPrev,
       };
     } else {
-      if (ordered.length === 0) {
-        const nearestBeat = Beat.nearest(Math.max(0, this.timeMap.beatAtSec(clampedSec)), Math.max(1, this.snapDen));
-        this.bpmDetect.anchor = reduceBeat(nearestBeat);
+      if (isFirstAnchor) {
+        const nearestBeat = reduceBeat(
+          Beat.nearest(Math.max(0, this.timeMap.beatAtSec(clampedSec)), Math.max(1, this.snapDen))
+        );
+        if (ordered.length === 0 || Beat.compare(nearestBeat, this.bpmDetect.anchor) < 0) {
+          this.bpmDetect.anchor = nearestBeat;
+        }
       }
       marker = {
         id: makeBPMDetectMarkerId(),
@@ -4915,6 +4919,8 @@ export class EditorState {
   }
 
   private bpmDetectWidthSliderBegan(): void {
+    this.bpmDetectWidthSliderEnded();
+    this.bpmDetect.widthUndoPushed = false;
     this.bpmDetect.widthTargets = this.bpmDetect.markers
       .filter((m) => this.bpmDetect.selectedIDs.has(m.id))
       .map((m) => ({ id: m.id, origX: m.x, origW: m.w }));
@@ -4927,6 +4933,10 @@ export class EditorState {
       return;
     }
     const newW = this.snapWidth(v);
+    if (!this.bpmDetect.widthUndoPushed) {
+      this.bpmDetect.pushUndo();
+      this.bpmDetect.widthUndoPushed = true;
+    }
     for (const t of this.bpmDetect.widthTargets) {
       const m = this.bpmDetect.markers.find((mk) => mk.id === t.id);
       if (!m) continue;
@@ -4940,10 +4950,26 @@ export class EditorState {
   }
 
   private bpmDetectWidthSliderEnded(): void {
-    if (this.bpmDetect.widthTargets.length > 0) {
-      this.bpmDetect.widthTargets = [];
-      this.saveBPMDetect();
+    const targets = this.bpmDetect.widthTargets;
+    const pushed = this.bpmDetect.widthUndoPushed;
+    this.bpmDetect.widthTargets = [];
+    this.bpmDetect.widthUndoPushed = false;
+    if (targets.length === 0) return;
+
+    let changed = false;
+    for (const t of targets) {
+      const m = this.bpmDetect.markers.find((mk) => mk.id === t.id);
+      if (m && (m.w !== t.origW || m.x !== t.origX)) {
+        changed = true;
+        break;
+      }
     }
+    if (changed) {
+      this.saveBPMDetect();
+    } else if (pushed) {
+      this.bpmDetect.dropLastUndo();
+    }
+    this.emitUI();
   }
 
   /**
@@ -4963,7 +4989,7 @@ export class EditorState {
           const spb = 60.0 / activeSeg.bpm;
           const lo = Math.max(0.0, activeSeg.fromMs / 1000.0);
           const hi = Math.max(activeSeg.toMs / 1000.0, lo + spb * 4.0);
-          out.push(...previewBeatTimesForSegment(activeSeg, lo, hi));
+          out.push(...previewBeatTimesForSegment(activeSeg, lo, hi, 4096, false));
         }
       } else {
         for (let i = 0; i < calc.segments.length; i++) {
@@ -4975,7 +5001,7 @@ export class EditorState {
           const hi = isLast
             ? Math.max(seg.toMs / 1000.0, lo + spb * 4.0)
             : seg.toMs / 1000.0;
-          out.push(...previewBeatTimesForSegment(seg, lo, hi));
+          out.push(...previewBeatTimesForSegment(seg, lo, hi, 4096, false));
         }
       }
     }

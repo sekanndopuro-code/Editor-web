@@ -35,6 +35,33 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
     if (!roundedCand) setUseRounded(false);
   }, [activeSeg?.id, roundedCand?.value]);
 
+  // Keep open popover inputs synchronized when markers/selection/anchor change externally (nudge, Undo, tap, etc.)
+  useEffect(() => {
+    if (popover === 'span') {
+      if (activeSeg) {
+        setSpanInput(activeSeg.spanText);
+      } else {
+        setPopover('none');
+      }
+    }
+  }, [popover, activeSeg?.id, activeSeg?.spanText]);
+
+  useEffect(() => {
+    if (popover === 'ms') {
+      if (focused) {
+        setMsInput(focused.marker.timeMs.toFixed(1));
+      } else {
+        setPopover('none');
+      }
+    }
+  }, [popover, focused?.marker.id, focused?.marker.timeMs]);
+
+  useEffect(() => {
+    if (popover === 'anchor') {
+      setAnchorInput(state.bpmDetect.anchor.label);
+    }
+  }, [popover, state.bpmDetect.anchor.label]);
+
   const effectiveCommitBpm =
     useRounded && roundedCand ? roundedCand.value : rawBpm !== null ? rawBpm : undefined;
 

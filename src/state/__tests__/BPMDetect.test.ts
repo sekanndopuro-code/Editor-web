@@ -245,4 +245,50 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     state.undo();
     expect(state.chart.times.some((t) => t.beat.label === '32:0/1')).toBe(false);
   });
+
+  it('Edge cases: prepend anchor sync, width slider Undo/Redo, and high-BPM preview stride/limit', () => {
+    const state = makeEditorState(120);
+    state.enterBPMDetectMode();
+
+    // Prepend with snapFirstMarker OFF updates anchor consistently
+    const first = state.addBPMDetectMarker(2.0, 128);
+    expect(state.bpmDetect.anchor.label).toBe('4:0/1');
+    const earlier = state.addBPMDetectMarker(1.0, 128);
+    expect(earlier.timeMs).toBeCloseTo(1000, 4);
+    expect(state.bpmDetect.anchor.label).toBe('2:0/1');
+    expect(state.bpmDetect.computed().ordered.map((m) => m.id)).toEqual([earlier.id, first.id]);
+
+    // Width slider Undo / Redo
+    state.bpmDetect.selectedIDs = new Set([first.id]);
+    const origW = state.bpmDetect.markers.find((m) => m.id === first.id)!.w;
+    state.widthSliderBegan();
+    state.widthSliderMoved(120);
+    state.widthSliderEnded();
+    const updatedW = state.bpmDetect.markers.find((m) => m.id === first.id)!.w;
+    expect(updatedW).toBe(state.snapWidth(120));
+    state.undo();
+    expect(state.bpmDetect.markers.find((m) => m.id === first.id)!.w).toBe(origW);
+    state.redo();
+    expect(state.bpmDetect.markers.find((m) => m.id === first.id)!.w).toBe(updatedW);
+
+    // High-BPM preview beats (> 512 beats) do not disappear
+    const fastSeg = {
+      id: 'fast',
+      index: 0,
+      fromID: 'a',
+      toID: 'b',
+      fromBeat: Beat.zero,
+      toBeat: new Beat(4, 0, 1),
+      fromMs: 0,
+      toMs: 133.333,
+      spanBeats: 4,
+      spanText: '4',
+      bpm: 1800,
+    };
+    const strided = previewBeatTimesForSegment(fastSeg, 0, 25, 512, true);
+    expect(strided.length).toBeGreaterThan(0);
+    expect(strided.length).toBeLessThanOrEqual(512);
+    const cappedSE = previewBeatTimesForSegment(fastSeg, 0, 25, 4096, false);
+    expect(cappedSE.length).toBeGreaterThan(512);
+  });
 });

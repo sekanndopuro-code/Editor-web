@@ -1,5 +1,6 @@
-// Ported from Sources/UI/TestStartDialog.swift
+// Ported from Sources/UI/TestStartDialog.swift (mounted via Portal directly on document.body)
 import React from 'react';
+import { createPortal } from 'react-dom';
 import type { EditorState } from '../state/EditorState';
 
 const BAR_W = 572;
@@ -48,13 +49,13 @@ export const TestStartDialog: React.FC<{
     </button>
   );
 
-  return (
+  const node = (
     <div
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 45,
+        zIndex: 90,
         backgroundColor: 'rgba(0, 0, 0, 0.45)',
         backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
@@ -106,4 +107,6 @@ export const TestStartDialog: React.FC<{
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 };

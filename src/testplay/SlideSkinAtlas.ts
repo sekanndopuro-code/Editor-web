@@ -10,6 +10,8 @@ export interface AtlasFrame {
 
 export interface LoadedSkinAtlas {
   readonly image: CanvasImageSource;
+  readonly width: number;
+  readonly height: number;
   readonly frames: Readonly<Record<string, AtlasFrame>>;
 }
 
@@ -37,7 +39,7 @@ export async function loadSkinAtlas(): Promise<LoadedSkinAtlas | null> {
       if (typeof createImageBitmap === 'function') {
         try {
           const bmp = await createImageBitmap(blob);
-          cachedAtlas = { image: bmp, frames: FRAMES };
+          cachedAtlas = { image: bmp, width: atlasMeta.width, height: atlasMeta.height, frames: FRAMES };
           return cachedAtlas;
         } catch {
           // Fallback to HTMLImageElement
@@ -52,7 +54,7 @@ export async function loadSkinAtlas(): Promise<LoadedSkinAtlas | null> {
           el.onerror = () => reject(new Error('Failed to decode slide-skin.webp'));
           el.src = url;
         });
-        cachedAtlas = { image: img, frames: FRAMES };
+        cachedAtlas = { image: img, width: atlasMeta.width, height: atlasMeta.height, frames: FRAMES };
         return cachedAtlas;
       } finally {
         URL.revokeObjectURL(url);

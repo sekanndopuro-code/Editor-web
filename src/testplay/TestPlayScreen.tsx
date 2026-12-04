@@ -1,12 +1,15 @@
-// Fullscreen TestPlay screen with Canvas 2D 3D-perspective playfield, Web Audio sync,
-// iOS27/iPadOS27 Safari multi-touch support, Autoplay, and Pause menu.
-// Lazy-loaded via React.lazy so initial Editor startup stays lightweight.
+// Fullscreen TestPlay screen powered by WebGL2 matching IPA's Metal SlideGameView.swift 1:1.
+// Mounted via createPortal(..., document.body) outside EditorView's CSS transform so touch coordinates
+// and TouchEffectLayer align pixel-perfectly under every finger on iPad Safari.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { GameAudio } from '../audio/AudioEngine';
 import { KeySound } from '../audio/KeySound';
+import { TouchEffectLayer } from '../components/TouchEffectLayer';
 import { SwiftColors } from '../state/EditorConstants';
 import type { PlayableSlideChart } from './SlideChartBuilder';
-import { SlideEngine, type SlideJudgeEvent, type SlideNote } from './SlideCore';
+import { SlideEngine, slideTrunc, type SlideJudgeEvent } from './SlideCore';
+import { collectSlideGeometry, FloatVertexBuffer } from './SlideGeometry';
 import {
   SlideFrame,
   SlideHitLight,
@@ -16,6 +19,7 @@ import {
   SlideScroll,
 } from './SlideLayout';
 import { getSkinAtlasSync, loadSkinAtlas, type LoadedSkinAtlas } from './SlideSkinAtlas';
+import { SlideWebGLRenderer } from './SlideWebGLRenderer';
 
 export interface TestPlayLaunch {
   readonly id: number;
@@ -85,7 +89,6 @@ interface HitFX {
   x: number; // 0..255
   born: number;
   loop: boolean;
-  releasedAt: number | null;
   noteIndex: number | null;
 }
 
@@ -93,74 +96,26 @@ interface FinishSummary {
   score: number;
   maxCombo: number;
   acc: number;
+  rank: number;
   n2: number;
   n4: number;
   n8: number;
   n1: number;
 }
 
-const RANK_LABELS = ['', 'S+', 'S', 'A', 'B', 'C'] as const;
+const RANK_LABELS = ['-', 'SS', 'S', 'A', 'B', 'C'] as const;
 
-function drawSprite(
-  ctx: CanvasRenderingContext2D,
-  atlas: LoadedSkinAtlas,
-  name: string,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number,
-  flipX = false
-): void {
-  const f = atlas.frames[name];
-  if (!f || dw <= 0.1 || dh <= 0.1) return;
-  if (!flipX) {
-    ctx.drawImage(atlas.image, f.x, f.y, f.w, f.h, dx, dy, dw, dh);
-  } else {
-    ctx.save();
-    ctx.translate(dx + dw, dy);
-    ctx.scale(-1, 1);
-    ctx.drawImage(atlas.image, f.x, f.y, f.w, f.h, 0, 0, dw, dh);
-    ctx.restore();
-  }
-}
-
-function draw3SliceSprite(
-  ctx: CanvasRenderingContext2D,
-  atlas: LoadedSkinAtlas,
-  name: string,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number,
-  capPx = 21
-): void {
-  const f = atlas.frames[name];
-  if (!f || dw <= 0.5 || dh <= 0.5) return;
-  const scaleY = dh / f.h;
-  const capDst = Math.min(dw * 0.45, capPx * scaleY);
-  const capSrc = Math.min(f.w * 0.45, capPx);
-  const midSrc = Math.max(0, f.w - capSrc * 2);
-  const midDst = Math.max(0, dw - capDst * 2);
-
-  // Left cap
-  ctx.drawImage(atlas.image, f.x, f.y, capSrc, f.h, dx, dy, capDst, dh);
-  // Middle stretch
-  if (midSrc > 0 && midDst > 0.2) {
-    ctx.drawImage(atlas.image, f.x + capSrc, f.y, midSrc, f.h, dx + capDst, dy, midDst, dh);
-  }
-  // Right cap
-  ctx.drawImage(atlas.image, f.x + f.w - capSrc, f.y, capSrc, f.h, dx + dw - capDst, dy, capDst, dh);
-}
-
-function drawGlyphRow(
-  ctx: CanvasRenderingContext2D,
+function pushGlyphRow(
+  buf: FloatVertexBuffer,
   atlas: LoadedSkinAtlas,
   text: string,
   centerX: number,
   centerY: number,
   unit: number,
   isCombo: boolean,
-  tintColor?: string
+  r: number,
+  g: number,
+  b: number
 ): void {
   const indices = SlideHUD.indices(text);
   if (indices.length === 0) return;
@@ -171,23 +126,35 @@ function drawGlyphRow(
   const gh = cellH * font.glyphScale * unit;
   const prefix = isCombo ? 'combo' : 'num';
 
-  // Canvas 2D fast path: draw directly (sprites are crisp white/light; subtle shadow keeps contrast high)
-  ctx.save();
-  if (tintColor) {
-    ctx.shadowColor = tintColor;
-    ctx.shadowBlur = Math.max(1, 3 * unit);
-  }
   for (let i = 0; i < indices.length; i++) {
+    const frame = atlas.frames[`${prefix}${indices[i]}`];
+    if (!frame) continue;
     const gx = centerX + SlideHUD.glyphCenterX(i, indices.length, font.pitch) * unit;
-    drawSprite(ctx, atlas, `${prefix}${indices[i]}`, gx - gw * 0.5, centerY - gh * 0.5, gw, gh);
+    buf.pushAtlasSprite(
+      frame,
+      atlas.width,
+      atlas.height,
+      gx - gw * 0.5,
+      centerY - gh * 0.5,
+      gx + gw * 0.5,
+      centerY + gh * 0.5,
+      0,
+      0,
+      1,
+      1,
+      r,
+      g,
+      b,
+      1
+    );
   }
-  ctx.restore();
 }
 
 const TestPlayScreen: React.FC<{
   launch: TestPlayLaunch;
   onClose: () => void;
 }> = ({ launch, onClose }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [paused, setPaused] = useState(false);
   const [skinReady, setSkinReady] = useState(() => getSkinAtlasSync() !== null);
@@ -201,20 +168,34 @@ const TestPlayScreen: React.FC<{
 
   const atlasRef = useRef<LoadedSkinAtlas | null>(getSkinAtlasSync());
   const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const rendererRef = useRef<SlideWebGLRenderer | null>(null);
   const engineRef = useRef<SlideEngine | null>(null);
+
   const runningRef = useRef(false);
   const pausedChartSecRef = useRef(launch.startSec - COUNT_IN_SEC);
   const silentStartHostRef = useRef(0);
   const silentStartChartRef = useRef(launch.startSec - COUNT_IN_SEC);
-  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
 
-  // Visual effect state
+  // Visual effect state (matches SlideGameView.swift)
   const fxLiveRef = useRef<HitFX[]>([]);
   const holdFXRef = useRef<Map<number, HitFX>>(new Map());
-  const judgeGradeRef = useRef(-1);
+  const judgeGradeRef = useRef(-1); // 0..3 (score0..3)
   const judgeBornRef = useRef(0);
   const drawHeadRef = useRef(0);
   const finishTriggeredRef = useRef(false);
+
+  // Reusable per-frame GPU vertex buffers
+  const bgBufRef = useRef(new FloatVertexBuffer(64));
+  const flatSolidBufRef = useRef(new FloatVertexBuffer(64));
+  const planeSolidBufRef = useRef(new FloatVertexBuffer(64));
+  const ribbonBufRef = useRef(new FloatVertexBuffer(8192));
+  const tapBufRef = useRef(new FloatVertexBuffer(2048));
+  const wipeBufRef = useRef(new FloatVertexBuffer(2048));
+  const headBufRef = useRef(new FloatVertexBuffer(2048));
+  const planeTexBufRef = useRef(new FloatVertexBuffer(8192));
+  const light2BufRef = useRef(new FloatVertexBuffer(1024));
+  const hudTexBufRef = useRef(new FloatVertexBuffer(2048));
+  const lightHexBufRef = useRef(new FloatVertexBuffer(1024));
 
   const updateSetting = useCallback(<K extends keyof SessionSettings>(key: K, value: SessionSettings[K]) => {
     setSettings((prev) => {
@@ -265,15 +246,55 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch.bgUrl]);
 
+  // Initialize WebGL2 renderer + handle webglcontextlost / restored cleanly
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const initGL = () => {
+      try {
+        rendererRef.current?.dispose();
+      } catch {
+        // ignore
+      }
+      try {
+        rendererRef.current = new SlideWebGLRenderer(canvas);
+      } catch {
+        rendererRef.current = null;
+      }
+    };
+    initGL();
+
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      rendererRef.current = null;
+    };
+    const onRestored = () => {
+      initGL();
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+    };
+  }, []);
+
   const nowHostSec = () => performance.now() / 1000;
 
-  const getChartSec = useCallback((hostSec: number): number => {
-    const audio = launch.audio;
-    if (audio && runningRef.current) {
-      return audio.chartTime(hostSec);
-    }
-    return silentStartChartRef.current + (hostSec - silentStartHostRef.current);
-  }, [launch.audio]);
+  const getChartSec = useCallback(
+    (hostSec: number): number => {
+      const audio = launch.audio;
+      if (audio && runningRef.current) {
+        return audio.chartTime(hostSec);
+      }
+      return silentStartChartRef.current + (hostSec - silentStartHostRef.current);
+    },
+    [launch.audio]
+  );
 
   const clearEffects = useCallback(() => {
     fxLiveRef.current = [];
@@ -307,7 +328,6 @@ const TestPlayScreen: React.FC<{
     runningRef.current = false;
     launch.audio?.halt();
     engineRef.current?.releaseAllTouches();
-    activePointersRef.current.clear();
     pausedRef.current = true;
     setPaused(true);
   }, [getChartSec, launch.audio]);
@@ -331,7 +351,6 @@ const TestPlayScreen: React.FC<{
       eng.reset(launch.skipBeforeMs);
     }
     clearEffects();
-    activePointersRef.current.clear();
     beginAt(launch.startSec - COUNT_IN_SEC);
   }, [beginAt, clearEffects, launch.audio, launch.skipBeforeMs, launch.startSec]);
 
@@ -353,25 +372,13 @@ const TestPlayScreen: React.FC<{
     eng.onJudge = (ev: SlideJudgeEvent) => {
       const wall = nowHostSec();
       if (ev.kind === 'head') {
-        judgeGradeRef.current = ev.grade;
+        judgeGradeRef.current = SlideJudgeText.frame(ev.grade);
         judgeBornRef.current = wall;
         if (ev.grade !== 1) {
-          fxLiveRef.current.push({
-            x: ev.x,
-            born: wall,
-            loop: false,
-            releasedAt: null,
-            noteIndex: null,
-          });
+          fxLiveRef.current.push({ x: ev.x, born: wall, loop: false, noteIndex: null });
         }
       } else if (ev.kind === 'wipe') {
-        fxLiveRef.current.push({
-          x: ev.x,
-          born: wall,
-          loop: false,
-          releasedAt: null,
-          noteIndex: null,
-        });
+        fxLiveRef.current.push({ x: ev.x, born: wall, loop: false, noteIndex: null });
       }
     };
     engineRef.current = eng;
@@ -393,19 +400,10 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch, beginAt, clearEffects, pauseGame]);
 
-  // Multi-touch & mouse input on canvas
+  // Multi-touch & mouse input on fullscreen canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const getCanvasX = (clientX: number): number => {
-      const rect = canvas.getBoundingClientRect();
-      return clientX - rect.left;
-    };
-    const getCanvasY = (clientY: number): number => {
-      const rect = canvas.getBoundingClientRect();
-      return clientY - rect.top;
-    };
 
     const isPauseHit = (x: number, y: number, rect: DOMRect): boolean => {
       const u = rect.height / SlidePlane.planeHeight;
@@ -424,13 +422,12 @@ const TestPlayScreen: React.FC<{
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        const x = getCanvasX(t.clientX);
-        const y = getCanvasY(t.clientY);
+        const x = t.clientX - rect.left;
+        const y = t.clientY - rect.top;
         if (isPauseHit(x, y, rect)) {
           pauseGame();
           return;
         }
-        activePointersRef.current.set(t.identifier, { x, y });
         eng.touchBegan(t.identifier, x, nowMs);
       }
     };
@@ -447,35 +444,30 @@ const TestPlayScreen: React.FC<{
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        const x = getCanvasX(t.clientX);
-        const y = getCanvasY(t.clientY);
-        activePointersRef.current.set(t.identifier, { x, y });
-        eng.touchMoved(t.identifier, x, nowMs);
+        eng.touchMoved(t.identifier, t.clientX - rect.left, nowMs);
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
       const eng = engineRef.current;
       if (!eng) return;
       const nowMs = getChartSec(nowHostSec()) * 1000;
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        const x = getCanvasX(t.clientX);
-        activePointersRef.current.delete(t.identifier);
-        eng.touchEnded(t.identifier, x, nowMs);
+        eng.touchEnded(t.identifier, t.clientX - rect.left, nowMs);
       }
     };
 
-    // Mouse fallback for desktop testing
     let mouseDown = false;
     const MOUSE_ID = -100;
     const onMouseDown = (e: MouseEvent) => {
       if (pausedRef.current) return;
       const rect = canvas.getBoundingClientRect();
-      const x = getCanvasX(e.clientX);
-      const y = getCanvasY(e.clientY);
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
       if (isPauseHit(x, y, rect)) {
         pauseGame();
         return;
@@ -485,23 +477,18 @@ const TestPlayScreen: React.FC<{
       if (!eng) return;
       eng.areaWidth = rect.width;
       eng.fieldWidth = rect.width;
-      activePointersRef.current.set(MOUSE_ID, { x, y });
       eng.touchBegan(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
     };
     const onMouseMove = (e: MouseEvent) => {
       if (!mouseDown || pausedRef.current) return;
-      const eng = engineRef.current;
-      if (!eng) return;
-      const x = getCanvasX(e.clientX);
-      const y = getCanvasY(e.clientY);
-      activePointersRef.current.set(MOUSE_ID, { x, y });
-      eng.touchMoved(MOUSE_ID, x, getChartSec(nowHostSec()) * 1000);
+      const rect = canvas.getBoundingClientRect();
+      engineRef.current?.touchMoved(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
     };
     const onMouseUp = (e: MouseEvent) => {
       if (!mouseDown) return;
       mouseDown = false;
-      activePointersRef.current.delete(MOUSE_ID);
-      engineRef.current?.touchEnded(MOUSE_ID, getCanvasX(e.clientX), getChartSec(nowHostSec()) * 1000);
+      const rect = canvas.getBoundingClientRect();
+      engineRef.current?.touchEnded(MOUSE_ID, e.clientX - rect.left, getChartSec(nowHostSec()) * 1000);
     };
 
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -523,27 +510,30 @@ const TestPlayScreen: React.FC<{
     };
   }, [getChartSec, pauseGame]);
 
-  // Main render loop (requestAnimationFrame)
+  // Main WebGL2 render loop (1:1 port of SlideGameView.swift :: updateLogicAndHUD + draw)
   useEffect(() => {
     let rafId = 0;
 
     const frame = () => {
       rafId = requestAnimationFrame(frame);
       const canvas = canvasRef.current;
+      const renderer = rendererRef.current;
       const eng = engineRef.current;
-      if (!canvas || !eng) return;
+      if (!canvas || !renderer || !eng) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
       const cssW = canvas.clientWidth || window.innerWidth;
       const cssH = canvas.clientHeight || window.innerHeight;
-      const targetW = Math.max(1, Math.round(cssW * dpr));
-      const targetH = Math.max(1, Math.round(cssH * dpr));
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
+      const pixelW = Math.max(1, Math.round(cssW * dpr));
+      const pixelH = Math.max(1, Math.round(cssH * dpr));
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
       }
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+
+      const atlas = atlasRef.current;
+      renderer.syncAtlas(atlas);
+      renderer.syncBackground(bgImgRef.current);
 
       const wall = nowHostSec();
       const chartSec = runningRef.current ? getChartSec(wall) : pausedChartSecRef.current;
@@ -558,6 +548,7 @@ const TestPlayScreen: React.FC<{
             score: sc.total,
             maxCombo: sc.maxCombo,
             acc: sc.accPercent,
+            rank: sc.rank,
             n2: sc.n2,
             n4: sc.n4,
             n8: sc.n8,
@@ -571,385 +562,375 @@ const TestPlayScreen: React.FC<{
       const fw = plane.fieldWidth;
       const toLX = fw / 255.0;
       const speedN = settingsRef.current.speedN;
-      const pps = SlideScroll.planeUnitsPerP(speedN);
-      const spawnDist = SlideScroll.spawnDistance(speedN);
+      const scale = SlideScroll.planeUnitsPerP(speedN);
+      const spawn = SlideScroll.spawnDistance(speedN);
       const slide = launch.playable.slide;
       const pNow = slide.pNow(nowMs);
+      const proj3D = plane.projectionMatrix3D();
+      const ortho2D = plane.orthoMatrix2D();
 
-      ctx.save();
-      ctx.scale(dpr, dpr);
+      const bgBuf = bgBufRef.current;
+      const flatSolidBuf = flatSolidBufRef.current;
+      const planeSolidBuf = planeSolidBufRef.current;
+      const ribbonBuf = ribbonBufRef.current;
+      const planeTexBuf = planeTexBufRef.current;
+      const light2Buf = light2BufRef.current;
+      const hudTexBuf = hudTexBufRef.current;
+      const lightHexBuf = lightHexBufRef.current;
 
-      // 1) Background
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, cssW, cssH);
+      bgBuf.clear();
+      flatSolidBuf.clear();
+      planeSolidBuf.clear();
+      ribbonBuf.clear();
+      planeTexBuf.clear();
+      light2Buf.clear();
+      hudTexBuf.clear();
+      lightHexBuf.clear();
+
+      renderer.beginFrame(pixelW, pixelH);
+
+      // 1) Background (aspect-fill + bgDim)
       const bgImg = bgImgRef.current;
       if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
-        const s = Math.max(cssW / bgImg.naturalWidth, cssH / bgImg.naturalHeight);
-        const bw = bgImg.naturalWidth * s;
-        const bh = bgImg.naturalHeight * s;
-        ctx.drawImage(bgImg, (cssW - bw) * 0.5, (cssH - bh) * 0.5, bw, bh);
-        if (launch.bgDim > 0.001) {
-          ctx.fillStyle = `rgba(0, 0, 0, ${launch.bgDim})`;
-          ctx.fillRect(0, 0, cssW, cssH);
-        }
-      }
-
-      // 2a) 3D Field dark trapezoid (#09090C 85%)
-      const tl = plane.screen(0, SlidePlane.planeHeight);
-      const tr = plane.screen(fw, SlidePlane.planeHeight);
-      const br = plane.screen(fw, -120);
-      const bl = plane.screen(0, -120);
-      ctx.fillStyle = 'rgba(9, 9, 12, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(tl.x, tl.y);
-      ctx.lineTo(tr.x, tr.y);
-      ctx.lineTo(br.x, br.y);
-      ctx.lineTo(bl.x, bl.y);
-      ctx.closePath();
-      ctx.fill();
-
-      // 2b) Lane borders (bar0)
-      const atlas = atlasRef.current;
-      const inset = SlideFrame.barInset;
-      const barW = SlideFrame.barWidth;
-      const drawBorderEdge = (xInner: number, xOuter: number) => {
-        const p0 = plane.screen(xInner, SlidePlane.planeHeight);
-        const p1 = plane.screen(xOuter, SlidePlane.planeHeight);
-        const p2 = plane.screen(xOuter, -80);
-        const p3 = plane.screen(xInner, -80);
-        ctx.fillStyle = 'rgba(200, 225, 255, 0.22)';
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.lineTo(p3.x, p3.y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(130, 215, 255, 0.55)';
-        ctx.lineWidth = Math.max(1.5, 2.5 * u);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p3.x, p3.y);
-        ctx.stroke();
-      };
-      drawBorderEdge(inset, inset - barW * 0.22);
-      drawBorderEdge(fw - inset, fw - inset + barW * 0.22);
-
-      // 2c) Update drawHead & collect visible notes + holdFX
-      const notes = eng.notes;
-      while (drawHeadRef.current < notes.length) {
-        const n = notes[drawHeadRef.current];
-        if (n.skipped || (n.isSlide ? n.completed && n.endMs < nowMs - 200 : n.hit || n.startMs < nowMs - 300)) {
-          drawHeadRef.current += 1;
+        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const viewAspect = cssW / cssH;
+        let u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+        if (imgAspect > viewAspect) {
+          const keep = viewAspect / imgAspect;
+          u0 = (1 - keep) * 0.5;
+          u1 = 1 - u0;
         } else {
-          break;
+          const keep = imgAspect / viewAspect;
+          v0 = (1 - keep) * 0.5;
+          v1 = 1 - v0;
+        }
+        bgBuf.pushTexturedQuad(0, 0, cssW, cssH, u0, v0, u1, v1, 1, 1, 1, 1);
+        renderer.drawTextured(bgBuf, ortho2D, true, false);
+        if (launch.bgDim > 0.001) {
+          flatSolidBuf.pushSolidRect(0, 0, cssW, cssH, 0, 0, 0, launch.bgDim);
+          renderer.drawSolid(flatSolidBuf, ortho2D);
         }
       }
 
-      const activeHoldIndices = new Set<number>();
-      const visibleTaps: SlideNote[] = [];
-      const visibleWipes: SlideNote[] = [];
-      const visibleHeads: SlideNote[] = [];
+      // 2a) 3D Field dark backdrop (#09090C, a = 217/255)
+      planeSolidBuf.pushSolidRect(0, 0, fw, 1200, 9 / 255, 9 / 255, 12 / 255, 217 / 255);
+      renderer.drawSolid(planeSolidBuf, proj3D);
 
-      // Draw slide ribbons first (below judge line & heads)
-      for (let i = drawHeadRef.current; i < notes.length; i++) {
-        const n = notes[i];
-        if (n.skipped) continue;
-        const dpStart = n.pStart - pNow;
-        if (dpStart > spawnDist * 1.15 && n.pMonotone) break;
+      // 2b) 3D Left & Right Borders (bar0 texture, right border horizontally flipped)
+      if (atlas && atlas.frames.bar0) {
+        const barW = SlideFrame.barWidth;
+        const inset = SlideFrame.barInset;
+        planeTexBuf.pushAtlasSprite(atlas.frames.bar0, atlas.width, atlas.height, inset - barW, 0, inset, 1080, 0, 0, 1, 1);
+        planeTexBuf.pushAtlasSprite(atlas.frames.bar0, atlas.width, atlas.height, fw - inset, 0, fw - inset + barW, 1080, 1, 0, 0, 1);
+        renderer.drawTextured(planeTexBuf, proj3D, false, false);
+        planeTexBuf.clear();
+      }
 
-        if (n.isSlide) {
-          if (n.completed && n.endMs < nowMs - 150) continue;
-          if (n.holding) {
-            if (pNow > n.cutP) n.cutP = pNow;
-            activeHoldIndices.add(n.index);
-            const hx = eng.displayX(n.trajectoryX(Math.trunc(nowMs)));
-            const existing = holdFXRef.current.get(n.index);
-            if (existing) {
-              existing.x = hx;
-            } else {
-              holdFXRef.current.set(n.index, {
-                x: hx,
-                born: wall,
-                loop: true,
-                releasedAt: null,
-                noteIndex: n.index,
-              });
-            }
+      // 2c) Collect slides, taps, wipes, and slide heads (exact SlideGameView.swift :: updateLogicAndHUD)
+      const holding = new Set<number>();
+      const notes = slide.notes;
+      let i = drawHeadRef.current;
+
+      const note0Frame = atlas?.frames.note0;
+      const note1Frame = atlas?.frames.note1;
+      const note3Frame = atlas?.frames.note3;
+
+      const tapBuf = tapBufRef.current;
+      const wipeBuf = wipeBufRef.current;
+      const headBuf = headBufRef.current;
+      tapBuf.clear();
+      wipeBuf.clear();
+      headBuf.clear();
+
+      while (i < notes.length) {
+        const note = notes[i];
+        const dist = note.pStart - pNow;
+        if (!(note.startMs <= nowMs + 170 || dist <= spawn)) break;
+        i += 1;
+        if (note.skipped) {
+          if (i - 1 === drawHeadRef.current) drawHeadRef.current += 1;
+          continue;
+        }
+        const endPassed = note.isSlide ? note.endMs < nowMs : note.startMs < nowMs;
+        if (endPassed && note.pEnd < pNow - 1000) {
+          if (i - 1 === drawHeadRef.current) drawHeadRef.current += 1;
+          continue;
+        }
+        if (note.isSlide) {
+          const { headCap } = collectSlideGeometry(
+            note,
+            pNow,
+            speedN,
+            fw,
+            eng.mirror,
+            ribbonBuf,
+            holding
+          );
+          if (headCap && atlas && note3Frame) {
+            headBuf.pushAtlas3SliceNote(
+              note3Frame,
+              atlas.width,
+              atlas.height,
+              headCap.cx,
+              headCap.cy,
+              headCap.width,
+              24.0,
+              89.0 / 205.0,
+              128.0 / 205.0,
+              (89.0 * 24.0) / 56.0,
+              (77.0 * 24.0) / 56.0
+            );
           }
-
-          // Project slide ribbon segments
-          const halfW = Math.max(12, n.w * 0.5) * toLX;
-          const isHolding = n.holding;
-          ctx.fillStyle = isHolding ? 'rgba(130, 235, 255, 0.72)' : 'rgba(90, 200, 245, 0.52)';
-          ctx.strokeStyle = isHolding ? 'rgba(220, 252, 255, 0.9)' : 'rgba(170, 235, 255, 0.75)';
-          ctx.lineWidth = Math.max(1, 2 * u);
-
-          let prevX = eng.displayX(n.x) * toLX;
-          let prevP = n.pStart;
-          for (let j = 0; j < n.segP.length; j++) {
-            const curX = eng.displayX(n.drawX(j)) * toLX;
-            const curP = n.segP[j];
-            let p0 = prevP;
-            let x0 = prevX;
-            let p1 = curP;
-            let x1 = curX;
-
-            if (n.judgedSeg[j] && n.cutP > -Infinity) {
-              if (p1 <= n.cutP && p0 <= n.cutP) {
-                prevX = curX;
-                prevP = curP;
-                continue;
-              }
-              if (p0 < n.cutP && p1 > n.cutP) {
-                const frac = (n.cutP - p0) / (p1 - p0);
-                x0 = x0 + (x1 - x0) * frac;
-                p0 = n.cutP;
-              }
-            }
-
-            let y0 = (p0 - pNow) * pps;
-            let y1 = (p1 - pNow) * pps;
-            if ((y0 < -120 && y1 < -120) || (y0 > SlidePlane.planeHeight + 80 && y1 > SlidePlane.planeHeight + 80)) {
-              prevX = curX;
-              prevP = curP;
-              continue;
-            }
-            // Clamp to visible plane range [-120, 1080]
-            if (y0 < -120 && y1 > -120) {
-              const f = (-120 - y0) / (y1 - y0);
-              x0 = x0 + (x1 - x0) * f;
-              y0 = -120;
-            }
-            if (y1 > SlidePlane.planeHeight && y0 < SlidePlane.planeHeight) {
-              const f = (SlidePlane.planeHeight - y0) / (y1 - y0);
-              x1 = x0 + (x1 - x0) * f;
-              y1 = SlidePlane.planeHeight;
-            }
-
-            const aL = plane.screen(x0 - halfW, y0);
-            const aR = plane.screen(x0 + halfW, y0);
-            const bR = plane.screen(x1 + halfW, y1);
-            const bL = plane.screen(x1 - halfW, y1);
-
-            ctx.beginPath();
-            ctx.moveTo(aL.x, aL.y);
-            ctx.lineTo(aR.x, aR.y);
-            ctx.lineTo(bR.x, bR.y);
-            ctx.lineTo(bL.x, bL.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-
-            prevX = curX;
-            prevP = curP;
+        } else if (note.isType4) {
+          if (note.hit) {
+            if (i - 1 === drawHeadRef.current && note.judged) drawHeadRef.current += 1;
+            continue;
           }
-
-          if (!n.hit && !n.judged) {
-            const yHead = (n.pStart - pNow) * pps;
-            if (yHead >= -120 && yHead <= SlidePlane.planeHeight) {
-              visibleHeads.push(n);
-            }
+          const rawY = dist * scale;
+          const y = !settingsRef.current.autoPlay && rawY < 0 && eng.isTouchCovering(note) ? 0.0 : rawY;
+          if (y >= -80 && y <= 1080 + 80 && atlas && note1Frame) {
+            wipeBuf.pushAtlas3SliceNote(
+              note1Frame,
+              atlas.width,
+              atlas.height,
+              eng.displayX(note.x) * toLX,
+              1080.0 - y,
+              note.w * toLX,
+              SlideFrame.wipeHeight,
+              21.0 / 46.0,
+              25.0 / 46.0,
+              (21.0 * SlideFrame.wipeHeight) / SlideFrame.wipeImagePx,
+              (21.0 * SlideFrame.wipeHeight) / SlideFrame.wipeImagePx
+            );
           }
-        } else if (!n.hit) {
-          const y = (n.pStart - pNow) * pps;
-          if (y >= -120 && y <= SlidePlane.planeHeight) {
-            if (n.isType4) visibleWipes.push(n);
-            else visibleTaps.push(n);
+        } else {
+          if (note.hit) {
+            if (i - 1 === drawHeadRef.current && note.judged) drawHeadRef.current += 1;
+            continue;
+          }
+          const y = dist * scale;
+          if (y >= -80 && y <= 1080 + 80 && atlas && note0Frame) {
+            tapBuf.pushAtlas3SliceNote(
+              note0Frame,
+              atlas.width,
+              atlas.height,
+              eng.displayX(note.x) * toLX,
+              1080.0 - y,
+              note.w * toLX,
+              24.0,
+              80.0 / 243.0,
+              166.0 / 243.0,
+              (80.0 * 24.0) / 56.0,
+              (77.0 * 24.0) / 56.0
+            );
           }
         }
       }
 
-      // Release finished holdFX into fxLive
-      for (const [idx, fx] of holdFXRef.current.entries()) {
-        if (!activeHoldIndices.has(idx)) {
-          fx.loop = false;
-          fx.releasedAt = wall;
-          fxLiveRef.current.push(fx);
+      // Update holdFX (exact SlideGameView.swift :: updateHold)
+      for (const idx of holdFXRef.current.keys()) {
+        if (!holding.has(idx)) {
           holdFXRef.current.delete(idx);
         }
       }
+      for (let j = drawHeadRef.current; j < notes.length; j++) {
+        const note = notes[j];
+        if (note.startMs > nowMs + 200) break;
+        if (!note.isSlide || !holding.has(note.index)) continue;
+        const hx = eng.displayX(note.trajectoryX(slideTrunc(nowMs)));
+        const existing = holdFXRef.current.get(note.index);
+        if (existing) {
+          existing.x = hx;
+        } else {
+          holdFXRef.current.set(note.index, { x: hx, born: wall, loop: true, noteIndex: note.index });
+        }
+      }
 
-      // 2d) Judge line (judge)
-      const jTop = plane.screen(0, 14);
-      const jBot = plane.screen(fw, -14);
-      if (atlas) {
-        drawSprite(ctx, atlas, 'judge', jTop.x, jTop.y, jBot.x - jTop.x, Math.max(4, jBot.y - jTop.y));
-      } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.fillRect(jTop.x, (jTop.y + jBot.y) * 0.5 - 2, jBot.x - jTop.x, 4);
+      // Prune expired fxLive (exact SlideGameView.swift :: pruneEffects)
+      if (fxLiveRef.current.length > 0) {
+        const maxAge = Math.max(
+          SlideHitLight.frameMs2 * SlideHitLight.count2,
+          SlideHitLight.frameMs * (SlideHitLight.count - 1)
+        );
+        fxLiveRef.current = fxLiveRef.current.filter((fx) => (wall - fx.born) * 1000 < maxAge);
+      }
+
+      // Draw slide ribbons (1 GPU draw call, zero seams)
+      renderer.drawSolid(ribbonBuf, proj3D);
+
+      // 2d) Judge line (above ribbons, below notes)
+      if (atlas && atlas.frames.judge) {
+        planeTexBuf.pushAtlasSprite(atlas.frames.judge, atlas.width, atlas.height, 0, 1080 - 14, fw, 1080 + 14);
+        renderer.drawTextured(planeTexBuf, proj3D, false, false);
+        planeTexBuf.clear();
       }
 
       // 2e) Notes (tap / wipe / slide head)
-      const drawNoteList = (list: SlideNote[], spriteName: string, planeH: number, fallbackColor: string) => {
-        for (const n of list) {
-          const y = (n.pStart - pNow) * pps;
-          const cxPlane = eng.displayX(n.x) * toLX;
-          const halfWPlane = Math.max(12, n.w * 0.5) * toLX;
-          const pTop = plane.screen(cxPlane - halfWPlane, y + planeH * 0.5);
-          const pBot = plane.screen(cxPlane + halfWPlane, y - planeH * 0.5);
-          const dx = pTop.x;
-          const dy = pTop.y;
-          const dw = pBot.x - pTop.x;
-          const dh = Math.max(4, pBot.y - pTop.y);
-          if (atlas) {
-            draw3SliceSprite(ctx, atlas, spriteName, dx, dy, dw, dh, 21);
-          } else {
-            ctx.fillStyle = fallbackColor;
-            ctx.fillRect(dx, dy, dw, dh);
-          }
-        }
-      };
-      drawNoteList(visibleTaps, 'note0', 30, '#44d6ff');
-      drawNoteList(visibleWipes, 'note1', SlideFrame.wipeHeight, '#ff77aa');
-      drawNoteList(visibleHeads, 'note3', 32, '#88eeff');
+      renderer.drawTextured(tapBuf, proj3D, false, false);
+      renderer.drawTextured(wipeBuf, proj3D, false, false);
+      renderer.drawTextured(headBuf, proj3D, false, false);
 
-      // 2f) Judge text (score0..3)
+      // 2f) Judge text (score0..3 in 3D plane at (fw/2, 1080 - 100))
       if (judgeGradeRef.current >= 0 && atlas) {
-        const age = Math.max(0, wall - judgeBornRef.current);
-        const hold = 0.165;
-        const fade = 0.165;
-        const alpha = age < hold ? 1 : Math.max(0, 1 - (age - hold) / fade);
-        if (alpha > 0.005) {
-          const pop = age < hold ? 1 + 0.15 * (1 - age / hold) : 1;
-          const jc = plane.screen(fw * 0.5, SlideJudgeText.centerY);
-          const hScale = plane.horizontalScale(SlideJudgeText.centerY);
-          const jw = SlideJudgeText.size.w * pop * hScale;
-          const jh = SlideJudgeText.size.h * pop * hScale;
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          drawSprite(
-            ctx,
-            atlas,
-            `score${SlideJudgeText.frame(judgeGradeRef.current)}`,
-            jc.x - jw * 0.5,
-            jc.y - jh * 0.5,
-            jw,
-            jh
-          );
-          ctx.restore();
+        const jFrame = atlas.frames[`score${judgeGradeRef.current}`];
+        if (jFrame) {
+          const age = Math.max(0, wall - judgeBornRef.current);
+          const hold = 0.165;
+          const fade = 0.165;
+          const alpha = age < hold ? 1.0 : Math.max(0.0, 1.0 - (age - hold) / fade);
+          if (alpha > 0.001) {
+            const pop = age < hold ? 1.0 + 0.15 * (1.0 - age / hold) : 1.0;
+            const jw = SlideJudgeText.size.w * pop;
+            const jh = SlideJudgeText.size.h * pop;
+            const jx = fw * 0.5;
+            const jy = 1080.0 - SlideJudgeText.centerY;
+            planeTexBuf.pushAtlasSprite(
+              jFrame,
+              atlas.width,
+              atlas.height,
+              jx - jw * 0.5,
+              jy - jh * 0.5,
+              jx + jw * 0.5,
+              jy + jh * 0.5,
+              0,
+              0,
+              1,
+              1,
+              1,
+              1,
+              1,
+              alpha
+            );
+            renderer.drawTextured(planeTexBuf, proj3D, false, false);
+            planeTexBuf.clear();
+          }
         }
       }
 
-      // 3) Hit lights (screen blend)
-      if (atlas && (fxLiveRef.current.length > 0 || holdFXRef.current.size > 0)) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        const allFX = [...fxLiveRef.current, ...holdFXRef.current.values()];
-        const hScaleJudge = plane.horizontalScale(0);
-        const wHex = SlideHitLight.size.w * SlideHitLight.visualScale * u;
-        const hHex = SlideHitLight.size.h * SlideHitLight.visualScale * u;
-        const yOffHex = SlideHitLight.offsetY2D * u;
-
+      // 3) Hit light light2 (3D plane, Screen blend, behind HUD)
+      const allFX = [...fxLiveRef.current, ...holdFXRef.current.values()];
+      if (atlas && allFX.length > 0) {
+        const wLight2 = SlideHitLight.size2.w;
+        const hLight2 = SlideHitLight.size2.h;
+        const lyJudge = SlidePlane.planeHeight;
         for (const fx of allFX) {
-          const elapsedMs = Math.max(0, (wall - fx.born) * 1000);
-          const p = plane.screen(fx.x * toLX, 0);
-
-          // light2 (horizontal flash)
-          const idx2 = Math.floor(elapsedMs / SlideHitLight.frameMs2);
-          if (idx2 < SlideHitLight.count2) {
-            const w2 = SlideHitLight.size2.w * hScaleJudge;
-            const h2 = SlideHitLight.size2.h * hScaleJudge;
-            drawSprite(ctx, atlas, `light2_${idx2}`, p.x - w2 * 0.5, p.y - h2 * 0.5, w2, h2);
-          }
-
-          // light (2D hex)
-          let idxHex = Math.floor(elapsedMs / SlideHitLight.frameMs);
-          if (fx.loop && idxHex >= SlideHitLight.count) {
-            const loopSpan = SlideHitLight.count - SlideHitLight.holdLoopFrom;
-            idxHex = SlideHitLight.holdLoopFrom + ((idxHex - SlideHitLight.holdLoopFrom) % loopSpan);
-          }
-          if (idxHex < SlideHitLight.count) {
-            drawSprite(ctx, atlas, `light${idxHex}`, p.x - wHex * 0.5, p.y + yOffHex - hHex * 0.5, wHex, hHex);
-          }
+          const age = Math.max(0, (wall - fx.born) * 1000);
+          let f2 = Math.floor(age / SlideHitLight.frameMs2);
+          if (fx.loop) f2 %= SlideHitLight.count2;
+          if (f2 >= SlideHitLight.count2) continue;
+          const frame = atlas.frames[`light2_${f2}`];
+          if (!frame) continue;
+          const lx = fx.x * toLX;
+          light2Buf.pushAtlasSprite(
+            frame,
+            atlas.width,
+            atlas.height,
+            lx - wLight2 * 0.5,
+            lyJudge - hLight2 * 0.5,
+            lx + wLight2 * 0.5,
+            lyJudge + hLight2 * 0.5
+          );
         }
-        ctx.restore();
-
-        // Prune expired fxLive
-        const maxMs = Math.max(
-          SlideHitLight.count * SlideHitLight.frameMs,
-          SlideHitLight.count2 * SlideHitLight.frameMs2
-        );
-        fxLiveRef.current = fxLiveRef.current.filter((fx) => {
-          const refTime = fx.releasedAt ?? fx.born;
-          return (wall - refTime) * 1000 < maxMs;
-        });
+        renderer.drawTextured(light2Buf, proj3D, false, true);
       }
 
-      // 4) HUD: HP bar + Score / Combo / Acc + Pause button
+      // 4) 2D HUD (Pause button, HP bar, Score #6ECAEE, Combo #FFFFFF, Acc #C24954)
       if (atlas) {
-        // Pause button (top-left)
-        drawSprite(ctx, atlas, 'pause', 0, 8 * u, 120 * u, 100 * u);
-
-        // HP bar (top-right)
-        const fwHP = 538 * u;
-        const fhHP = 54 * u;
-        const cxHP = cssW - fwHP * 0.5;
-        const cyHP = 37 * u;
-        drawSprite(ctx, atlas, 'hp0', cxHP - fwHP * 0.5, cyHP - fhHP * 0.5, fwHP, fhHP);
+        if (atlas.frames.pause) {
+          hudTexBuf.pushAtlasSprite(atlas.frames.pause, atlas.width, atlas.height, 0, 8 * u, 120 * u, 108 * u);
+        }
+        if (atlas.frames.hp0) {
+          const fwHP = 538 * u;
+          const fhHP = 54 * u;
+          const cx = cssW - fwHP * 0.5;
+          const cy = 37 * u;
+          hudTexBuf.pushAtlasSprite(
+            atlas.frames.hp0,
+            atlas.width,
+            atlas.height,
+            cx - fwHP * 0.5,
+            cy - fhHP * 0.5,
+            cx + fwHP * 0.5,
+            cy + fhHP * 0.5
+          );
+        }
         const hpRatio = Math.min(Math.max(eng.score.gaugeB, 0), 1);
-        const hp1 = atlas.frames.hp1;
-        if (hpRatio > 0.001 && hp1) {
+        if (hpRatio > 0.001 && atlas.frames.hp1) {
           const full = 469 * u;
-          const bW = full * hpRatio;
-          const bH = 28 * u;
+          const barW = full * hpRatio;
+          const barH = 28 * u;
           const right = cssW - 18 * u;
-          const sx = hp1.x + hp1.w * (1 - hpRatio);
-          const sw = hp1.w * hpRatio;
-          ctx.drawImage(atlas.image, sx, hp1.y, sw, hp1.h, right - bW, cyHP - bH * 0.5, bW, bH);
+          const cy = 37 * u;
+          hudTexBuf.pushAtlasSprite(
+            atlas.frames.hp1,
+            atlas.width,
+            atlas.height,
+            right - barW,
+            cy - barH * 0.5,
+            right,
+            cy + barH * 0.5,
+            1 - hpRatio,
+            0,
+            1,
+            1
+          );
         }
 
-        // Score / Combo / Acc
         const sc = eng.score;
-        drawGlyphRow(ctx, atlas, String(sc.total), cssW * 0.5, SlideHUD.scoreY * u, u, false, '#6ecaee');
+        pushGlyphRow(hudTexBuf, atlas, String(sc.total), cssW * 0.5, SlideHUD.scoreY * u, u, false, 0x6e / 255, 0xca / 255, 0xee / 255);
         if (sc.combo > 0) {
-          drawGlyphRow(ctx, atlas, String(sc.combo), cssW * 0.5, SlideHUD.comboY * u, u, true);
+          pushGlyphRow(hudTexBuf, atlas, String(sc.combo), cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
         }
-        drawGlyphRow(
-          ctx,
-          atlas,
-          `${sc.accPercent.toFixed(2)}%`,
-          cssW * 0.5,
-          SlideHUD.accY * u,
-          u,
-          false,
-          '#c24954'
-        );
-      } else {
-        // Fallback minimal HUD while atlas loads
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `600 ${Math.round(20 * u)}px -apple-system, sans-serif`;
-        ctx.fillText('PAUSE', 16, 32);
+        pushGlyphRow(hudTexBuf, atlas, `${sc.accPercent.toFixed(2)}%`, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
+        renderer.drawTextured(hudTexBuf, ortho2D, false, false);
       }
 
-      // 5) Optional touch effect markers
-      if (launch.touchEffect && activePointersRef.current.size > 0) {
-        ctx.save();
-        for (const pt of activePointersRef.current.values()) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 26, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(255, 60, 60, 0.35)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-          ctx.lineWidth = 2;
-          ctx.stroke();
+      // 5) 2D Hex Hit lights (light1..15, Screen blend, on top of HUD)
+      if (atlas && allFX.length > 0) {
+        const k = SlideHitLight.visualScale;
+        const wHex = SlideHitLight.size.w * k * u;
+        const hHex = SlideHitLight.size.h * k * u;
+        const yOffHex = SlideHitLight.offsetY2D * u;
+        for (const fx of allFX) {
+          const age = Math.max(0, (wall - fx.born) * 1000);
+          let f1: number;
+          if (fx.loop) {
+            const span = SlideHitLight.count - SlideHitLight.holdLoopFrom;
+            f1 = SlideHitLight.holdLoopFrom + (Math.floor(age / SlideHitLight.frameMs) % span);
+          } else {
+            f1 = 1 + Math.floor(age / SlideHitLight.frameMs);
+          }
+          if (f1 >= SlideHitLight.count) continue;
+          const frame = atlas.frames[`light${f1}`];
+          if (!frame) continue;
+          const p = plane.screen(fx.x * toLX, 0);
+          const px = p.x;
+          const py = p.y + yOffHex;
+          lightHexBuf.pushAtlasSprite(
+            frame,
+            atlas.width,
+            atlas.height,
+            px - wHex * 0.5,
+            py - hHex * 0.5,
+            px + wHex * 0.5,
+            py + hHex * 0.5
+          );
         }
-        ctx.restore();
+        renderer.drawTextured(lightHexBuf, ortho2D, false, true);
       }
-
-      ctx.restore();
     };
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
   }, [getChartSec, launch, skinReady]);
 
-  return (
+  const screenNode = (
     <div
+      ref={containerRef}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 60,
+        zIndex: 100,
         backgroundColor: '#000000',
         touchAction: 'none',
         userSelect: 'none',
@@ -968,12 +949,16 @@ const TestPlayScreen: React.FC<{
         }}
       />
 
+      {/* Exact same TouchEffectLayer as Editor (white expanding ring + red dot under each finger) */}
+      <TouchEffectLayer enabled={launch.touchEffect} containerRef={containerRef} />
+
       {/* Finish Result Banner */}
       {finished && !paused && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
+            zIndex: 105,
             backgroundColor: 'rgba(0, 0, 0, 0.65)',
             display: 'flex',
             alignItems: 'center',
@@ -998,13 +983,13 @@ const TestPlayScreen: React.FC<{
             }}
           >
             <div style={{ fontSize: 24, fontWeight: 700 }}>
-              RESULT {engineRef.current && RANK_LABELS[engineRef.current.score.rank] ? `(${RANK_LABELS[engineRef.current.score.rank]})` : ''}
+              FINISH &nbsp; RANK {RANK_LABELS[Math.min(Math.max(finished.rank, 0), 5)]}
             </div>
             <div style={{ fontSize: 30, fontWeight: 700, color: SwiftColors.panelBlue }}>
               {finished.score.toLocaleString()}
             </div>
             <div style={{ fontSize: 16, color: 'rgba(255,255,255,0.85)' }}>
-              Acc {finished.acc.toFixed(2)}% / Max Combo {finished.maxCombo}
+              ACC {finished.acc.toFixed(2)}% &nbsp; MAX COMBO {finished.maxCombo}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-around', fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
               <span>BEST: {finished.n2}</span>
@@ -1058,6 +1043,7 @@ const TestPlayScreen: React.FC<{
           style={{
             position: 'fixed',
             inset: 0,
+            zIndex: 110,
             backgroundColor: 'rgba(0, 0, 0, 0.72)',
             display: 'flex',
             alignItems: 'center',
@@ -1232,6 +1218,8 @@ const TestPlayScreen: React.FC<{
       )}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(screenNode, document.body) : screenNode;
 };
 
 export default TestPlayScreen;

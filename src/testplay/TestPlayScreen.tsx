@@ -102,6 +102,7 @@ const TestPlayScreen: React.FC<{
   const workerRef = useRef<Worker | null>(null);
   const fallbackSessionRef = useRef<SlidePlaySession | null>(null);
   const fallbackRafRef = useRef(0);
+  const requestFallbackFrameRef = useRef<(() => void) | null>(null);
 
   // Audio / silent clock state on main thread
   const runningRef = useRef(false);
@@ -237,6 +238,7 @@ const TestPlayScreen: React.FC<{
           const partial: Partial<SlideSessionSettings> = { [key]: value };
           postToWorker({ type: 'settings', partial });
           fallbackSessionRef.current?.updateSettings(partial);
+          requestFallbackFrameRef.current?.();
           if (key === 'autoPlay' || key === 'hitSound') {
             KeySound.shared.cancelScheduled();
             autoKeyDoneRef.current = getChartSec(nowHostSec()) - 0.000001;
@@ -264,6 +266,7 @@ const TestPlayScreen: React.FC<{
       setPaused(false);
       resetAutoKeyScheduler(chartSec);
       syncWorkerClock(true, chartSec);
+      requestFallbackFrameRef.current?.();
       scheduleAutoPlayKeySounds();
     },
     [launch.audio, launch.playable.offsetSec, resetAutoKeyScheduler, scheduleAutoPlayKeySounds, syncWorkerClock]
@@ -279,6 +282,7 @@ const TestPlayScreen: React.FC<{
     postToWorker({ type: 'releaseTouches' });
     fallbackSessionRef.current?.releaseTouches();
     syncWorkerClock(false, curSec);
+    requestFallbackFrameRef.current?.();
     pausedRef.current = true;
     setPaused(true);
   }, [getChartSec, launch.audio, postToWorker, syncWorkerClock]);
@@ -379,10 +383,31 @@ const TestPlayScreen: React.FC<{
         };
         fallbackSessionRef.current = s;
 
+        const tick = () => {
+          fallbackRafRef.current = 0;
+          if (!alive || fallbackSessionRef.current !== s) return;
+          const wall = nowHostSec();
+          const chartSec = runningRef.current ? getChartSec(wall) : pausedChartSecRef.current;
+          const rect = canvasRectRef.current;
+          const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
+          s.renderFrame(wall, chartSec * 1000, runningRef.current, rect.width, rect.height, dpr);
+          if (runningRef.current) {
+            fallbackRafRef.current = requestAnimationFrame(tick);
+          }
+        };
+        const requestFallbackFrame = () => {
+          if (!alive || fallbackSessionRef.current !== s) return;
+          if (fallbackRafRef.current === 0) {
+            fallbackRafRef.current = requestAnimationFrame(tick);
+          }
+        };
+        requestFallbackFrameRef.current = requestFallbackFrame;
+
         if (!s.atlas) {
           void loadSkinAtlas().then((atlas) => {
             if (alive && fallbackSessionRef.current === s) {
               s.atlas = atlas;
+              requestFallbackFrame();
             }
           });
         }
@@ -391,21 +416,13 @@ const TestPlayScreen: React.FC<{
           img.onload = () => {
             if (alive && fallbackSessionRef.current === s) {
               s.bgImage = img;
+              requestFallbackFrame();
             }
           };
           img.src = launch.bgUrl;
         }
 
-        const tick = () => {
-          if (!alive || fallbackSessionRef.current !== s) return;
-          fallbackRafRef.current = requestAnimationFrame(tick);
-          const wall = nowHostSec();
-          const chartSec = runningRef.current ? getChartSec(wall) : pausedChartSecRef.current;
-          const rect = canvasRectRef.current;
-          const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
-          s.renderFrame(wall, chartSec * 1000, runningRef.current, rect.width, rect.height, dpr);
-        };
-        fallbackRafRef.current = requestAnimationFrame(tick);
+        requestFallbackFrame();
       } catch {
         // WebGL2 unavailable
       }
@@ -481,6 +498,7 @@ const TestPlayScreen: React.FC<{
         cssH: next.cssH,
         dpr: next.dpr,
       } satisfies TestPlayWorkerInMsg);
+      requestFallbackFrameRef.current?.();
     };
     const onOrientationChange = () => {
       syncResize();
@@ -542,6 +560,7 @@ const TestPlayScreen: React.FC<{
         cancelAnimationFrame(fallbackRafRef.current);
         fallbackRafRef.current = 0;
       }
+      requestFallbackFrameRef.current = null;
       fallbackSessionRef.current?.dispose();
       fallbackSessionRef.current = null;
     };

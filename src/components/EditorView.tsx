@@ -1690,7 +1690,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           <div
             onClick={() => {
               state.popup = 'none';
-              state.emitUI();
+              state.emitUIOnly();
             }}
             style={{
               position: 'absolute',
@@ -1919,7 +1919,11 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
       </div>
 
       {/* Touch effect overlay (EditorView.swift :: TouchEffectInstaller) */}
-      <TouchEffectLayer enabled={state.touchEffect && state.testLaunch === null} containerRef={rootRef} />
+      <TouchEffectLayer
+        enabled={state.touchEffect && state.testLaunch === null}
+        containerRef={rootRef}
+        dprCap={state.renderDprCap}
+      />
     </div>
   );
 };

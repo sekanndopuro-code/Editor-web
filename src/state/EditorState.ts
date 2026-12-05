@@ -37,6 +37,7 @@ import {
   SongPCM,
   getSharedAudioContext,
   markAudioContextNeedsUnlock,
+  suspendSharedAudioContextNow,
   unlockAudioContext,
 } from '../audio/AudioEngine';
 import { AudioVisualCache } from '../audio/AudioVisualCache';
@@ -1023,6 +1024,11 @@ export class EditorState {
     return () => this.frameListeners.delete(fn);
   }
 
+  /** Update React UI subscribers without forcing a full-screen Lane canvas repaint */
+  emitUIOnly(): void {
+    for (const fn of this.uiListeners) fn();
+  }
+
   emitUI(): void {
     for (const fn of this.uiListeners) fn();
     this.emitFrame();
@@ -1384,6 +1390,7 @@ export class EditorState {
     if (this.isPlaying) {
       this.pause();
     }
+    suspendSharedAudioContextNow();
   }
 
   /** Called when returning to the browser tab/app from background on iPad Safari. */
@@ -1653,14 +1660,14 @@ export class EditorState {
     // SideWindow.swift :: EditorState.openSidePanel(_:)
     this.popup = 'none';
     this.sidePanel = panel;
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   closeSidePanel(): void {
     // SideWindow.swift :: EditorState.closeSidePanel()
     if (this.sidePanel === null) return;
     this.sidePanel = null;
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   // MARK: FX (EditorState+FX.swift)
@@ -1888,7 +1895,7 @@ export class EditorState {
     if (res.ok) {
       if (this.saveTimer === null) {
         this.saveStatus = '保存済み';
-        this.emitUI();
+        this.emitUIOnly();
       }
       return;
     }
@@ -1910,7 +1917,6 @@ export class EditorState {
         this.reportSessionSaveError(`譜面の書き出しに失敗しました: ${String(e)}`);
         return;
       }
-      this.emitUI();
       void EditorSessionStorage.saveChart({
         mcText: serialized,
         mcName: this.mcName,
@@ -1987,10 +1993,10 @@ export class EditorState {
       if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
       this.toastTimer = window.setTimeout(() => {
         this.toast = null;
-        this.emitUI();
+        this.emitUIOnly();
       }, seconds * 1000);
     }
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   showPluginNotice(s: string): void {
@@ -2006,7 +2012,7 @@ export class EditorState {
     this.popup = 'none';
     if (this.sidePanel !== null) this.closeSidePanel();
     this.showTestDialog = true;
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   startTestPlay(fromBeginning: boolean): void {
@@ -2074,13 +2080,13 @@ export class EditorState {
   openMetaMenu(): void {
     this.popup = 'none';
     this.metaOpen = true;
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   closeMetaMenu(): void {
     this.popup = 'none';
     this.metaOpen = false;
-    this.emitUI();
+    this.emitUIOnly();
   }
 
   quitEditor(): void {

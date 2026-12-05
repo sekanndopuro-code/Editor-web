@@ -95,10 +95,25 @@ function currentChartMs(): number {
   return (anchorChartSec + elapsedSec) * 1000;
 }
 
-function loop(): void {
+function renderOneFrame(): void {
   if (!session) return;
-  rafId = requestAnimationFrame(loop);
   session.renderFrame(performance.now() / 1000, currentChartMs(), running, cssW, cssH, dpr);
+}
+
+function loop(): void {
+  rafId = 0;
+  if (!session) return;
+  renderOneFrame();
+  if (running) {
+    rafId = requestAnimationFrame(loop);
+  }
+}
+
+function requestFrame(): void {
+  if (!session) return;
+  if (rafId === 0) {
+    rafId = requestAnimationFrame(loop);
+  }
 }
 
 async function loadBitmap(url: string): Promise<ImageBitmap | null> {
@@ -169,7 +184,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
         s.onFinished = (summary) => workerPost({ type: 'finished', summary });
         session = s;
         workerPost({ type: 'ready' });
-        rafId = requestAnimationFrame(loop);
+        requestFrame();
 
         void loadBitmap(msg.atlasUrl).then((bmp) => {
           if (!bmp) return;
@@ -184,6 +199,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
             height: atlasMeta.height,
             frames: ATLAS_FRAMES,
           };
+          requestFrame();
         });
 
         if (msg.bgUrl) {
@@ -195,6 +211,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
             }
             cachedBgBmp = bmp;
             s.bgImage = bmp;
+            requestFrame();
           });
         }
       } catch (err) {
@@ -210,16 +227,19 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
       cssW = Math.max(1, msg.cssW);
       cssH = Math.max(1, msg.cssH);
       dpr = Math.max(0.5, msg.dpr);
+      requestFrame();
       break;
 
     case 'clock':
       running = msg.running;
       anchorEpochMs = msg.anchorEpochMs;
       anchorChartSec = msg.anchorChartSec;
+      requestFrame();
       break;
 
     case 'settings':
       session?.updateSettings(msg.partial);
+      requestFrame();
       break;
 
     case 'pointer':
@@ -232,14 +252,17 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
         msg.nowMs,
         performance.now() / 1000
       );
+      requestFrame();
       break;
 
     case 'releaseTouches':
       session?.releaseTouches();
+      requestFrame();
       break;
 
     case 'reset':
       session?.reset(msg.skipBeforeMs);
+      requestFrame();
       break;
 
     case 'dispose':

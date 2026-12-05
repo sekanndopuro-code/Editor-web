@@ -1,13 +1,87 @@
 // Renderers.swift :: StripRenderer / SeekRenderer / TimeLabelRenderer
 import { SwiftColors, UIAdjustConstants, rgba01 } from '../state/EditorConstants';
 import type { EditorState } from '../state/EditorState';
-import { drawNumber, gcdInt, lineStyle, roundedRectPath, smallestPrime } from './LanePrimitives';
+import { gcdInt, lineStyle, roundedRectPath, smallestPrime } from './LanePrimitives';
+
+const STRIP_BEAT_COLOR = rgba01(1, 1, 1, 0.95);
+const STRIP_HALF_COLOR = rgba01(0.4, 0.81, 0.93, 1);
+const STRIP_NUMBER_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif';
+
+interface StripLineBucket {
+  color: string;
+  lw: number;
+  x0s: number[];
+  x1s: number[];
+  ys: number[];
+}
+
+const stripBuckets = new Map<string, StripLineBucket>();
 
 function stripLineStyle(rem: number, den: number): [string, number] {
   // Renderers.swift :: stripLineStyle(rem:den:)
-  if (rem === 0) return [rgba01(1, 1, 1, 0.95), 1.1]; // Renderers.swift :: stripLineStyle
-  if (den / gcdInt(rem, den) === 2) return [rgba01(0.4, 0.81, 0.93, 1), 1.0]; // Renderers.swift :: stripLineStyle
+  if (rem === 0) return [STRIP_BEAT_COLOR, 1.1]; // Renderers.swift :: stripLineStyle
+  if (den / gcdInt(rem, den) === 2) return [STRIP_HALF_COLOR, 1.0]; // Renderers.swift :: stripLineStyle
   return lineStyle(rem, den);
+}
+
+// Pre-rendered glyph sprite cache for TimeLabelRenderer.
+// Avoids running ctx.shadowBlur = 2.5 on 18 separate draw calls per frame (1,080 blurs/sec at 60fps on iPadOS Safari).
+interface TimeGlyphCache {
+  fontSize: number;
+  cellW: number;
+  cellH: number;
+  sprites: Map<string, HTMLCanvasElement>;
+}
+
+const TIME_GLYPH_CHARS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', '.', '-'] as const;
+const timeGlyphCaches = new Map<number, TimeGlyphCache>();
+
+function getTimeGlyphCache(
+  fontSize: number,
+  dotSize: number,
+  upperDotY: number,
+  lowerDotY: number
+): TimeGlyphCache | null {
+  if (typeof document === 'undefined') return null;
+  const key = Math.round(fontSize * 10);
+  const existing = timeGlyphCaches.get(key);
+  if (existing) return existing;
+
+  const scale = 2; // Crisp at Retina DPR up to 2x without bloated textures
+  const cellW = Math.ceil(fontSize * 1.1 + 12);
+  const cellH = Math.ceil(fontSize * 1.4 + 12);
+  const sprites = new Map<string, HTMLCanvasElement>();
+
+  for (const ch of TIME_GLYPH_CHARS) {
+    const c = document.createElement('canvas');
+    c.width = cellW * scale;
+    c.height = cellH * scale;
+    const gctx = c.getContext('2d');
+    if (gctx) {
+      gctx.setTransform(scale, 0, 0, scale, 0, 0);
+      gctx.translate(cellW / 2, cellH / 2);
+      gctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+      gctx.shadowBlur = 2.5;
+      gctx.fillStyle = '#ffffff';
+      if (ch === ':') {
+        gctx.fillRect(-dotSize / 2, upperDotY - dotSize / 2, dotSize, dotSize);
+        gctx.fillRect(-dotSize / 2, lowerDotY - dotSize / 2, dotSize, dotSize);
+      } else if (ch === '.') {
+        gctx.fillRect(-dotSize / 2, lowerDotY - dotSize / 2, dotSize, dotSize);
+      } else {
+        gctx.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif`;
+        gctx.textBaseline = 'middle';
+        gctx.textAlign = 'center';
+        gctx.fillText(ch, 0, 0.25);
+      }
+    }
+    sprites.set(ch, c);
+  }
+
+  const cache: TimeGlyphCache = { fontSize, cellW, cellH, sprites };
+  timeGlyphCaches.set(key, cache);
+  return cache;
 }
 
 export const StripRenderer = {
@@ -58,20 +132,45 @@ export const StripRenderer = {
     const t0 = Math.floor(b0 * d);
     const t1 = Math.ceil(b1 * d);
     if (t1 >= t0 && t1 - t0 < 1500) {
-      // Renderers.swift :: StripRenderer.draw
+      // Batch horizontal tick lines by style (reduces ~150 strokes/frame to <= 7)
+      for (const bucket of stripBuckets.values()) {
+        bucket.x0s.length = 0;
+        bucket.x1s.length = 0;
+        bucket.ys.length = 0;
+      }
+      const xBeat0 = 6.5 * k;
+      const xBeat1 = faceW - 0.5;
+      const xSub0 = 9 * k;
+      const xSub1 = 36 * k;
+
       for (let t = t0; t <= t1; t++) {
         if (t < 0) continue;
         const b = t / d;
         const yy = y(b);
         const rem = ((t % d) + d) % d;
         const [col, lw] = stripLineStyle(rem, d);
-        const x0 = (rem === 0 ? 6.5 : 9) * k; // Renderers.swift :: StripRenderer.draw
-        const x1 = rem === 0 ? faceW - 0.5 : 36 * k; // Renderers.swift :: StripRenderer.draw
+        const key = `${col}|${lw}`;
+        let bucket = stripBuckets.get(key);
+        if (!bucket) {
+          bucket = { color: col, lw, x0s: [], x1s: [], ys: [] };
+          stripBuckets.set(key, bucket);
+        }
+        bucket.x0s.push(rem === 0 ? xBeat0 : xSub0);
+        bucket.x1s.push(rem === 0 ? xBeat1 : xSub1);
+        bucket.ys.push(yy);
+      }
+
+      for (const bucket of stripBuckets.values()) {
+        const len = bucket.ys.length;
+        if (len === 0) continue;
         ctx.beginPath();
-        ctx.moveTo(x0, yy);
-        ctx.lineTo(x1, yy);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = lw;
+        for (let i = 0; i < len; i++) {
+          const yy = bucket.ys[i];
+          ctx.moveTo(bucket.x0s[i], yy);
+          ctx.lineTo(bucket.x1s[i], yy);
+        }
+        ctx.strokeStyle = bucket.color;
+        ctx.lineWidth = bucket.lw;
         ctx.stroke();
       }
     }
@@ -81,19 +180,20 @@ export const StripRenderer = {
     const lb0 = Math.max(0, Math.floor(b0) - 1);
     const lb1 = Math.ceil(b1);
     if (lb1 >= lb0 && lb1 - lb0 < 2000) {
+      const numSize = (state.compactLayout ? 42 : 34.7) * k; // Renderers.swift :: StripRenderer.draw
+      const scaleX = 0.78;
+      const xScaled = (faceW * 0.53) / scaleX;
+      ctx.save();
+      ctx.scale(scaleX, 1);
+      ctx.font = `400 ${numSize}px ${STRIP_NUMBER_FONT_FAMILY}`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
       for (let b = lb0; b <= lb1; b++) {
         if (b % step !== 0) continue;
-        drawNumber(
-          ctx,
-          isBPMDetect ? `${b}s` : String(b),
-          faceW * 0.53,
-          y(b + step / 2.0),
-          'center',
-          (state.compactLayout ? 42 : 34.7) * k, // Renderers.swift :: StripRenderer.draw
-          0.78, // Renderers.swift :: StripRenderer.draw
-          0.78 // Renderers.swift :: StripRenderer.draw
-        );
+        ctx.fillText(isBPMDetect ? `${b}s` : String(b), xScaled, y(b + step / 2.0));
       }
+      ctx.restore();
     }
     ctx.restore();
 
@@ -300,17 +400,31 @@ export const TimeLabelRenderer = {
     pitch: number
   ): void {
     // Renderers.swift :: TimeLabelRenderer.vtext
+    const cache = getTimeGlyphCache(fontSize, this.dotSize, this.upperDotY, this.lowerDotY);
+
     ctx.save();
     ctx.translate(this.centerX, centerY);
     ctx.rotate(-Math.PI / 2); // Renderers.swift :: TimeLabelRenderer.vtext (-90 degrees)
-    ctx.shadowColor = 'rgba(255, 255, 255, 0.85)'; // Renderers.swift :: TimeLabelRenderer.vtext
-    ctx.shadowBlur = 2.5; // Renderers.swift :: TimeLabelRenderer.vtext
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif`; // Renderers.swift :: TimeLabelRenderer.vtext
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
 
     const mid = (s.length - 1) / 2;
+    if (cache) {
+      const halfW = cache.cellW / 2;
+      const halfH = cache.cellH / 2;
+      for (let i = 0; i < s.length; i++) {
+        const sprite = cache.sprites.get(s[i]);
+        if (!sprite) continue;
+        const x = (i - mid) * pitch;
+        ctx.drawImage(sprite, x - halfW, -halfH, cache.cellW, cache.cellH);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Fallback (non-DOM test environment)
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       const x = (i - mid) * pitch;
@@ -320,7 +434,7 @@ export const TimeLabelRenderer = {
       } else if (ch === '.') {
         this.dot(ctx, x, this.lowerDotY);
       } else {
-        ctx.fillText(ch, x, 0.25); // Renderers.swift :: TimeLabelRenderer.vtext (y: 0.25)
+        ctx.fillText(ch, x, 0.25);
       }
     }
     ctx.restore();

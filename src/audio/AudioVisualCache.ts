@@ -54,9 +54,10 @@ export interface AudioVisualCacheOptions {
 }
 
 const MAX_CACHED_SPECTROGRAMS = 3;
-const DEFAULT_START_TIMEOUT_MS = 2500;
+const DEFAULT_START_TIMEOUT_MS = 8000;
 const DEFAULT_COMPUTE_TIMEOUT_MS = 45_000;
 const MAX_WORKER_RETRIES = 1;
+const RECOLOR_DEBOUNCE_MS = 60;
 
 function isImageBitmap(img: ImageBitmap | HTMLCanvasElement | null): img is ImageBitmap {
   return img !== null && typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
@@ -147,6 +148,7 @@ export class AudioVisualCache {
 
   private specToastTimer: ReturnType<typeof setTimeout> | null = null;
   private specWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private recolorTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     onReady: () => void,
@@ -266,7 +268,7 @@ export class AudioVisualCache {
         cached.tiles.length > 0 &&
         cached.tiles.some((t) => t.image === null);
       if (cached.renderedParamsKey !== wantedParamsKey || missingGpuTiles) {
-        void this.recolorCachedEntry(key, cached, displayParams);
+        this.scheduleRecolorCachedEntry(key, cached, displayParams, missingGpuTiles);
       } else {
         this.onReady();
       }
@@ -311,6 +313,10 @@ export class AudioVisualCache {
     this.fallbackSeq += 1;
     this.fallbackRunning = false;
     this.recolorSeq += 1;
+    if (this.recolorTimer !== null) {
+      clearTimeout(this.recolorTimer);
+      this.recolorTimer = null;
+    }
     for (const data of this.spectrograms.values()) {
       closeSpectrogramData(data);
     }
@@ -539,6 +545,46 @@ export class AudioVisualCache {
     this.maybeDispatchPending();
   }
 
+  private scheduleRecolorCachedEntry(
+    key: string,
+    entry: SpectrogramData,
+    params: SpectrogramDisplayParams,
+    immediate: boolean
+  ): void {
+    if (this.recolorTimer !== null) {
+      clearTimeout(this.recolorTimer);
+      this.recolorTimer = null;
+    }
+    const paramsCopy = { ...params };
+    if (immediate || typeof setTimeout !== 'function') {
+      void this.recolorCachedEntry(key, entry, paramsCopy);
+      return;
+    }
+    const expectedSongId = this.songId;
+    // Coalesce rapid slider drags so Safari does not allocate/upload all tiles 60 times/sec
+    this.recolorSeq += 1;
+    this.recolorTimer = setTimeout(() => {
+      this.recolorTimer = null;
+      if (this.songId !== expectedSongId || this.spectrograms.get(key) !== entry) return;
+      void this.recolorCachedEntry(key, entry, paramsCopy);
+    }, RECOLOR_DEBOUNCE_MS);
+  }
+
+  private disposeTempImages(imgs: (ImageBitmap | HTMLCanvasElement | null)[]): void {
+    for (const img of imgs) {
+      if (isImageBitmap(img)) {
+        try {
+          img.close();
+        } catch {
+          // ignore
+        }
+      } else if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+        img.width = 0;
+        img.height = 0;
+      }
+    }
+  }
+
   private async recolorCachedEntry(
     key: string,
     entry: SpectrogramData,
@@ -551,30 +597,14 @@ export class AudioVisualCache {
 
     for (const tile of entry.tiles) {
       if (this.songId !== expectedSongId || seq !== this.recolorSeq) {
-        for (const img of newImages) {
-          if (isImageBitmap(img)) {
-            try {
-              img.close();
-            } catch {
-              // ignore
-            }
-          }
-        }
+        this.disposeTempImages(newImages);
         return;
       }
       newImages.push(await renderTileImage(tile, entry.options.mode, params));
     }
 
     if (this.songId !== expectedSongId || seq !== this.recolorSeq || this.spectrograms.get(key) !== entry) {
-      for (const img of newImages) {
-        if (isImageBitmap(img)) {
-          try {
-            img.close();
-          } catch {
-            // ignore
-          }
-        }
-      }
+      this.disposeTempImages(newImages);
       return;
     }
 
@@ -597,6 +627,10 @@ export class AudioVisualCache {
     if (this.specToastTimer !== null) {
       clearTimeout(this.specToastTimer);
       this.specToastTimer = null;
+    }
+    if (this.recolorTimer !== null) {
+      clearTimeout(this.recolorTimer);
+      this.recolorTimer = null;
     }
     this.clearWatchdog();
   }

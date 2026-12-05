@@ -9,6 +9,35 @@ let audioUnlocked = false;
 let audioNeedsFreshUnlock = false;
 let sharedClockVerified = false;
 let sharedClockBaseline = 0;
+let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+const IDLE_SUSPEND_MS = 4000;
+
+export function cancelIdleAudioSuspend(): void {
+  if (idleSuspendTimer !== null) {
+    clearTimeout(idleSuspendTimer);
+    idleSuspendTimer = null;
+  }
+}
+
+export function suspendSharedAudioContextNow(): void {
+  cancelIdleAudioSuspend();
+  const ctx = sharedAudioCtx;
+  if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+    void ctx.suspend().catch(() => {
+      // Ignore suspend errors on already-interrupted/closed contexts
+    });
+  }
+}
+
+export function scheduleIdleAudioSuspend(delayMs = IDLE_SUSPEND_MS): void {
+  cancelIdleAudioSuspend();
+  if (typeof setTimeout !== 'function') return;
+  if (!sharedAudioCtx || sharedAudioCtx.state !== 'running') return;
+  idleSuspendTimer = setTimeout(() => {
+    idleSuspendTimer = null;
+    suspendSharedAudioContextNow();
+  }, delayMs);
+}
 
 function createAudioContextInstance(): AudioContext {
   const AudioCtx =
@@ -90,6 +119,7 @@ export function recreateSharedAudioContext(): AudioContext {
 
 /** Synchronously resume/unlock Web Audio inside user gesture handlers (required for iPad Safari) */
 export function unlockAudioContext(): void {
+  cancelIdleAudioSuspend();
   try {
     // iOS 17+ Safari: allow Web Audio playback even when hardware silent switch is on.
     const nav = typeof navigator !== 'undefined'
@@ -1115,6 +1145,7 @@ export class GameAudio {
       }
     }
     this.activeSources.clear();
+    scheduleIdleAudioSuspend();
   }
 
   /** EditorState.swift :: engineAudio?.shutdown() */

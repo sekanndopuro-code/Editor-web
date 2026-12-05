@@ -509,7 +509,7 @@ export function computeStandardSpectrogramRG(
   const histMin = -120;
   const histMax = 12;
   const histScale = histBins / (histMax - histMin);
-  const sampleStride = totalRows <= 2048 ? 1 : totalRows <= 24000 ? 2 : 4;
+  const sampleStride = Math.max(1, Math.floor(totalRows / 1500));
   const sampledRowCount = Math.ceil(totalRows / sampleStride);
   const globalHist = new Uint32Array(histBins);
   const rowDb = new Float32Array(width);
@@ -679,7 +679,7 @@ export function computeMelodySpectrogramRG(
   const dbMin = -120;
   const dbMax = 12;
   const dbScale = histBins / (dbMax - dbMin);
-  const sampleStride = totalRows <= 1536 ? 1 : totalRows <= 18000 ? 2 : 4;
+  const sampleStride = Math.max(1, Math.floor(totalRows / 1200));
   const sampledRowCount = Math.ceil(totalRows / sampleStride);
   const globalDbHist = new Uint32Array(histBins);
   const logDb = new Float32Array(width);

@@ -1041,7 +1041,6 @@ export class GameAudio {
 
   private refreshHostClock(): void {
     const perfNow = performance.now() / 1000.0;
-    const ctxNow = this.ctx.currentTime;
     const ts =
       typeof this.ctx.getOutputTimestamp === 'function' ? this.ctx.getOutputTimestamp() : null;
     if (
@@ -1052,18 +1051,12 @@ export class GameAudio {
       Number.isFinite(ts.performanceTime) &&
       ts.contextTime > 0 &&
       ts.performanceTime > 0 &&
-      Math.abs(ts.performanceTime / 1000.0 - perfNow) < 2.0
+      Math.abs(ts.performanceTime / 1000.0 - perfNow) < 5.0
     ) {
-      const offset = ts.performanceTime / 1000.0 - ts.contextTime;
-      const audibleCtx = perfNow - offset;
-      const impliedLatency = ctxNow - audibleCtx;
-      // Some Android Chrome devices report bogus getOutputTimestamp() values far from ctx.currentTime.
-      if (impliedLatency >= -0.05 && impliedLatency <= 0.5) {
-        this.hostToCtxOffset = offset;
-        return;
-      }
+      this.hostToCtxOffset = ts.performanceTime / 1000.0 - ts.contextTime;
+    } else {
+      this.hostToCtxOffset = perfNow - Math.max(0, this.ctx.currentTime - this.outputLatency);
     }
-    this.hostToCtxOffset = perfNow - Math.max(0, ctxNow - this.outputLatency);
   }
 
   /** EditorState.swift :: onFrame engineAudio?.refreshAnchor() */

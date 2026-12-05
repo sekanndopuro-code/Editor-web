@@ -225,8 +225,9 @@ describe('Add segment tool', () => {
     st.compactLayout = true;
     expect(st.hitNote(nearTap, g)).toBe(1);
 
-    // Slide seg at beat 3, x=140: 32px away misses on tablet (reach=26) but grabs seg on phone (reach=38)
-    const segPt = { x: g.px(140) + 32, y: g.py(3) };
+    // Slide seg at beat 4, x=140: 32px away misses on tablet (reach=26) but grabs seg on phone (reach=38)
+    const segPt = { x: g.px(140) + 32, y: g.py(4) };
+    st.editing = true;
     st.tool = 'slideModify';
     st.compactLayout = false;
     st.laneTouch(segPt, segPt, size, 'began');

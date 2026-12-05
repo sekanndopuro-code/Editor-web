@@ -740,7 +740,7 @@ const TestPlayScreen: React.FC<{
   // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls).
   // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
   useEffect(() => {
-    const target = containerRef.current ?? canvasRef.current;
+    const target: HTMLElement | null = containerRef.current ?? canvasRef.current;
     if (!target) return;
 
     const activeIds = new Set<number>();

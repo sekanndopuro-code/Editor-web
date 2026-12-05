@@ -35,6 +35,7 @@ interface SessionSettings extends SlideSessionSettings {
 
 const SPEED_MIN = 1;
 const SPEED_MAX = 30;
+const PLAYBACK_RATES = [1, 0.75, 0.5, 0.25] as const;
 const COUNT_IN_SEC = 2.0;
 const AUTO_SE_LOOKAHEAD_SEC = 0.35;
 const CLOCK_SYNC_INTERVAL_MS = 100;
@@ -90,6 +91,8 @@ const TestPlayScreen: React.FC<{
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [paused, setPaused] = useState(false);
+  const [pauseMenuHidden, setPauseMenuHidden] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [finished, setFinished] = useState<SlideFinishSummary | null>(null);
   const [settings, setSettings] = useState<SessionSettings>(loadInitialSession);
 
@@ -97,6 +100,10 @@ const TestPlayScreen: React.FC<{
   settingsRef.current = settings;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const pauseMenuHiddenRef = useRef(pauseMenuHidden);
+  pauseMenuHiddenRef.current = pauseMenuHidden;
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
 
   // Worker or main-thread fallback session
   const workerRef = useRef<Worker | null>(null);
@@ -126,7 +133,7 @@ const TestPlayScreen: React.FC<{
       if (audio && runningRef.current) {
         return audio.chartTime(hostSec);
       }
-      return silentStartChartRef.current + (hostSec - silentStartHostRef.current);
+      return silentStartChartRef.current + (hostSec - silentStartHostRef.current) * playbackRateRef.current;
     },
     [launch.audio]
   );
@@ -139,6 +146,7 @@ const TestPlayScreen: React.FC<{
     (isRunning: boolean, chartSecOverride?: number) => {
       const hostSec = nowHostSec();
       const audio = launch.audio;
+      const rate = playbackRateRef.current;
       if (isRunning && audio) {
         const snap = audio.clockAnchorForHost(hostSec);
         postToWorker({
@@ -146,6 +154,7 @@ const TestPlayScreen: React.FC<{
           running: snap.active,
           anchorEpochMs: performance.timeOrigin + snap.anchorHostSec * 1000,
           anchorChartSec: snap.anchorChartSec,
+          rate,
         });
         return;
       }
@@ -155,6 +164,7 @@ const TestPlayScreen: React.FC<{
         running: isRunning,
         anchorEpochMs: performance.timeOrigin + hostSec * 1000,
         anchorChartSec: chartSec,
+        rate,
       });
     },
     [getChartSec, launch.audio, postToWorker]
@@ -203,8 +213,9 @@ const TestPlayScreen: React.FC<{
 
     // Silent (no BGM) fallback: schedule against performance clock + AudioContext currentTime
     const hostSec = nowHostSec();
-    const curChart = silentStartChartRef.current + (hostSec - silentStartHostRef.current);
-    const horizon = curChart + AUTO_SE_LOOKAHEAD_SEC;
+    const rate = playbackRateRef.current;
+    const curChart = silentStartChartRef.current + (hostSec - silentStartHostRef.current) * rate;
+    const horizon = curChart + AUTO_SE_LOOKAHEAD_SEC * rate;
     if (horizon <= autoKeyDoneRef.current) return;
     let lo = 0;
     let hi = keyTimes.length;
@@ -214,11 +225,11 @@ const TestPlayScreen: React.FC<{
       else hi = mid;
     }
     for (let i = lo; i < keyTimes.length && keyTimes[i] <= horizon; i++) {
-      const dt = keyTimes[i] - curChart;
-      if (dt >= -0.05) {
+      const dtWall = (keyTimes[i] - curChart) / rate;
+      if (dtWall >= -0.05) {
         const ctxNow = KeySound.shared.currentAudioTime();
         if (ctxNow !== null) {
-          KeySound.shared.playAtCtxTime(ctxNow + Math.max(0, dt));
+          KeySound.shared.playAtCtxTime(ctxNow + Math.max(0, dtWall));
         } else {
           KeySound.shared.playNow();
         }
@@ -256,14 +267,16 @@ const TestPlayScreen: React.FC<{
       const audio = launch.audio;
       const offsetTotal = launch.playable.offsetSec + settingsRef.current.offsetMs / 1000.0;
       if (audio) {
-        audio.setRate(1.0);
+        audio.setRate(playbackRateRef.current);
         audio.begin(chartSec, offsetTotal);
       }
       silentStartHostRef.current = nowHostSec();
       silentStartChartRef.current = chartSec;
       runningRef.current = true;
       pausedRef.current = false;
+      pauseMenuHiddenRef.current = false;
       setPaused(false);
+      setPauseMenuHidden(false);
       resetAutoKeyScheduler(chartSec);
       syncWorkerClock(true, chartSec);
       requestFallbackFrameRef.current?.();
@@ -283,9 +296,30 @@ const TestPlayScreen: React.FC<{
     fallbackSessionRef.current?.releaseTouches();
     syncWorkerClock(false, curSec);
     requestFallbackFrameRef.current?.();
+    pauseMenuHiddenRef.current = false;
+    setPauseMenuHidden(false);
     pausedRef.current = true;
     setPaused(true);
   }, [getChartSec, launch.audio, postToWorker, syncWorkerClock]);
+
+  const selectPlaybackRate = useCallback(
+    (rate: number) => {
+      playbackRateRef.current = rate;
+      setPlaybackRate(rate);
+      launch.audio?.setRate(rate);
+    },
+    [launch.audio]
+  );
+
+  const hidePauseMenu = useCallback(() => {
+    pauseMenuHiddenRef.current = true;
+    setPauseMenuHidden(true);
+  }, []);
+
+  const showPauseMenu = useCallback(() => {
+    pauseMenuHiddenRef.current = false;
+    setPauseMenuHidden(false);
+  }, []);
 
   const resumeGame = useCallback(() => {
     if (runningRef.current) return;
@@ -318,6 +352,8 @@ const TestPlayScreen: React.FC<{
 
   const quitGame = useCallback(() => {
     runningRef.current = false;
+    pauseMenuHiddenRef.current = false;
+    setPauseMenuHidden(false);
     launch.audio?.halt();
     KeySound.shared.cancelScheduled();
     onClose();
@@ -599,11 +635,16 @@ const TestPlayScreen: React.FC<{
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (pausedRef.current) return;
-      launch.audio?.nudgeFromUserGesture();
       const rect = canvasRectRef.current;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
+      if (pausedRef.current) {
+        if (pauseMenuHiddenRef.current && isPauseHit(x, y, rect.height)) {
+          showPauseMenu();
+        }
+        return;
+      }
+      launch.audio?.nudgeFromUserGesture();
       if (isPauseHit(x, y, rect.height)) {
         pauseGame();
         return;
@@ -636,7 +677,7 @@ const TestPlayScreen: React.FC<{
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
     };
-  }, [getChartSec, launch.touchEffect, pauseGame]);
+  }, [getChartSec, launch.touchEffect, pauseGame, showPauseMenu]);
 
   const screenNode = (
     <div
@@ -762,7 +803,7 @@ const TestPlayScreen: React.FC<{
       )}
 
       {/* Pause Overlay (TestPlay.swift :: PauseOverlay) */}
-      {paused && (
+      {paused && !pauseMenuHidden && (
         <div
           style={{
             position: 'fixed',
@@ -816,6 +857,35 @@ const TestPlayScreen: React.FC<{
               />
               <span>オートプレイ</span>
             </label>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 15 }}>再生速度 (倍速)</div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {PLAYBACK_RATES.map((rate) => {
+                  const active = playbackRate === rate;
+                  return (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => selectPlaybackRate(rate)}
+                      style={{
+                        flex: 1,
+                        height: 36,
+                        borderRadius: 8,
+                        border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
+                        background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
+                        color: active ? SwiftColors.panelBlue : '#ffffff',
+                        fontSize: 15,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {rate}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
@@ -888,7 +958,25 @@ const TestPlayScreen: React.FC<{
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+            <button
+              type="button"
+              onClick={hidePauseMenu}
+              style={{
+                width: '100%',
+                height: 40,
+                borderRadius: 10,
+                border: '1.5px solid rgba(255,255,255,0.35)',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#ffffff',
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              ウィンドウを非表示
+            </button>
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 2 }}>
               <button
                 type="button"
                 onClick={quitGame}

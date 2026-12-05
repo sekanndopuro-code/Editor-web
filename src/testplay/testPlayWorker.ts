@@ -35,6 +35,7 @@ export type TestPlayWorkerInMsg =
       running: boolean;
       anchorEpochMs: number;
       anchorChartSec: number;
+      rate: number;
     }
   | {
       type: 'settings';
@@ -78,6 +79,7 @@ let dpr = 1;
 let running = false;
 let anchorEpochMs = 0;
 let anchorChartSec = 0;
+let playbackRate = 1.0;
 let cachedAtlasBmp: ImageBitmap | null = null;
 let cachedBgBmp: ImageBitmap | null = null;
 
@@ -92,7 +94,7 @@ function nowEpochMs(): number {
 function currentChartMs(): number {
   if (!running) return anchorChartSec * 1000;
   const elapsedSec = Math.max(0, (nowEpochMs() - anchorEpochMs) / 1000);
-  return (anchorChartSec + elapsedSec) * 1000;
+  return (anchorChartSec + elapsedSec * playbackRate) * 1000;
 }
 
 function renderOneFrame(): void {
@@ -234,6 +236,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
       running = msg.running;
       anchorEpochMs = msg.anchorEpochMs;
       anchorChartSec = msg.anchorChartSec;
+      playbackRate = Math.max(0.05, msg.rate);
       requestFrame();
       break;
 

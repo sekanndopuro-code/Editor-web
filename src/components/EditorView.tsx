@@ -755,9 +755,12 @@ const WIDTH_BAR_BOTTOM = 19; // EditorView.swift :: LaneWidthSlider.barBottom
 const LaneWidthSlider: React.FC<{
   state: EditorState;
   laneWidth: number;
+  designHeight: number;
   designScale: number;
-}> = ({ state, laneWidth, designScale }) => {
-  const g = new LaneGeo(laneWidth, WIDTH_TOUCH_HEIGHT, 0, 1);
+}> = ({ state, laneWidth, designHeight, designScale }) => {
+  const g = new LaneGeo(laneWidth, designHeight, 0, 1);
+  // 判定線 (playY) より下をすべて幅スライダーの当たり判定にする
+  const touchHeight = Math.max(WIDTH_TOUCH_HEIGHT, designHeight - g.playY);
   const trackL = g.trackL;
   const trackW = g.trackW;
   const value = state.snapWidth(state.widthUnits);
@@ -776,87 +779,75 @@ const LaneWidthSlider: React.FC<{
 
   return (
     <div
+      ref={activeAreaRef}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.stopPropagation();
+        if (grabRef.current !== null) return;
+        const lx = toLocalX(e.clientX);
+        const tx = trackL + (state.snapWidth(state.widthUnits) / 255.0) * trackW;
+        const offset = Math.abs(lx - tx) <= 26 ? tx - lx : 0; // EditorView.swift :: LaneWidthSlider (26pt)
+        grabRef.current = { pointerId: e.pointerId, offset };
+        state.widthSliderBegan();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore Safari pointer capture edge cases
+        }
+        const u = Math.round(((lx + offset - trackL) / trackW) * 255.0);
+        const nv = Math.min(255, Math.max(1, u));
+        if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
+      }}
+      onPointerMove={(e) => {
+        const g = grabRef.current;
+        if (!g || g.pointerId !== e.pointerId) return;
+        const lx = toLocalX(e.clientX);
+        const px = lx + g.offset;
+        const u = Math.round(((px - trackL) / trackW) * 255.0);
+        const nv = Math.min(255, Math.max(1, u));
+        if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
+      }}
+      onPointerUp={(e) => {
+        if (grabRef.current?.pointerId === e.pointerId) {
+          grabRef.current = null;
+          state.widthSliderEnded();
+        }
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore Safari pointer capture release errors
+        }
+      }}
+      onPointerCancel={(e) => {
+        if (grabRef.current?.pointerId === e.pointerId) {
+          grabRef.current = null;
+          state.widthSliderEnded();
+        }
+      }}
       style={{
         position: 'absolute',
         left: 0,
         right: 0,
         bottom: 0,
-        height: WIDTH_TOUCH_HEIGHT,
+        height: touchHeight,
+        paddingBottom: WIDTH_BAR_BOTTOM,
         display: 'flex',
-        flexDirection: 'column',
+        alignItems: 'flex-end',
+        cursor: 'ew-resize',
+        touchAction: 'none',
       }}
     >
       <div
-        ref={activeAreaRef}
-        onPointerDown={(e) => {
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          e.stopPropagation();
-          if (grabRef.current !== null) return;
-          const lx = toLocalX(e.clientX);
-          const tx = trackL + (state.snapWidth(state.widthUnits) / 255.0) * trackW;
-          const offset = Math.abs(lx - tx) <= 26 ? tx - lx : 0; // EditorView.swift :: LaneWidthSlider (26pt)
-          grabRef.current = { pointerId: e.pointerId, offset };
-          state.widthSliderBegan();
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {
-            // Ignore Safari pointer capture edge cases
-          }
-          const u = Math.round(((lx + offset - trackL) / trackW) * 255.0);
-          const nv = Math.min(255, Math.max(1, u));
-          if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
-        }}
-        onPointerMove={(e) => {
-          const g = grabRef.current;
-          if (!g || g.pointerId !== e.pointerId) return;
-          const lx = toLocalX(e.clientX);
-          const px = lx + g.offset;
-          const u = Math.round(((px - trackL) / trackW) * 255.0);
-          const nv = Math.min(255, Math.max(1, u));
-          if (nv !== state.snapWidth(state.widthUnits)) state.widthSliderMoved(nv);
-        }}
-        onPointerUp={(e) => {
-          if (grabRef.current?.pointerId === e.pointerId) {
-            grabRef.current = null;
-            state.widthSliderEnded();
-          }
-          try {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            }
-          } catch {
-            // Ignore Safari pointer capture release errors
-          }
-        }}
-        onPointerCancel={(e) => {
-          if (grabRef.current?.pointerId === e.pointerId) {
-            grabRef.current = null;
-            state.widthSliderEnded();
-          }
-        }}
         style={{
-          flex: 1,
-          display: 'flex',
-          alignItems: 'flex-end',
-          cursor: 'ew-resize',
-          touchAction: 'none',
+          marginLeft: trackL,
+          width: Math.max(0, hx - trackL),
+          height: WIDTH_BAR_HEIGHT,
+          borderRadius: 4, // EditorView.swift :: LaneWidthSlider
+          backgroundColor: 'rgba(255, 255, 255, 0.5)', // EditorView.swift :: LaneWidthSlider
+          pointerEvents: 'none',
         }}
-      >
-        <div
-          style={{
-            marginLeft: trackL,
-            width: Math.max(0, hx - trackL),
-            height: WIDTH_BAR_HEIGHT,
-            borderRadius: 4, // EditorView.swift :: LaneWidthSlider
-            backgroundColor: 'rgba(255, 255, 255, 0.5)', // EditorView.swift :: LaneWidthSlider
-            pointerEvents: 'none',
-          }}
-        />
-      </div>
-      {/* edgeDead area (EditorView.swift :: LaneWidthSlider.edgeDead = barBottom) */}
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        style={{ height: WIDTH_BAR_BOTTOM, width: '100%' }}
       />
     </div>
   );
@@ -1261,7 +1252,12 @@ const LaneView: React.FC<{
       />
 
       {(state.editing || state.bpmDetectMode) && (
-        <LaneWidthSlider state={state} laneWidth={laneWidth} designScale={designScale} />
+        <LaneWidthSlider
+          state={state}
+          laneWidth={laneWidth}
+          designHeight={designHeight}
+          designScale={designScale}
+        />
       )}
       {state.bpmDetectMode && <BPMDetectOverlay state={state} />}
     </div>

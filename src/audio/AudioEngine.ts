@@ -433,6 +433,41 @@ export class GameAudio {
     }
   }
 
+  /**
+   * Prepare AudioContext + SongPCM buffer before TestPlay starts so BGM and chart clock
+   * launch simultaneously without cold-start AudioContext resume or buffer-copy stalls.
+   */
+  async prewarmForStart(timeoutMs = 350): Promise<void> {
+    const shared = getSharedAudioContext();
+    if (this.ctx !== shared || this.ctx.state === 'closed') {
+      this.bindContext(shared);
+    }
+    unlockAudioContext();
+    this.prewarmSongBuffer(this.ctx);
+
+    if (isAudioContextClockReady(this.ctx)) {
+      this.refreshHostClock();
+      return;
+    }
+
+    const deadline = performance.now() + timeoutMs;
+    if (this.ctx.state !== 'running') {
+      try {
+        await Promise.race([
+          this.ctx.resume(),
+          new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+        ]);
+      } catch {
+        // Ignore resume rejection; begin() will handle deferred resume if needed
+      }
+    }
+
+    while (!isAudioContextClockReady(this.ctx) && performance.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+    this.refreshHostClock();
+  }
+
   get outputLatency(): number {
     return this.ctx.outputLatency || this.ctx.baseLatency || 0;
   }
@@ -1006,6 +1041,7 @@ export class GameAudio {
 
   private refreshHostClock(): void {
     const perfNow = performance.now() / 1000.0;
+    const ctxNow = this.ctx.currentTime;
     const ts =
       typeof this.ctx.getOutputTimestamp === 'function' ? this.ctx.getOutputTimestamp() : null;
     if (
@@ -1016,12 +1052,18 @@ export class GameAudio {
       Number.isFinite(ts.performanceTime) &&
       ts.contextTime > 0 &&
       ts.performanceTime > 0 &&
-      Math.abs(ts.performanceTime / 1000.0 - perfNow) < 5.0
+      Math.abs(ts.performanceTime / 1000.0 - perfNow) < 2.0
     ) {
-      this.hostToCtxOffset = ts.performanceTime / 1000.0 - ts.contextTime;
-    } else {
-      this.hostToCtxOffset = perfNow - Math.max(0, this.ctx.currentTime - this.outputLatency);
+      const offset = ts.performanceTime / 1000.0 - ts.contextTime;
+      const audibleCtx = perfNow - offset;
+      const impliedLatency = ctxNow - audibleCtx;
+      // Some Android Chrome devices report bogus getOutputTimestamp() values far from ctx.currentTime.
+      if (impliedLatency >= -0.05 && impliedLatency <= 0.5) {
+        this.hostToCtxOffset = offset;
+        return;
+      }
     }
+    this.hostToCtxOffset = perfNow - Math.max(0, ctxNow - this.outputLatency);
   }
 
   /** EditorState.swift :: onFrame engineAudio?.refreshAnchor() */

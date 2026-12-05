@@ -33,7 +33,8 @@ export type TestPlayWorkerInMsg =
   | {
       type: 'clock';
       running: boolean;
-      anchorEpochMs: number;
+      /** Milliseconds from message send until anchorChartSec (avoids cross-thread timeOrigin drift on Android). */
+      delayMs: number;
       anchorChartSec: number;
       rate: number;
     }
@@ -81,7 +82,7 @@ let cssW = 1;
 let cssH = 1;
 let dpr = 1;
 let running = false;
-let anchorEpochMs = 0;
+let anchorWorkerMs = 0;
 let anchorChartSec = 0;
 let playbackRate = 1.0;
 let cachedAtlasBmp: ImageBitmap | null = null;
@@ -91,13 +92,9 @@ function workerPost(msg: TestPlayWorkerOutMsg): void {
   (self as unknown as { postMessage(m: TestPlayWorkerOutMsg): void }).postMessage(msg);
 }
 
-function nowEpochMs(): number {
-  return performance.timeOrigin + performance.now();
-}
-
 function currentChartMs(): number {
   if (!running) return anchorChartSec * 1000;
-  const elapsedSec = Math.max(0, (nowEpochMs() - anchorEpochMs) / 1000);
+  const elapsedSec = Math.max(0, (performance.now() - anchorWorkerMs) / 1000);
   return (anchorChartSec + elapsedSec * playbackRate) * 1000;
 }
 
@@ -133,6 +130,34 @@ async function loadBitmap(url: string): Promise<ImageBitmap | null> {
   } catch {
     return null;
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
 }
 
 function cleanup(): void {
@@ -191,10 +216,8 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
         s.onHitSound = () => workerPost({ type: 'hitSound' });
         s.onFinished = (summary) => workerPost({ type: 'finished', summary });
         session = s;
-        workerPost({ type: 'ready' });
-        requestFrame();
 
-        void loadBitmap(msg.atlasUrl).then((bmp) => {
+        const atlasTask = withTimeout(loadBitmap(msg.atlasUrl), 4000, null).then((bmp) => {
           if (!bmp) return;
           if (session !== s) {
             bmp.close();
@@ -207,21 +230,26 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
             height: atlasMeta.height,
             frames: ATLAS_FRAMES,
           };
-          requestFrame();
         });
 
-        if (msg.bgUrl) {
-          void loadBitmap(msg.bgUrl).then((bmp) => {
-            if (!bmp) return;
-            if (session !== s) {
-              bmp.close();
-              return;
-            }
-            cachedBgBmp = bmp;
-            s.bgImage = bmp;
-            requestFrame();
-          });
-        }
+        const bgTask = msg.bgUrl
+          ? withTimeout(loadBitmap(msg.bgUrl), 2500, null).then((bmp) => {
+              if (!bmp) return;
+              if (session !== s) {
+                bmp.close();
+                return;
+              }
+              cachedBgBmp = bmp;
+              s.bgImage = bmp;
+            })
+          : Promise.resolve();
+
+        void Promise.all([atlasTask, bgTask]).then(() => {
+          if (session !== s) return;
+          // Warm up the first WebGL2 frame (textures + shaders) before signaling ready
+          renderOneFrame();
+          workerPost({ type: 'ready' });
+        });
       } catch (err) {
         workerPost({
           type: 'initError',
@@ -240,7 +268,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
 
     case 'clock':
       running = msg.running;
-      anchorEpochMs = msg.anchorEpochMs;
+      anchorWorkerMs = performance.now() + msg.delayMs;
       anchorChartSec = msg.anchorChartSec;
       playbackRate = Math.max(0.05, msg.rate);
       requestFrame();

@@ -319,4 +319,47 @@ describe('GameAudio recovery sync', () => {
 
     audio.shutdown();
   });
+
+  it('ignores bogus Android getOutputTimestamp() offsets and falls back to ctx.currentTime', () => {
+    const MockAudioContext = vi.fn(function () {
+      const inst = createMockAudioContext({ state: 'running', initialTime: 4.0 });
+      (inst as unknown as { getOutputTimestamp: () => { contextTime: number; performanceTime: number } }).getOutputTimestamp =
+        () => ({
+          contextTime: 0.2, // 3.8s behind ctx.currentTime -> bogus
+          performanceTime: performance.now(),
+        });
+      return inst;
+    });
+    vi.stubGlobal('window', {
+      AudioContext: MockAudioContext,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+    });
+
+    const ctx = recreateSharedAudioContext() as unknown as ReturnType<
+      typeof createMockAudioContext
+    >;
+    ctx.currentTime = 4.05;
+
+    const frames = 48000 * 5;
+    const pcm = new SongPCM(
+      new Float32Array(frames),
+      null,
+      frames,
+      48000,
+      'mono',
+      ctx.createBuffer(1, frames, 48000),
+      ctx
+    );
+    const audio = new GameAudio(pcm);
+    const nowHost = performance.now() / 1000;
+    audio.begin(1.0, 0.0);
+
+    // Must not jump or stall by 3.8s due to bogus getOutputTimestamp()
+    const snap = audio.clockAnchorForHost(nowHost);
+    expect(snap.active).toBe(true);
+    expect(snap.anchorHostSec - nowHost).toBeLessThan(0.2);
+    expect(snap.anchorHostSec - nowHost).toBeGreaterThanOrEqual(0.04);
+
+    audio.shutdown();
+  });
 });

@@ -116,16 +116,20 @@ const TestPlayScreen: React.FC<{
   const [paused, setPaused] = useState(false);
   const [pauseMenuHidden, setPauseMenuHidden] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [loading, setLoading] = useState(true);
   const [finished, setFinished] = useState<SlideFinishSummary | null>(null);
   const [settings, setSettings] = useState<SessionSettings>(loadInitialSession);
   const [forceFallback, setForceFallback] = useState(false);
 
   useEffect(() => {
     setForceFallback(false);
+    setLoading(true);
   }, [launch.id]);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const pauseMenuHiddenRef = useRef(pauseMenuHidden);
@@ -180,7 +184,7 @@ const TestPlayScreen: React.FC<{
         postToWorker({
           type: 'clock',
           running: snap.active,
-          anchorEpochMs: performance.timeOrigin + snap.anchorHostSec * 1000,
+          delayMs: (snap.anchorHostSec - hostSec) * 1000,
           anchorChartSec: snap.anchorChartSec,
           rate,
         });
@@ -190,7 +194,7 @@ const TestPlayScreen: React.FC<{
       postToWorker({
         type: 'clock',
         running: isRunning,
-        anchorEpochMs: performance.timeOrigin + hostSec * 1000,
+        delayMs: 0,
         anchorChartSec: chartSec,
         rate,
       });
@@ -397,6 +401,28 @@ const TestPlayScreen: React.FC<{
 
     let alive = true;
     let clockTimer = 0;
+    let rendererReady = false;
+    let audioReady = false;
+    let playbackStarted = false;
+    setLoading(true);
+    loadingRef.current = true;
+
+    const tryStartPlayback = () => {
+      if (!alive || playbackStarted || !rendererReady || !audioReady) return;
+      playbackStarted = true;
+      setFinished(null);
+      setLoading(false);
+      loadingRef.current = false;
+      beginAt(launch.startSec - COUNT_IN_SEC);
+      clockTimer = window.setInterval(() => {
+        if (!runningRef.current) return;
+        launch.audio?.refreshAnchor();
+        if (workerRef.current) {
+          syncWorkerClock(true);
+        }
+        scheduleAutoPlayKeySounds();
+      }, CLOCK_SYNC_INTERVAL_MS);
+    };
 
     // Precompute deduplicated note hit times (sec) for sample-accurate AutoPlay SE scheduling
     const rawTimes: number[] = [];
@@ -470,28 +496,46 @@ const TestPlayScreen: React.FC<{
         };
         requestFallbackFrameRef.current = requestFallbackFrame;
 
-        if (!s.atlas) {
-          void loadSkinAtlas().then((atlas) => {
-            if (alive && fallbackSessionRef.current === s) {
-              s.atlas = atlas;
-              requestFallbackFrame();
-            }
-          });
-        }
-        if (launch.bgUrl) {
-          const img = new Image();
-          img.onload = () => {
-            if (alive && fallbackSessionRef.current === s) {
-              s.bgImage = img;
-              requestFallbackFrame();
-            }
-          };
-          img.src = launch.bgUrl;
-        }
+        const atlasPromise = s.atlas
+          ? Promise.resolve()
+          : loadSkinAtlas()
+              .then((atlas) => {
+                if (alive && fallbackSessionRef.current === s) {
+                  s.atlas = atlas;
+                }
+              })
+              .catch(() => {});
 
-        requestFallbackFrame();
+        const bgPromise = launch.bgUrl
+          ? new Promise<void>((resolve) => {
+              const img = new Image();
+              const done = () => resolve();
+              const timer = window.setTimeout(done, 2500);
+              img.onload = () => {
+                window.clearTimeout(timer);
+                if (alive && fallbackSessionRef.current === s) {
+                  s.bgImage = img;
+                }
+                done();
+              };
+              img.onerror = () => {
+                window.clearTimeout(timer);
+                done();
+              };
+              img.src = launch.bgUrl!;
+            })
+          : Promise.resolve();
+
+        void Promise.all([atlasPromise, bgPromise]).then(() => {
+          if (!alive || fallbackSessionRef.current !== s) return;
+          requestFallbackFrame();
+          rendererReady = true;
+          tryStartPlayback();
+        });
       } catch {
         // WebGL2 unavailable
+        rendererReady = true;
+        tryStartPlayback();
       }
     };
 
@@ -514,7 +558,10 @@ const TestPlayScreen: React.FC<{
         worker.onmessage = (ev: MessageEvent<TestPlayWorkerOutMsg>) => {
           if (!alive) return;
           const msg = ev.data;
-          if (msg.type === 'hitSound') {
+          if (msg.type === 'ready') {
+            rendererReady = true;
+            tryStartPlayback();
+          } else if (msg.type === 'hitSound') {
             if (settingsRef.current.hitSound && !settingsRef.current.autoPlay) {
               KeySound.shared.playNow();
             }
@@ -598,17 +645,14 @@ const TestPlayScreen: React.FC<{
       audio.onClockRebase = onClockRebase;
     }
 
-    // Start playback + 100ms audio anchor refresh, Worker clock resync & AutoPlay SE lookahead
-    setFinished(null);
-    beginAt(launch.startSec - COUNT_IN_SEC);
-    clockTimer = window.setInterval(() => {
-      if (!runningRef.current) return;
-      launch.audio?.refreshAnchor();
-      if (workerRef.current) {
-        syncWorkerClock(true);
-      }
-      scheduleAutoPlayKeySounds();
-    }, CLOCK_SYNC_INTERVAL_MS);
+    // Prewarm AudioContext + SongPCM buffer in parallel with Worker/WebGL2 initialization,
+    // then start BGM and chart clock together once both are ready.
+    const audioPrewarm = audio ? audio.prewarmForStart(350) : Promise.resolve();
+    void audioPrewarm.finally(() => {
+      if (!alive) return;
+      audioReady = true;
+      tryStartPlayback();
+    });
 
     const onVisibility = () => {
       if (document.hidden && runningRef.current) {
@@ -706,6 +750,7 @@ const TestPlayScreen: React.FC<{
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (loadingRef.current) return;
       const rect = canvasRectRef.current;
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -1169,6 +1214,28 @@ const TestPlayScreen: React.FC<{
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {loading && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 50,
+            backgroundColor: '#000000',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#ffffff',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
+            fontSize: 22,
+            fontWeight: 500,
+            letterSpacing: '0.06em',
+            pointerEvents: 'auto',
+          }}
+        >
+          loading…
         </div>
       )}
     </div>

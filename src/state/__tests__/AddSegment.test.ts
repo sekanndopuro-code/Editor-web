@@ -203,4 +203,39 @@ describe('Add segment tool', () => {
     st.tool = 'note';
     expect(st.modifySlideID).toBeNull();
   });
+
+  it('expands note and seg hit tolerances only when compactLayout is enabled', () => {
+    const st = makeSlideState();
+    st.chart.notes.push({
+      id: 303,
+      beat: new Beat(2, 0, 1),
+      x: 180,
+      w: 40,
+      segs: [],
+      extra: {},
+    });
+    const size = { width: 400, height: 800 };
+    const g = st.geo(size.width, size.height);
+
+    // Tap note at beat 2, x=180: 18px above bar center misses on tablet (tolY=14) but hits on phone (tolY=21)
+    const tapBarY = g.py(2) - 8;
+    const nearTap = { x: g.px(180), y: tapBarY - 18 };
+    st.compactLayout = false;
+    expect(st.hitNote(nearTap, g)).toBeNull();
+    st.compactLayout = true;
+    expect(st.hitNote(nearTap, g)).toBe(1);
+
+    // Slide seg at beat 3, x=140: 32px away misses on tablet (reach=26) but grabs seg on phone (reach=38)
+    const segPt = { x: g.px(140) + 32, y: g.py(3) };
+    st.tool = 'slideModify';
+    st.compactLayout = false;
+    st.laneTouch(segPt, segPt, size, 'began');
+    expect(st.modifySlideID).toBeNull();
+    st.laneTouch(segPt, segPt, size, 'ended');
+
+    st.compactLayout = true;
+    st.laneTouch(segPt, segPt, size, 'began');
+    expect(st.modifySlideID).toBe(101);
+    st.laneTouch(segPt, segPt, size, 'ended');
+  });
 });

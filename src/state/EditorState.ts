@@ -3216,8 +3216,9 @@ export class EditorState {
       return null;
     }
     const b = g.beatOf(p.y);
-    // EditorState+Tools.swift :: hitNote margin 32.0 + barLift (縦幅を伸ばした分だけ広げる)
-    const m = (32.0 + BAR_LIFT + (g.noteScale - 1) * 20.0) / ppb;
+    // EditorState+Tools.swift :: hitNote margin 32.0 + barLift (縦幅を伸ばした分 + スマホ拡大分だけ広げる)
+    const compactExtra = this.compactLayout ? 16.0 : 0;
+    const m = (32.0 + BAR_LIFT + compactExtra + (g.noteScale - 1) * 20.0) / ppb;
     const list = this.notesOverlapping(b - m, b + m);
     for (let k = list.length - 1; k >= 0; k--) {
       const i = list[k];
@@ -3233,28 +3234,33 @@ export class EditorState {
     const minHitW = 8; // EditorState+Tools.swift :: minHitW
     const hw = (Math.max(n.w, minHitW) / 255.0) * g.trackW * 0.5;
     const slide = isSlideNote(n);
+    const compact = this.compactLayout;
     // タップ / ワイプだけ、見た目と同じ倍率で当たり判定の縦幅を広げる (スライドは従来どおり)
     const yBar = slide ? y0 : y0 - NoteHeightConstants.lift(isWipeNote(n), g.noteScale);
-    const tolY = slide ? NoteHeightConstants.hitHalfH : NoteHeightConstants.hitHalf(g.noteScale);
-    if (Math.abs(p.y - yBar) <= tolY && Math.abs(p.x - cx) <= hw + 6) return true; // EditorState+Tools.swift :: hit tolerance 14 / +6
+    const baseTolY = slide ? NoteHeightConstants.hitHalfH : NoteHeightConstants.hitHalf(g.noteScale);
+    const tolY = compact ? baseTolY * 1.5 : baseTolY;
+    const tolX = compact ? 12 : 6; // EditorState+Tools.swift :: hit tolerance 14 / +6
+    if (Math.abs(p.y - yBar) <= tolY && Math.abs(p.x - cx) <= hw + tolX) return true;
     if (isSlideNote(n)) {
       const pts: Point2D[] = [{ x: cx, y: y0 }];
       for (const s of n.segs) {
         pts.push({ x: g.px(n.x + s.x), y: g.py(n.beat.value + s.beat.value) });
       }
+      const ribbonHW = compact ? hw + 6 : hw;
       for (let k = 0; k < pts.length - 1; k++) {
         const a = pts[k];
         const b = pts[k + 1];
         const poly = [
-          { x: a.x - hw, y: a.y },
-          { x: a.x + hw, y: a.y },
-          { x: b.x + hw, y: b.y },
-          { x: b.x - hw, y: b.y },
+          { x: a.x - ribbonHW, y: a.y },
+          { x: a.x + ribbonHW, y: a.y },
+          { x: b.x + ribbonHW, y: b.y },
+          { x: b.x - ribbonHW, y: b.y },
         ];
         if (pointInPolygon(p, poly)) return true;
       }
+      const dotR = compact ? 24 : 16; // EditorState+Tools.swift :: seg dot radius 16
       for (const q of pts) {
-        if (hypot(q.x - p.x, q.y - p.y) < 16) return true; // EditorState+Tools.swift :: seg dot radius 16
+        if (hypot(q.x - p.x, q.y - p.y) < dotR) return true;
       }
     }
     return false;
@@ -3738,7 +3744,7 @@ export class EditorState {
   }
 
   private hitSegAny(p: Point2D, g: LaneGeo): [number, number] | null {
-    const reach = 26; // EditorState+Tools.swift :: hitSegAny reach 26pt
+    const reach = this.compactLayout ? 38 : 26; // EditorState+Tools.swift :: hitSegAny reach 26pt
     let best: [number, number] | null = null;
     let bestScore = Infinity;
     for (let i = this.chart.notes.length - 1; i >= 0; i--) {
@@ -4723,7 +4729,9 @@ export class EditorState {
 
   hitBPMDetectMarker(p: Point2D, g: LaneGeo): string | null {
     const scale = g.noteScale;
-    const halfH = 19 * scale;
+    const compact = this.compactLayout;
+    const halfH = (compact ? 26 : 19) * scale;
+    const tolX = compact ? 12 : 8;
     for (let i = this.bpmDetect.markers.length - 1; i >= 0; i--) {
       const m = this.bpmDetect.markers[i];
       const lineY = g.py(m.timeMs / 1000.0);
@@ -4731,7 +4739,7 @@ export class EditorState {
       if (Math.abs(p.y - cy) > halfH) continue;
       const halfW = Math.max(12.0, (m.w / 255.0) * g.trackW * 0.5);
       const cx = g.px(m.x);
-      if (Math.abs(p.x - cx) <= halfW + 8) {
+      if (Math.abs(p.x - cx) <= halfW + tolX) {
         return m.id;
       }
     }

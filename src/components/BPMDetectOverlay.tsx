@@ -20,11 +20,11 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
   const [anchorInput, setAnchorInput] = useState('');
   const [useRounded, setUseRounded] = useState(false);
 
-  // Compensate for DesignCanvas downscaling on phones so HUD text and tap targets stay readable & tappable.
+  // Compensate for DesignCanvas downscaling on phones while keeping the HUD sleek in 2 horizontal rows.
   const compact = state.compactLayout;
-  const k = compact ? Math.min(2.05, Math.max(1.5, 0.9 / Math.max(0.38, designScale))) : 1;
+  const k = compact ? Math.min(1.75, Math.max(1.35, 0.78 / Math.max(0.38, designScale))) : 1;
   const sz = (v: number) => Math.round(v * k * 10) / 10;
-  const btnMinH = compact ? Math.round(30 * k) : undefined;
+  const btnMinH = compact ? Math.round(28 * k) : undefined;
 
   const calc = state.bpmDetect.computed();
   const focused = state.bpmDetectFocusedMarker();
@@ -162,36 +162,38 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
 
   return (
     <div
-      onPointerDown={stopProp}
-      onPointerUp={stopProp}
-      onClick={stopProp}
-      onWheel={stopProp}
       style={{
         position: 'absolute',
-        top: sz(8),
-        left: '50%',
-        transform: 'translateX(-50%)',
+        top: sz(6),
+        left: sz(8),
+        right: sz(8),
         zIndex: 20,
-        maxWidth: 'calc(100% - 16px)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         gap: sz(6),
-        pointerEvents: 'auto',
+        pointerEvents: 'none',
       }}
     >
       {/* Main responsive floating HUD */}
       <div
+        onPointerDown={stopProp}
+        onPointerUp={stopProp}
+        onClick={stopProp}
+        onWheel={stopProp}
         style={{
+          maxWidth: '100%',
+          pointerEvents: 'auto',
           background: 'rgba(10, 12, 16, 0.86)',
           border: `${compact ? 1.5 : 1}px solid rgba(255, 255, 255, 0.30)`,
           borderRadius: sz(10),
-          padding: `${sz(6)}px ${sz(10)}px`,
+          padding: `${sz(5)}px ${sz(9)}px`,
           display: 'flex',
           flexDirection: 'column',
-          gap: sz(5.5),
+          gap: sz(5),
           backdropFilter: 'blur(6px)',
           boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+          boxSizing: 'border-box',
         }}
       >
         {/* Row 1: ms + nudge + Beat (anchor edit) + 1st-marker snap toggle */}
@@ -442,7 +444,13 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
       {/* Inline Popover: Beat Span Presets + Custom Input */}
       {popover === 'span' && activeSeg && (
         <div
+          onPointerDown={stopProp}
+          onPointerUp={stopProp}
+          onClick={stopProp}
+          onWheel={stopProp}
           style={{
+            pointerEvents: 'auto',
+            maxWidth: '100%',
             background: 'rgba(14, 17, 24, 0.96)',
             border: `${compact ? 1.5 : 1}px solid rgba(102, 207, 237, 0.55)`,
             borderRadius: sz(10),
@@ -531,11 +539,17 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
       {/* Inline Popover: Direct ms input */}
       {popover === 'ms' && focused && (
         <form
+          onPointerDown={stopProp}
+          onPointerUp={stopProp}
+          onClick={stopProp}
+          onWheel={stopProp}
           onSubmit={(e) => {
             e.preventDefault();
             applyMs();
           }}
           style={{
+            pointerEvents: 'auto',
+            maxWidth: '100%',
             background: 'rgba(14, 17, 24, 0.96)',
             border: `${compact ? 1.5 : 1}px solid rgba(100, 255, 218, 0.55)`,
             borderRadius: sz(10),
@@ -589,11 +603,17 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
       {/* Inline Popover: Anchor Beat input */}
       {popover === 'anchor' && (
         <form
+          onPointerDown={stopProp}
+          onPointerUp={stopProp}
+          onClick={stopProp}
+          onWheel={stopProp}
           onSubmit={(e) => {
             e.preventDefault();
             applyAnchor();
           }}
           style={{
+            pointerEvents: 'auto',
+            maxWidth: '100%',
             background: 'rgba(14, 17, 24, 0.96)',
             border: `${compact ? 1.5 : 1}px solid rgba(255, 215, 64, 0.55)`,
             borderRadius: sz(10),

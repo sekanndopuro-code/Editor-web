@@ -382,16 +382,18 @@ export const TimeLabelRenderer = {
     ctx.fillStyle = SwiftColors.timePanel;
     ctx.fillRect(0, 0, size.width, size.height);
 
-    const fs = state.compactLayout ? 33 : this.fontSize; // Renderers.swift :: TimeLabelRenderer.draw
+    const fs = state.compactLayout ? 30 : this.fontSize; // Renderers.swift :: TimeLabelRenderer.draw
     const pt = (this.pitch * fs) / this.fontSize;
+    // On phones, center within the 38pt column (instead of 27.25) so enlarged rotated digits never clip horizontally.
+    const cx = state.compactLayout ? size.width * 0.5 + 1 : this.centerX;
     const insetFor = (s: string) => {
       const halfSpan = ((Math.max(1, s.length) - 1) * pt + fs) * 0.5;
       return Math.max(this.edgeInset, halfSpan + 10);
     };
     const topText = state.timeString(state.totalSec);
     const botText = state.timeString(state.currentSec());
-    this.vtext(ctx, topText, insetFor(topText), fs, pt);
-    this.vtext(ctx, botText, size.height - insetFor(botText), fs, pt);
+    this.vtext(ctx, topText, cx, insetFor(topText), fs, pt);
+    this.vtext(ctx, botText, cx, size.height - insetFor(botText), fs, pt);
   },
 
   dot(ctx: CanvasRenderingContext2D, x: number, y: number): void {
@@ -401,6 +403,7 @@ export const TimeLabelRenderer = {
   vtext(
     ctx: CanvasRenderingContext2D,
     s: string,
+    centerX: number,
     centerY: number,
     fontSize: number,
     pitch: number
@@ -409,7 +412,7 @@ export const TimeLabelRenderer = {
     const cache = getTimeGlyphCache(fontSize, this.dotSize, this.upperDotY, this.lowerDotY);
 
     ctx.save();
-    ctx.translate(this.centerX, centerY);
+    ctx.translate(centerX, centerY);
     ctx.rotate(-Math.PI / 2); // Renderers.swift :: TimeLabelRenderer.vtext (-90 degrees)
 
     const mid = (s.length - 1) / 2;

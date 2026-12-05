@@ -448,7 +448,8 @@ function drawBPMDetectScene(ctx: CanvasRenderingContext2D, g: LaneGeo, state: Ed
   const sEnd = Math.max(sStart, Math.ceil(hiSec / stepSec));
   if (sEnd - sStart <= 120) {
     ctx.save();
-    ctx.font = `500 ${Math.round(9.5 * fontScale)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const rulerPx = Math.round(9.5 * (state.compactLayout ? 1.25 : 1.0));
+    ctx.font = `500 ${rulerPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';

@@ -141,12 +141,20 @@ export const RightPanelConstants = {
   sideGap: 10.8, // EditorView.swift :: RightPanel.sideGap
   labelGap: 12.4, // EditorView.swift :: RightPanel.labelGap
   popupBottomInset: 2.5, // EditorView.swift :: RightPanel.popupBottomInset
-  compactEdgeExtra: 52, // EditorView.swift :: RightPanel.compactEdgeExtra
+  compactEdgeExtra: 0, // スマホでは上下を削らず縦幅確保を優先し、角丸は右余白 (compactRightPad) で避ける
+  compactRightPad: 14, // スマホ時に右端の角丸を避けるための右余白
   refIconHeight: 36, // PanelIcons.swift :: PanelIconView.refHeight
 
   edgeInset(compact: boolean): number {
-    // UIAdjust.swift :: DisplayShape.edgeMargin fallback to compactEdgeExtra
-    return this.edgeInsetBase + (compact ? this.compactEdgeExtra : 0); // EditorView.swift :: RightPanel.edgeInset(compact:)
+    return this.edgeInsetBase + (compact ? this.compactEdgeExtra : 0);
+  },
+
+  rightPad(compact: boolean): number {
+    return compact ? this.compactRightPad : 0;
+  },
+
+  contentWidth(panelWidth: number, compact: boolean): number {
+    return Math.max(this.width, panelWidth - this.rightPad(compact));
   },
 
   basePitch(height: number, editing: boolean, compact: boolean, editTopCount = 9): number {

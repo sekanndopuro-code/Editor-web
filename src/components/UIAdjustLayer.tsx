@@ -28,7 +28,8 @@ function maxPanelWidth(
   const room =
     designWidth - stripWidth - SeekPanelConstants.totalWidth - advWidth - UIAdjustConstants.minLaneWidth;
   const byIcons =
-    UIAdjustConstants.panelWidthDefault * RightPanelConstants.iconScaleLimit(height, false, compact);
+    UIAdjustConstants.panelWidthDefault * RightPanelConstants.iconScaleLimit(height, false, compact) +
+    RightPanelConstants.rightPad(compact);
   return Math.max(
     UIAdjustConstants.panelWidthDefault,
     Math.min(UIAdjustConstants.panelWidthMax, Math.min(room, byIcons))
@@ -141,7 +142,7 @@ export const UIAdjustLayer: React.FC<{
   // UIAdjust.swift :: UIAdjustLayer.banner
   const stripPct = Math.round((state.stripWidth / UIAdjustConstants.stripWidthDefault) * 100);
   const buttonPct = Math.round(layout.scale * 100);
-  const want = state.rightPanelWidth / UIAdjustConstants.panelWidthDefault;
+  const want = RightPanelConstants.contentWidth(state.rightPanelWidth, compact) / UIAdjustConstants.panelWidthDefault;
   const editTopCount = state.touchUndoRedo ? 8 : 9;
   const mainPct = Math.round(
     Math.min(want, RightPanelConstants.iconScaleLimit(H, false, compact, editTopCount)) * 100

@@ -162,8 +162,9 @@ export const RightPanel: React.FC<{
 
   const editTopCount = state.touchUndoRedo ? 8 : 9;
   const edgeInset = RightPanelConstants.edgeInset(compact);
+  const rightPad = RightPanelConstants.rightPad(compact);
   const iconScale = RightPanelConstants.effectiveIconScale(
-    state.rightPanelWidth / RightPanelConstants.width,
+    RightPanelConstants.contentWidth(state.rightPanelWidth, compact) / RightPanelConstants.width,
     designHeight,
     state.editing,
     compact,
@@ -234,6 +235,7 @@ export const RightPanel: React.FC<{
         flexDirection: 'column',
         paddingTop: edgeInset,
         paddingBottom: edgeInset,
+        paddingRight: rightPad,
         flexShrink: 0,
         opacity: state.sidePanel === null ? 1 : 0, // EditorView.swift :: RightPanel (.opacity(state.sidePanel == nil ? 1 : 0))
         transition: state.sidePanel !== null ? 'opacity 0.16s ease-out' : 'opacity 0.12s ease-in', // SideWindow.swift :: openAnimation / closeAnimation

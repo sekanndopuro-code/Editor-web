@@ -1535,9 +1535,11 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const rightW = state.rightPanelWidth;
   const laneW = Math.max(10, designW - stripW - seekTotalW - advW - rightW);
 
-  const reviewPopupWidth = Math.min(
-    compact ? 320 : 264,
-    Math.max(200, designW - rightW - RightPanelConstants.sideGap - 12)
+  const maxPopupRoomW = Math.max(200, designW - rightW - RightPanelConstants.sideGap - 12);
+  const reviewPopupWidth = Math.min(compact ? 320 : 264, maxPopupRoomW);
+  const morePopupWidth = Math.min(
+    fontBoost > 1 ? Math.round(MORE_WIDTH * fontBoost) : MORE_WIDTH,
+    maxPopupRoomW
   );
   const reviewRowHeight = compact ? 74 : 58;
 
@@ -1556,10 +1558,12 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         base = listH(EditorState.divides.length + 1);
         room = designH - RightPanelConstants.popupBottomInset - 4;
         break;
-      case 'more':
+      case 'more': {
         base = MORE_ROW_HEIGHT * MORE_ROW_COUNT + MORE_PAD * 2;
         room = designH - 8;
-        break;
+        const maxWidthScale = Math.max(1, maxPopupRoomW / morePopupWidth);
+        return Math.max(1, Math.min(want, room / base, maxWidthScale));
+      }
       case 'review': {
         base = reviewRowHeight * REVIEW_ROW_COUNT + REVIEW_PAD * 2;
         room = designH - 8;
@@ -1578,7 +1582,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const moreMenuTop = (scale: number): number => {
     const editTopCount = state.touchUndoRedo ? 8 : 9;
     const iconScale = RightPanelConstants.effectiveIconScale(
-      rightW / RightPanelConstants.width,
+      RightPanelConstants.contentWidth(rightW, compact) / RightPanelConstants.width,
       designH,
       true,
       compact,
@@ -1591,7 +1595,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
 
   const reviewMenuTop = (scale: number): number => {
     const iconScale = RightPanelConstants.effectiveIconScale(
-      rightW / RightPanelConstants.width,
+      RightPanelConstants.contentWidth(rightW, compact) / RightPanelConstants.width,
       designH,
       false,
       compact
@@ -1841,7 +1845,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
                   fontBoost={fontBoost}
                 />
               )}
-              {state.popup === 'more' && <MoreList state={state} fontBoost={fontBoost} />}
+              {state.popup === 'more' && <MoreList state={state} width={morePopupWidth} fontBoost={fontBoost} />}
               {state.popup === 'review' && (
                 <ReviewList
                   state={state}
@@ -2034,48 +2038,59 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
 const PopupList: React.FC<{
   items: { title: string; selected: boolean; action: () => void }[];
   fontBoost: number;
-}> = ({ items, fontBoost }) => (
-  // EditorView.swift :: popupList
-  <div
-    style={{
-      display: 'flex',
-      flexDirection: 'column',
-      paddingTop: POPUP_PAD,
-      paddingBottom: POPUP_PAD,
-      backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: popupList
-      border: '1.2px solid rgba(255, 255, 255, 0.7)', // EditorView.swift :: popupList
-      boxSizing: 'border-box',
-    }}
-  >
-    {items.map((item, idx) => (
-      <button
-        key={idx}
-        type="button"
-        onClick={item.action}
-        style={{
-          width: POPUP_WIDTH,
-          height: POPUP_ROW_HEIGHT,
-          paddingLeft: 3, // EditorView.swift :: popupList
-          paddingRight: 3, // EditorView.swift :: popupList
-          background: 'transparent',
-          border: 'none',
-          color: item.selected ? SwiftColors.panelBlue : '#ffffff',
-          font: panelMenuFontCss(29, fontBoost), // EditorView.swift :: popupList
-          lineHeight: 1,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          whiteSpace: 'nowrap',
-          cursor: 'pointer',
-        }}
-      >
-        {item.title}
-      </button>
-    ))}
-  </div>
-);
+}> = ({ items, fontBoost }) => {
+  const minW = fontBoost > 1 ? Math.round(POPUP_WIDTH * fontBoost * 1.35) : POPUP_WIDTH;
+  const padX = fontBoost > 1 ? 10 : 3;
+  return (
+    // EditorView.swift :: popupList
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: minW,
+        paddingTop: POPUP_PAD,
+        paddingBottom: POPUP_PAD,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: popupList
+        border: '1.2px solid rgba(255, 255, 255, 0.7)', // EditorView.swift :: popupList
+        boxSizing: 'border-box',
+      }}
+    >
+      {items.map((item, idx) => (
+        <button
+          key={idx}
+          type="button"
+          onClick={item.action}
+          style={{
+            width: '100%',
+            minWidth: minW,
+            height: POPUP_ROW_HEIGHT,
+            paddingLeft: padX, // EditorView.swift :: popupList
+            paddingRight: padX, // EditorView.swift :: popupList
+            background: 'transparent',
+            border: 'none',
+            color: item.selected ? SwiftColors.panelBlue : '#ffffff',
+            font: panelMenuFontCss(29, fontBoost), // EditorView.swift :: popupList
+            lineHeight: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            whiteSpace: 'nowrap',
+            cursor: 'pointer',
+            boxSizing: 'border-box',
+          }}
+        >
+          {item.title}
+        </button>
+      ))}
+    </div>
+  );
+};
 
-const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, fontBoost }) => {
+const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number }> = ({
+  state,
+  width,
+  fontBoost,
+}) => {
   // EditorView.swift :: moreList
   const moreItem = (
     title: string,
@@ -2094,7 +2109,7 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
         onClick={opts.action}
         style={{
           position: 'relative',
-          width: MORE_WIDTH,
+          width: '100%',
           height: MORE_ROW_HEIGHT,
           background: 'transparent',
           border: 'none',
@@ -2103,6 +2118,7 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
           display: 'flex',
           alignItems: 'center',
           cursor: 'pointer',
+          boxSizing: 'border-box',
         }}
       >
         <div style={{ position: 'absolute', left: 0, top: 0, width: 64, height: MORE_ROW_HEIGHT }}>
@@ -2111,6 +2127,7 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
         <span
           style={{
             paddingLeft: MORE_TEXT_X,
+            paddingRight: 14,
             font: panelLabelFontCss(22, fontBoost), // EditorView.swift :: moreItem
             color: fg,
             lineHeight: 1,
@@ -2126,7 +2143,7 @@ const MoreList: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, 
   return (
     <div
       style={{
-        width: MORE_WIDTH,
+        minWidth: width,
         paddingTop: MORE_PAD,
         paddingBottom: MORE_PAD,
         backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: moreList

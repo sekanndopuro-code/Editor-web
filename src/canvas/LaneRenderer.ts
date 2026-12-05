@@ -440,20 +440,22 @@ function drawBPMDetectScene(ctx: CanvasRenderingContext2D, g: LaneGeo, state: Ed
   const loSec = g.beatOf(g.H);
   const hiSec = g.beatOf(0);
 
+  const fontScale = state.compactLayout ? 1.55 : 1.0;
+
   // 1) Left seconds ruler labels
   const stepSec = g.ppb >= 90 ? 1.0 : g.ppb >= 40 ? 2.0 : 5.0;
   const sStart = Math.max(0, Math.floor(loSec / stepSec));
   const sEnd = Math.max(sStart, Math.ceil(hiSec / stepSec));
   if (sEnd - sStart <= 120) {
     ctx.save();
-    ctx.font = '500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.font = `500 ${Math.round(9.5 * fontScale)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     for (let k = sStart; k <= sEnd; k++) {
       const s = k * stepSec;
       const y = g.py(s);
-      if (y < -10 || y > g.H + 10) continue;
+      if (y < -14 || y > g.H + 14) continue;
       ctx.fillText(`${Math.round(s)}s`, g.trackL - 3, y);
     }
     ctx.restore();
@@ -508,10 +510,13 @@ function drawBPMDetectScene(ctx: CanvasRenderingContext2D, g: LaneGeo, state: Ed
     if (b) {
       const prefix = idx === 0 ? '★' : '';
       ctx.save();
-      ctx.font = `${idx === 0 ? '700' : '500'} 10.5px ui-monospace, SFMono-Regular, Menlo, monospace`;
-      ctx.fillStyle = idx === 0 ? 'rgba(255, 215, 64, 0.95)' : 'rgba(216, 248, 255, 0.88)';
+      ctx.font = `${idx === 0 ? '700' : '600'} ${Math.round(10.5 * fontScale)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.lineWidth = state.compactLayout ? 3 : 2;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillStyle = idx === 0 ? 'rgba(255, 215, 64, 0.96)' : 'rgba(216, 248, 255, 0.92)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
+      ctx.strokeText(`${prefix}${b.label}`, x0 + 4, y - 3);
       ctx.fillText(`${prefix}${b.label}`, x0 + 4, y - 3);
       ctx.restore();
     }
@@ -525,11 +530,16 @@ function drawBPMDetectScene(ctx: CanvasRenderingContext2D, g: LaneGeo, state: Ed
     if (y < -16 || y > g.H + 16) continue;
     const isActive = activeSeg?.toID === seg.toID;
     ctx.save();
-    ctx.font = `${isActive ? '700 11.5px' : '500 10px'} ui-monospace, SFMono-Regular, Menlo, monospace`;
-    ctx.fillStyle = isActive ? 'rgba(100, 255, 218, 0.96)' : 'rgba(255, 255, 255, 0.72)';
+    const bpmFontPx = Math.round((isActive ? 11.5 : 10) * fontScale);
+    ctx.font = `${isActive ? '700' : '600'} ${bpmFontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.lineWidth = state.compactLayout ? 3.5 : 2;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.78)';
+    ctx.fillStyle = isActive ? 'rgba(100, 255, 218, 0.98)' : 'rgba(255, 255, 255, 0.80)';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${seg.bpm.toFixed(3)} BPM (${seg.spanText}拍)`, x0 + w - 6, y);
+    const label = `${seg.bpm.toFixed(3)} BPM (${seg.spanText}拍)`;
+    ctx.strokeText(label, x0 + w - 6, y);
+    ctx.fillText(label, x0 + w - 6, y);
     ctx.restore();
   }
 

@@ -10,12 +10,21 @@ const SPAN_PRESETS = ['1/4', '1/2', '3/4', '1', '2', '4', '8', '16'] as const;
 
 type ActivePopover = 'none' | 'span' | 'ms' | 'anchor';
 
-export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) => {
+export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: number }> = ({
+  state,
+  designScale = 1,
+}) => {
   const [popover, setPopover] = useState<ActivePopover>('none');
   const [spanInput, setSpanInput] = useState('');
   const [msInput, setMsInput] = useState('');
   const [anchorInput, setAnchorInput] = useState('');
   const [useRounded, setUseRounded] = useState(false);
+
+  // Compensate for DesignCanvas downscaling on phones so HUD text and tap targets stay readable & tappable.
+  const compact = state.compactLayout;
+  const k = compact ? Math.min(2.05, Math.max(1.5, 0.9 / Math.max(0.38, designScale))) : 1;
+  const sz = (v: number) => Math.round(v * k * 10) / 10;
+  const btnMinH = compact ? Math.round(30 * k) : undefined;
 
   const calc = state.bpmDetect.computed();
   const focused = state.bpmDetectFocusedMarker();
@@ -133,17 +142,22 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
   };
 
   const chipBtnStyle: React.CSSProperties = {
-    border: '1px solid rgba(255,255,255,0.24)',
+    border: `${compact ? 1.5 : 1}px solid rgba(255,255,255,0.24)`,
     background: 'rgba(255,255,255,0.10)',
     color: '#ffffff',
-    borderRadius: 5,
-    padding: '3px 6px',
-    fontSize: 11,
+    borderRadius: sz(5),
+    padding: `${sz(3.5)}px ${sz(7)}px`,
+    minHeight: btnMinH,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: sz(11.5),
     fontWeight: 600,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
     cursor: 'pointer',
     lineHeight: 1.1,
     whiteSpace: 'nowrap',
+    boxSizing: 'border-box',
   };
 
   return (
@@ -154,7 +168,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
       onWheel={stopProp}
       style={{
         position: 'absolute',
-        top: 8,
+        top: sz(8),
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 20,
@@ -162,20 +176,20 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: 6,
+        gap: sz(6),
         pointerEvents: 'auto',
       }}
     >
       {/* Main responsive floating HUD */}
       <div
         style={{
-          background: 'rgba(10, 12, 16, 0.84)',
-          border: '1px solid rgba(255, 255, 255, 0.30)',
-          borderRadius: 10,
-          padding: '6px 10px',
+          background: 'rgba(10, 12, 16, 0.86)',
+          border: `${compact ? 1.5 : 1}px solid rgba(255, 255, 255, 0.30)`,
+          borderRadius: sz(10),
+          padding: `${sz(6)}px ${sz(10)}px`,
           display: 'flex',
           flexDirection: 'column',
-          gap: 5,
+          gap: sz(5.5),
           backdropFilter: 'blur(6px)',
           boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
         }}
@@ -186,7 +200,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: 6,
+            gap: sz(6),
           }}
         >
           {/* Time (ms) clickable for direct input */}
@@ -198,15 +212,15 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               ...chipBtnStyle,
               background: popover === 'ms' ? 'rgba(100,255,218,0.22)' : 'rgba(255,255,255,0.10)',
               borderColor: popover === 'ms' ? '#64ffda' : 'rgba(255,255,255,0.28)',
-              padding: '3px 7px',
-              fontSize: 12,
+              padding: `${sz(3.5)}px ${sz(8)}px`,
+              fontSize: sz(12.5),
             }}
           >
             {Math.max(0, displayMs).toFixed(1)} ms
           </button>
 
           {/* ±1ms / ±5ms nudge buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: sz(3.5) }}>
             {([-5, -1, 1, 5] as const).map((delta) => (
               <button
                 key={delta}
@@ -217,8 +231,9 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
                   ...chipBtnStyle,
                   opacity: focused ? 1 : 0.35,
                   cursor: focused ? 'pointer' : 'default',
-                  padding: '3px 5px',
-                  fontSize: 10.5,
+                  padding: `${sz(3.5)}px ${sz(6)}px`,
+                  minWidth: compact ? Math.round(34 * k) : undefined,
+                  fontSize: sz(11.5),
                 }}
               >
                 {delta > 0 ? `+${delta}` : String(delta)}
@@ -226,7 +241,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             ))}
           </div>
 
-          <div style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.22)' }} />
+          <div style={{ width: 1, height: sz(18), background: 'rgba(255,255,255,0.22)' }} />
 
           {/* Beat (clickable to edit 1st marker Anchor Beat) */}
           <button
@@ -238,8 +253,8 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               background: popover === 'anchor' ? 'rgba(255,215,64,0.22)' : 'rgba(255,255,255,0.08)',
               borderColor: popover === 'anchor' ? '#ffd740' : 'rgba(255,215,64,0.40)',
               color: '#ffe57f',
-              padding: '3px 7px',
-              fontSize: 11,
+              padding: `${sz(3.5)}px ${sz(8)}px`,
+              fontSize: sz(11.5),
             }}
           >
             Beat {displayBeatLabel}
@@ -255,13 +270,13 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               background: state.bpmDetect.snapFirstMarker
                 ? 'rgba(255, 215, 64, 0.90)'
                 : 'rgba(255, 255, 255, 0.10)',
-              color: state.bpmDetect.snapFirstMarker ? '#111111' : 'rgba(255,255,255,0.78)',
+              color: state.bpmDetect.snapFirstMarker ? '#111111' : 'rgba(255,255,255,0.85)',
               borderColor: state.bpmDetect.snapFirstMarker
                 ? '#ffd740'
                 : 'rgba(255,255,255,0.24)',
               fontFamily: 'inherit',
-              fontSize: 10.5,
-              padding: '3px 7px',
+              fontSize: sz(11),
+              padding: `${sz(3.5)}px ${sz(8)}px`,
             }}
           >
             基準スナップ {state.bpmDetect.snapFirstMarker ? 'ON' : 'OFF'}
@@ -274,7 +289,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: 6,
+            gap: sz(6),
           }}
         >
           {/* Beat Span selector */}
@@ -282,21 +297,24 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             type="button"
             onClick={openSpanPopover}
             style={{
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'baseline',
-              gap: 4,
-              padding: '3px 8px',
-              borderRadius: 6,
-              border: `1px solid ${popover === 'span' ? SwiftColors.laneCyan : 'rgba(255,255,255,0.28)'}`,
+              justifyContent: 'center',
+              gap: sz(4),
+              minHeight: btnMinH,
+              padding: `${sz(3.5)}px ${sz(8.5)}px`,
+              borderRadius: sz(6),
+              border: `${compact ? 1.5 : 1}px solid ${popover === 'span' ? SwiftColors.laneCyan : 'rgba(255,255,255,0.28)'}`,
               background: popover === 'span' ? 'rgba(102, 207, 237, 0.18)' : 'rgba(255,255,255,0.10)',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
+              boxSizing: 'border-box',
             }}
           >
-            <span style={{ fontSize: 9.5, color: 'rgba(255,255,255,0.68)' }}>拍数</span>
+            <span style={{ fontSize: sz(10), color: 'rgba(255,255,255,0.72)' }}>拍数</span>
             <span
               style={{
-                fontSize: 12.5,
+                fontSize: sz(13),
                 fontWeight: 700,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                 color: activeSeg ? SwiftColors.laneCyan : 'rgba(255,255,255,0.45)',
@@ -307,11 +325,11 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
           </button>
 
           {/* Calculated BPM readout */}
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-            <span style={{ fontSize: 9.5, color: 'rgba(255,255,255,0.65)' }}>BPM</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: sz(5) }}>
+            <span style={{ fontSize: sz(10), color: 'rgba(255,255,255,0.70)' }}>BPM</span>
             <span
               style={{
-                fontSize: 15,
+                fontSize: sz(15.5),
                 fontWeight: 700,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                 color: rawBpm !== null ? '#66ffd1' : 'rgba(255,255,255,0.40)',
@@ -330,8 +348,8 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
                   background: useRounded ? '#66ffd1' : 'rgba(102,255,209,0.15)',
                   color: useRounded ? '#0b1512' : '#66ffd1',
                   borderColor: '#66ffd1',
-                  fontSize: 10.5,
-                  padding: '2px 6px',
+                  fontSize: sz(11),
+                  padding: `${sz(2.5)}px ${sz(7)}px`,
                 }}
               >
                 {useRounded ? `丸め中 ${roundedCand.label}` : `≈${roundedCand.label}`}
@@ -339,24 +357,29 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             )}
           </div>
 
-          <div style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.22)' }} />
+          <div style={{ width: 1, height: sz(18), background: 'rgba(255,255,255,0.22)' }} />
 
           {/* Preview Click / Grid toggle */}
           <button
             type="button"
             onClick={() => state.toggleBPMDetectPreviewClick()}
             style={{
-              padding: '4px 8px',
-              borderRadius: 6,
-              fontSize: 11,
+              minHeight: btnMinH,
+              padding: `${sz(4)}px ${sz(9)}px`,
+              borderRadius: sz(6),
+              fontSize: sz(11.5),
               fontWeight: 600,
               cursor: 'pointer',
               whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               background: state.bpmDetect.previewClick ? '#66ffd1' : 'rgba(255,255,255,0.12)',
               color: state.bpmDetect.previewClick ? '#0b1512' : '#ffffff',
               border: state.bpmDetect.previewClick
-                ? '1px solid #66ffd1'
-                : '1px solid rgba(255,255,255,0.28)',
+                ? `${compact ? 1.5 : 1}px solid #66ffd1`
+                : `${compact ? 1.5 : 1}px solid rgba(255,255,255,0.28)`,
+              boxSizing: 'border-box',
             }}
           >
             仮クリック {state.bpmDetect.previewClick ? 'ON' : 'OFF'}
@@ -368,16 +391,21 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             disabled={rawBpm === null}
             onClick={() => state.commitSelectedBPMSegment(effectiveCommitBpm)}
             style={{
-              padding: '4px 10px',
-              borderRadius: 6,
-              fontSize: 11.5,
+              minHeight: btnMinH,
+              padding: `${sz(4)}px ${sz(11)}px`,
+              borderRadius: sz(6),
+              fontSize: sz(12),
               fontWeight: 700,
               border: 'none',
               cursor: rawBpm !== null ? 'pointer' : 'default',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               background: rawBpm !== null ? SwiftColors.panelBlue : 'rgba(255,255,255,0.14)',
               color: '#ffffff',
               opacity: rawBpm !== null ? 1 : 0.55,
               whiteSpace: 'nowrap',
+              boxSizing: 'border-box',
             }}
           >
             確定
@@ -389,15 +417,20 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               type="button"
               onClick={() => state.commitAllBPMSegments(useRounded)}
               style={{
-                padding: '4px 8px',
-                borderRadius: 6,
-                fontSize: 11,
+                minHeight: btnMinH,
+                padding: `${sz(4)}px ${sz(9)}px`,
+                borderRadius: sz(6),
+                fontSize: sz(11.5),
                 fontWeight: 700,
                 cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 background: 'rgba(71, 140, 240, 0.65)',
-                border: `1px solid ${SwiftColors.panelBlue}`,
+                border: `${compact ? 1.5 : 1}px solid ${SwiftColors.panelBlue}`,
                 color: '#ffffff',
                 whiteSpace: 'nowrap',
+                boxSizing: 'border-box',
               }}
             >
               全確定({validSegmentCount})
@@ -411,20 +444,20 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
         <div
           style={{
             background: 'rgba(14, 17, 24, 0.96)',
-            border: '1px solid rgba(102, 207, 237, 0.55)',
-            borderRadius: 10,
-            padding: '8px 10px',
+            border: `${compact ? 1.5 : 1}px solid rgba(102, 207, 237, 0.55)`,
+            borderRadius: sz(10),
+            padding: `${sz(8)}px ${sz(10)}px`,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: sz(6),
             boxShadow: '0 6px 20px rgba(0,0,0,0.6)',
-            minWidth: 240,
+            minWidth: sz(240),
           }}
         >
-          <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', fontWeight: 600 }}>
+          <div style={{ fontSize: sz(11.5), color: 'rgba(255,255,255,0.80)', fontWeight: 600 }}>
             ノーツ間の拍数を選択・入力
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: sz(5) }}>
             {SPAN_PRESETS.map((preset) => {
               const active = activeSeg.spanText === preset;
               return (
@@ -437,8 +470,9 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
                     background: active ? SwiftColors.laneCyan : 'rgba(255,255,255,0.12)',
                     color: active ? '#0b1518' : '#ffffff',
                     borderColor: active ? SwiftColors.laneCyan : 'rgba(255,255,255,0.26)',
-                    padding: '4px 8px',
-                    fontSize: 12,
+                    padding: `${sz(4)}px ${sz(9)}px`,
+                    minWidth: compact ? Math.round(38 * k) : undefined,
+                    fontSize: sz(12.5),
                   }}
                 >
                   {preset}
@@ -451,7 +485,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               e.preventDefault();
               applySpan(spanInput);
             }}
-            style={{ display: 'flex', gap: 5, alignItems: 'center' }}
+            style={{ display: 'flex', gap: sz(5), alignItems: 'center' }}
           >
             <input
               type="text"
@@ -460,14 +494,16 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               placeholder="例: 4, 1/3, 1:1/4, 0.5"
               style={{
                 flex: 1,
-                minWidth: 120,
+                minWidth: sz(120),
+                minHeight: btnMinH,
                 background: 'rgba(255,255,255,0.10)',
-                border: '1px solid rgba(255,255,255,0.28)',
-                borderRadius: 5,
+                border: `${compact ? 1.5 : 1}px solid rgba(255,255,255,0.28)`,
+                borderRadius: sz(5),
                 color: '#ffffff',
-                padding: '4px 7px',
-                fontSize: 12,
+                padding: `${sz(4)}px ${sz(8)}px`,
+                fontSize: sz(12.5),
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                boxSizing: 'border-box',
               }}
             />
             <button
@@ -476,7 +512,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
                 ...chipBtnStyle,
                 background: SwiftColors.panelBlue,
                 borderColor: SwiftColors.panelBlue,
-                padding: '4px 9px',
+                padding: `${sz(4)}px ${sz(10)}px`,
               }}
             >
               OK
@@ -484,7 +520,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
             <button
               type="button"
               onClick={() => setPopover('none')}
-              style={{ ...chipBtnStyle, padding: '4px 7px' }}
+              style={{ ...chipBtnStyle, padding: `${sz(4)}px ${sz(8)}px` }}
             >
               ×
             </button>
@@ -501,30 +537,32 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
           }}
           style={{
             background: 'rgba(14, 17, 24, 0.96)',
-            border: '1px solid rgba(100, 255, 218, 0.55)',
-            borderRadius: 10,
-            padding: '8px 10px',
+            border: `${compact ? 1.5 : 1}px solid rgba(100, 255, 218, 0.55)`,
+            borderRadius: sz(10),
+            padding: `${sz(8)}px ${sz(10)}px`,
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
+            gap: sz(6),
             boxShadow: '0 6px 20px rgba(0,0,0,0.6)',
           }}
         >
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>時刻 (ms)</span>
+          <span style={{ fontSize: sz(11.5), color: 'rgba(255,255,255,0.80)' }}>時刻 (ms)</span>
           <input
             type="text"
             inputMode="decimal"
             value={msInput}
             onChange={(e) => setMsInput(e.target.value)}
             style={{
-              width: 96,
+              width: sz(104),
+              minHeight: btnMinH,
               background: 'rgba(255,255,255,0.10)',
-              border: '1px solid rgba(255,255,255,0.28)',
-              borderRadius: 5,
+              border: `${compact ? 1.5 : 1}px solid rgba(255,255,255,0.28)`,
+              borderRadius: sz(5),
               color: '#ffffff',
-              padding: '4px 7px',
-              fontSize: 12,
+              padding: `${sz(4)}px ${sz(8)}px`,
+              fontSize: sz(12.5),
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              boxSizing: 'border-box',
             }}
           />
           <button
@@ -533,7 +571,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               ...chipBtnStyle,
               background: SwiftColors.panelBlue,
               borderColor: SwiftColors.panelBlue,
-              padding: '4px 9px',
+              padding: `${sz(4)}px ${sz(10)}px`,
             }}
           >
             OK
@@ -541,7 +579,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
           <button
             type="button"
             onClick={() => setPopover('none')}
-            style={{ ...chipBtnStyle, padding: '4px 7px' }}
+            style={{ ...chipBtnStyle, padding: `${sz(4)}px ${sz(8)}px` }}
           >
             ×
           </button>
@@ -557,30 +595,32 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
           }}
           style={{
             background: 'rgba(14, 17, 24, 0.96)',
-            border: '1px solid rgba(255, 215, 64, 0.55)',
-            borderRadius: 10,
-            padding: '8px 10px',
+            border: `${compact ? 1.5 : 1}px solid rgba(255, 215, 64, 0.55)`,
+            borderRadius: sz(10),
+            padding: `${sz(8)}px ${sz(10)}px`,
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
+            gap: sz(6),
             boxShadow: '0 6px 20px rgba(0,0,0,0.6)',
           }}
         >
-          <span style={{ fontSize: 11, color: '#ffe57f' }}>1個目の基準Beat</span>
+          <span style={{ fontSize: sz(11.5), color: '#ffe57f' }}>1個目の基準Beat</span>
           <input
             type="text"
             value={anchorInput}
             onChange={(e) => setAnchorInput(e.target.value)}
             placeholder="例: 0, 32, 16:1/2"
             style={{
-              width: 96,
+              width: sz(104),
+              minHeight: btnMinH,
               background: 'rgba(255,255,255,0.10)',
-              border: '1px solid rgba(255,255,255,0.28)',
-              borderRadius: 5,
+              border: `${compact ? 1.5 : 1}px solid rgba(255,255,255,0.28)`,
+              borderRadius: sz(5),
               color: '#ffffff',
-              padding: '4px 7px',
-              fontSize: 12,
+              padding: `${sz(4)}px ${sz(8)}px`,
+              fontSize: sz(12.5),
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              boxSizing: 'border-box',
             }}
           />
           <button
@@ -589,7 +629,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
               ...chipBtnStyle,
               background: SwiftColors.panelBlue,
               borderColor: SwiftColors.panelBlue,
-              padding: '4px 9px',
+              padding: `${sz(4)}px ${sz(10)}px`,
             }}
           >
             OK
@@ -597,7 +637,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState }> = ({ state }) =>
           <button
             type="button"
             onClick={() => setPopover('none')}
-            style={{ ...chipBtnStyle, padding: '4px 7px' }}
+            style={{ ...chipBtnStyle, padding: `${sz(4)}px ${sz(8)}px` }}
           >
             ×
           </button>

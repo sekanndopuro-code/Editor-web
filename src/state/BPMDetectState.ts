@@ -26,7 +26,7 @@ export interface BPMDetectWidthTarget {
   origW: number;
 }
 
-export type BPMDetectDragMode = 'idle' | 'moving' | 'pendingPanOrTap';
+export type BPMDetectDragMode = 'idle' | 'moving' | 'pendingTap';
 
 const MAX_UNDO_HISTORY = 60;
 

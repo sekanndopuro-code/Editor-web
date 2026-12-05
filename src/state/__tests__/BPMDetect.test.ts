@@ -211,21 +211,33 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     expect(times.some((t) => Math.abs(t - 4.1) < 1e-4)).toBe(true);
   });
 
-  it('UX 1–5: empty-space drag scrolls in Note tool, ms nudge, anchor edit, and rounded commit work', () => {
+  it('UX 1–5: Note tool drag does not scroll viewSec, remove drag-cancels, and ms nudge / anchor / rounded commit work', () => {
     const state = makeEditorState(120);
     state.clampChartRange = false;
     state.enterBPMDetectMode();
     state.bpmDetect.viewSec = 2.0;
 
-    // UX 1: Vertical drag on empty space scrolls viewSec instead of placing a marker
+    // Consistent with normal Edit mode: dragging empty space while Note tool is active
+    // does NOT scroll viewSec and does NOT place a marker.
     const size = { width: 400, height: 800 };
     const startPt = { x: 200, y: 400 };
-    const dragPt = { x: 200, y: 500 }; // +100px down -> +0.5s when visibleSec=4s, H=800
+    const dragPt = { x: 200, y: 500 };
     state.laneTouch(startPt, startPt, size, 'began');
     state.laneTouch(startPt, dragPt, size, 'changed');
     state.laneTouch(startPt, dragPt, size, 'ended');
     expect(state.bpmDetect.markers).toHaveLength(0);
-    expect(state.bpmDetect.viewSec).toBeCloseTo(2.5, 4);
+    expect(state.bpmDetect.viewSec).toBeCloseTo(2.0, 4);
+
+    // Sliding finger away in remove tool cancels deletion
+    const temp = state.addBPMDetectMarker(2.0, 128);
+    state.bpmDetect.tool = 'remove';
+    const g = state.geo(size.width, size.height);
+    const hitPt = { x: g.px(temp.x), y: g.py(2.0) - 7.5 * g.noteScale };
+    state.laneTouch(hitPt, { x: hitPt.x + 60, y: hitPt.y }, size, 'ended');
+    expect(state.bpmDetect.markers).toHaveLength(1);
+    state.laneTouch(hitPt, hitPt, size, 'ended');
+    expect(state.bpmDetect.markers).toHaveLength(0);
+    state.bpmDetect.tool = 'note';
 
     // Place 2 markers, nudge ms, edit anchor beat, and commit rounded BPM
     state.addBPMDetectMarker(10.0, 128);

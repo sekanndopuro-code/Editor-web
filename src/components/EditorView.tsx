@@ -960,7 +960,7 @@ const LaneView: React.FC<{
   wheelHandlerRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      if (state.bpmDetectMode || !state.laneToolActive) {
+      if (!state.laneToolActive) {
         const factor = Math.exp(-e.deltaY * 0.004);
         state.pinchZoom(state.bpmDetectMode ? state.bpmDetect.visibleSec : state.visibleBeats, factor);
       }
@@ -1181,7 +1181,7 @@ const LaneView: React.FC<{
             mt.eligible = false;
           }
 
-          if (activePointersRef.current.size >= 2 && (mt.eligible || state.bpmDetectMode || !state.laneToolActive)) {
+          if (activePointersRef.current.size >= 2 && (mt.eligible || !state.laneToolActive)) {
             if (pointerStateRef.current.session === 'tool') {
               state.cancelLaneTouch();
             } else if (
@@ -1202,7 +1202,7 @@ const LaneView: React.FC<{
               scrollOrigin: null,
             };
 
-            if (activePointersRef.current.size === 2 && (state.bpmDetectMode || !state.laneToolActive)) {
+            if (activePointersRef.current.size === 2 && !state.laneToolActive) {
               const pts = Array.from(activePointersRef.current.values());
               const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
               pinchRef.current = {
@@ -1248,7 +1248,7 @@ const LaneView: React.FC<{
             }
           }
 
-          if (pinchRef.current && activePointersRef.current.size === 2 && (state.bpmDetectMode || !state.laneToolActive)) {
+          if (pinchRef.current && activePointersRef.current.size === 2 && !state.laneToolActive) {
             const pts = Array.from(activePointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
             if (!pinchRef.current.active) {
@@ -1318,7 +1318,7 @@ const LaneView: React.FC<{
           designScale={designScale}
         />
       )}
-      {state.bpmDetectMode && <BPMDetectOverlay state={state} />}
+      {state.bpmDetectMode && <BPMDetectOverlay state={state} designScale={designScale} />}
     </div>
   );
 };

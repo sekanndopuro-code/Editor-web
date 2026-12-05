@@ -4401,8 +4401,6 @@ export class EditorState {
       }
       this.bpmDetect.bumpRevision();
       this.keyDirty = true;
-    } else if (this.bpmDetect.dragMode === 'pendingPanOrTap' && this.bpmDetect.dragMoved) {
-      this.bpmDetect.viewSec = this.bpmDetect.dragOrigScrollSec;
     }
     this.lassoPoints = [];
     this.bpmDetect.resetTransientTools();
@@ -4764,17 +4762,18 @@ export class EditorState {
     phase: LanePhase
   ): void {
     const g = this.geo(size.width, size.height);
+    const moved = Math.hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold;
     switch (this.bpmDetect.tool) {
       case 'lasso':
         this.bpmDetectLassoTouch(current, g, phase === 'ended');
         break;
       case 'selectRange':
-        if (phase === 'ended') {
+        if (phase === 'ended' && !moved) {
           this.bpmDetectRangeTap(current, g);
         }
         break;
       case 'remove':
-        if (phase === 'ended') {
+        if (phase === 'ended' && !moved) {
           const hitID = this.hitBPMDetectMarker(current, g);
           if (hitID) {
             const prevCalc = this.bpmDetect.computed();
@@ -4827,21 +4826,17 @@ export class EditorState {
           .map((m) => ({ id: m.id, origMs: m.timeMs, origX: m.x, origW: m.w }));
         this.emitUI();
       } else {
-        // UX 1: Empty space supports tap-to-place/deselect AND vertical drag-to-scroll!
-        this.bpmDetect.dragMode = 'pendingPanOrTap';
+        // Match normal Edit mode: empty space taps place/deselect without scrolling while a tool is active.
+        this.bpmDetect.dragMode = 'pendingTap';
       }
       return;
     }
 
     if (phase === 'changed') {
       const dist = Math.hypot(current.x - start.x, current.y - start.y);
-      if (dist > 6) this.bpmDetect.dragMoved = true;
+      if (dist > this.tapDragThreshold) this.bpmDetect.dragMoved = true;
 
-      if (this.bpmDetect.dragMode === 'pendingPanOrTap') {
-        if (!this.bpmDetect.dragMoved) return;
-        if (this.isPlaying) this.pause();
-        const dy = current.y - start.y;
-        this.setBPMDetectViewSec(this.bpmDetect.dragOrigScrollSec + dy / g.ppb);
+      if (this.bpmDetect.dragMode === 'pendingTap') {
         return;
       }
 
@@ -4922,7 +4917,7 @@ export class EditorState {
       return;
     }
 
-    if (mode === 'pendingPanOrTap' && !moved) {
+    if (mode === 'pendingTap' && !moved) {
       if (this.bpmDetect.selectedIDs.size > 0) {
         this.bpmDetect.selectedIDs = new Set();
         this.bpmDetect.bumpRevision();

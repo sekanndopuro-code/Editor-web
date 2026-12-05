@@ -384,8 +384,14 @@ export const TimeLabelRenderer = {
 
     const fs = state.compactLayout ? 33 : this.fontSize; // Renderers.swift :: TimeLabelRenderer.draw
     const pt = (this.pitch * fs) / this.fontSize;
-    this.vtext(ctx, state.timeString(state.totalSec), this.edgeInset, fs, pt);
-    this.vtext(ctx, state.timeString(state.currentSec()), size.height - this.edgeInset, fs, pt);
+    const insetFor = (s: string) => {
+      const halfSpan = ((Math.max(1, s.length) - 1) * pt + fs) * 0.5;
+      return Math.max(this.edgeInset, halfSpan + 10);
+    };
+    const topText = state.timeString(state.totalSec);
+    const botText = state.timeString(state.currentSec());
+    this.vtext(ctx, topText, insetFor(topText), fs, pt);
+    this.vtext(ctx, botText, size.height - insetFor(botText), fs, pt);
   },
 
   dot(ctx: CanvasRenderingContext2D, x: number, y: number): void {

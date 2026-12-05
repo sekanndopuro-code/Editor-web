@@ -1,7 +1,7 @@
 // WebGL2 renderer matching IPA's Metal SlideGameView.swift pipeline 1:1.
 // Works on both HTMLCanvasElement (main thread) and OffscreenCanvas (Web Worker).
-// Uses a 3-frame VBO ring with append-only per-frame sub-allocation to prevent
-// ANGLE/Metal GPU pipeline stalls when issuing multiple draw calls per frame.
+// Uses a 3-frame VBO ring with single-upload per-frame batching (zero mid-frame
+// bufferSubData calls between drawArrays) to prevent ANGLE/Metal pipeline stalls.
 import { FloatVertexBuffer } from './SlideGeometry';
 import type { LoadedSkinAtlas } from './SlideSkinAtlas';
 
@@ -10,13 +10,25 @@ export type BackgroundImageSource = ImageBitmap | HTMLImageElement;
 
 const RING_SIZE = 3;
 const INITIAL_VBO_BYTES = 262144; // 256 KB per ring slot
-const SOLID_STRIDE_BYTES = 24; // 6 floats
-const TEX_STRIDE_BYTES = 32; // 8 floats
+const SOLID_STRIDE_FLOATS = 6;
+const SOLID_STRIDE_BYTES = SOLID_STRIDE_FLOATS * 4; // 24 bytes
+const TEX_STRIDE_FLOATS = 8;
+const TEX_STRIDE_BYTES = TEX_STRIDE_FLOATS * 4; // 32 bytes
 
 interface VboRingSlot {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
   capacity: number; // bytes
+}
+
+interface QueuedDraw {
+  kind: 0 | 1; // 0 = solid, 1 = textured
+  proj: Float32Array;
+  useBgTex: boolean;
+  screenBlend: boolean;
+  opaque: boolean;
+  firstVertex: number;
+  vertexCount: number;
 }
 
 const SOLID_VS = `#version 300 es
@@ -139,8 +151,12 @@ export class SlideWebGLRenderer {
   private solidRing: VboRingSlot[];
   private texRing: VboRingSlot[];
   private ringSlot = 0;
-  private solidWriteBytes = 0;
-  private texWriteBytes = 0;
+
+  // Per-frame CPU staging buffers uploaded once in flushFrame() before any drawArrays
+  private readonly solidStage = new FloatVertexBuffer(16384);
+  private readonly texStage = new FloatVertexBuffer(16384);
+  private readonly drawQueue: QueuedDraw[] = [];
+  private drawCount = 0;
 
   private atlasTex: WebGLTexture | null = null;
   private atlasImageRef: ImageBitmap | HTMLImageElement | null = null;
@@ -149,7 +165,7 @@ export class SlideWebGLRenderer {
 
   // Cached WebGL pipeline state to avoid redundant driver calls per draw
   private activeProg: WebGLProgram | null = null;
-  private activeBlend: 0 | 1 | 2 = 0; // 1 = alpha, 2 = screen
+  private activeBlend: -1 | 0 | 1 | 2 = -1; // 0 = disabled (opaque), 1 = alpha, 2 = screen
   private activeVao: WebGLVertexArrayObject | null = null;
   private activeTex: WebGLTexture | null = null;
   private activeScreenMode = -1;
@@ -191,7 +207,6 @@ export class SlideWebGLRenderer {
 
     this.activeProg = this.texProg;
     gl.bindVertexArray(null);
-    gl.enable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
   }
@@ -227,12 +242,14 @@ export class SlideWebGLRenderer {
     if (!this.bgTex) this.bgTex = gl.createTexture();
     if (!this.bgTex) return;
     gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    // WebGL2 supports NPOT mipmaps natively; avoids texture-cache thrashing when downscaling large BGs
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.activeTex = this.bgTex;
     this.bgImageRef = img;
   }
@@ -240,8 +257,9 @@ export class SlideWebGLRenderer {
   beginFrame(pixelW: number, pixelH: number): void {
     const gl = this.gl;
     this.ringSlot = (this.ringSlot + 1) % RING_SIZE;
-    this.solidWriteBytes = 0;
-    this.texWriteBytes = 0;
+    this.solidStage.clear();
+    this.texStage.clear();
+    this.drawCount = 0;
     this.lastSolidProj = null;
     this.lastTexProj = null;
     gl.viewport(0, 0, pixelW, pixelH);
@@ -249,99 +267,162 @@ export class SlideWebGLRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
-  private uploadAppend(
-    slot: VboRingSlot,
-    buf: FloatVertexBuffer,
-    writeBytes: number
-  ): { byteOffset: number; nextWriteBytes: number } {
-    const gl = this.gl;
-    const byteLen = buf.count * 4;
-    const view = buf.data.subarray(0, buf.count);
-    gl.bindBuffer(gl.ARRAY_BUFFER, slot.vbo);
-    if (writeBytes + byteLen <= slot.capacity) {
-      gl.bufferSubData(gl.ARRAY_BUFFER, writeBytes, view);
-      return { byteOffset: writeBytes, nextWriteBytes: writeBytes + byteLen };
+  private pushDraw(
+    kind: 0 | 1,
+    proj: Float32Array,
+    useBgTex: boolean,
+    screenBlend: boolean,
+    opaque: boolean,
+    firstVertex: number,
+    vertexCount: number
+  ): void {
+    const idx = this.drawCount++;
+    if (idx < this.drawQueue.length) {
+      const cmd = this.drawQueue[idx];
+      cmd.kind = kind;
+      cmd.proj = proj;
+      cmd.useBgTex = useBgTex;
+      cmd.screenBlend = screenBlend;
+      cmd.opaque = opaque;
+      cmd.firstVertex = firstVertex;
+      cmd.vertexCount = vertexCount;
+    } else {
+      this.drawQueue.push({
+        kind,
+        proj,
+        useBgTex,
+        screenBlend,
+        opaque,
+        firstVertex,
+        vertexCount,
+      });
     }
-    // Grow & orphan buffer so prior draws in this frame keep their old GPU allocation
-    let nextCap = Math.max(slot.capacity * 2, INITIAL_VBO_BYTES);
-    while (nextCap < writeBytes + byteLen) nextCap *= 2;
-    gl.bufferData(gl.ARRAY_BUFFER, nextCap, gl.STREAM_DRAW);
-    slot.capacity = nextCap;
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
-    return { byteOffset: 0, nextWriteBytes: byteLen };
   }
 
-  drawSolid(buf: FloatVertexBuffer, proj: Float32Array): void {
+  drawSolid(buf: FloatVertexBuffer, proj: Float32Array, opaque = false): void {
     if (buf.count === 0) return;
-    const gl = this.gl;
-    const slot = this.solidRing[this.ringSlot];
-    if (this.activeBlend !== 1) {
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      this.activeBlend = 1;
-    }
-    if (this.activeProg !== this.solidProg) {
-      gl.useProgram(this.solidProg);
-      this.activeProg = this.solidProg;
-    }
-    if (this.lastSolidProj !== proj) {
-      gl.uniformMatrix4fv(this.solidProjLoc, false, proj);
-      this.lastSolidProj = proj;
-    }
-    if (this.activeVao !== slot.vao) {
-      gl.bindVertexArray(slot.vao);
-      this.activeVao = slot.vao;
-    }
-    const { byteOffset, nextWriteBytes } = this.uploadAppend(slot, buf, this.solidWriteBytes);
-    this.solidWriteBytes = nextWriteBytes;
-    gl.drawArrays(gl.TRIANGLES, byteOffset / SOLID_STRIDE_BYTES, buf.count / 6);
+    const firstVertex = this.solidStage.count / SOLID_STRIDE_FLOATS;
+    const vertexCount = buf.count / SOLID_STRIDE_FLOATS;
+    this.solidStage.append(buf);
+    this.pushDraw(0, proj, false, false, opaque, firstVertex, vertexCount);
   }
 
   drawTextured(
     buf: FloatVertexBuffer,
     proj: Float32Array,
     useBgTex: boolean,
-    screenBlend = false
+    screenBlend = false,
+    opaque = false
   ): void {
     if (buf.count === 0) return;
     const tex = useBgTex ? this.bgTex : this.atlasTex;
     if (!tex) return;
+    const firstVertex = this.texStage.count / TEX_STRIDE_FLOATS;
+    const vertexCount = buf.count / TEX_STRIDE_FLOATS;
+    this.texStage.append(buf);
+    this.pushDraw(1, proj, useBgTex, screenBlend, opaque, firstVertex, vertexCount);
+  }
+
+  private uploadWhole(slot: VboRingSlot, stage: FloatVertexBuffer): void {
+    if (stage.count === 0) return;
     const gl = this.gl;
-    const slot = this.texRing[this.ringSlot];
-    const wantBlend: 1 | 2 = screenBlend ? 2 : 1;
-    if (this.activeBlend !== wantBlend) {
-      if (screenBlend) {
+    const byteLen = stage.count * 4;
+    const view = stage.data.subarray(0, stage.count);
+    gl.bindBuffer(gl.ARRAY_BUFFER, slot.vbo);
+    if (byteLen <= slot.capacity) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
+      return;
+    }
+    let nextCap = Math.max(slot.capacity * 2, INITIAL_VBO_BYTES);
+    while (nextCap < byteLen) nextCap *= 2;
+    gl.bufferData(gl.ARRAY_BUFFER, nextCap, gl.STREAM_DRAW);
+    slot.capacity = nextCap;
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
+  }
+
+  private setBlendMode(mode: 0 | 1 | 2): void {
+    if (this.activeBlend === mode) return;
+    const gl = this.gl;
+    if (mode === 0) {
+      gl.disable(gl.BLEND);
+    } else {
+      if (this.activeBlend <= 0) {
+        gl.enable(gl.BLEND);
+      }
+      if (mode === 2) {
         // Exact Screen blend matching Metal texturedScreenPipeline:
         // RGB: src * 1 + dst * (1 - src) = src + dst - src*dst
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       } else {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
-      this.activeBlend = wantBlend;
     }
-    if (this.activeProg !== this.texProg) {
-      gl.useProgram(this.texProg);
-      this.activeProg = this.texProg;
+    this.activeBlend = mode;
+  }
+
+  /**
+   * Upload all staged solid + textured vertices in at most two VBO transfers,
+   * then issue all queued drawArrays calls without any mid-pass bufferSubData.
+   */
+  flushFrame(): void {
+    if (this.drawCount === 0) return;
+    const gl = this.gl;
+    const solidSlot = this.solidRing[this.ringSlot];
+    const texSlot = this.texRing[this.ringSlot];
+
+    // Upload both buffers once before issuing any draw calls in this frame
+    if (this.solidStage.count > 0) {
+      this.uploadWhole(solidSlot, this.solidStage);
     }
-    if (this.lastTexProj !== proj) {
-      gl.uniformMatrix4fv(this.texProjLoc, false, proj);
-      this.lastTexProj = proj;
+    if (this.texStage.count > 0) {
+      this.uploadWhole(texSlot, this.texStage);
     }
-    const wantScreen = screenBlend ? 1 : 0;
-    if (this.activeScreenMode !== wantScreen) {
-      gl.uniform1i(this.texScreenLoc, wantScreen);
-      this.activeScreenMode = wantScreen;
+
+    for (let i = 0; i < this.drawCount; i++) {
+      const cmd = this.drawQueue[i];
+      if (cmd.kind === 0) {
+        this.setBlendMode(cmd.opaque ? 0 : 1);
+        if (this.activeProg !== this.solidProg) {
+          gl.useProgram(this.solidProg);
+          this.activeProg = this.solidProg;
+        }
+        if (this.lastSolidProj !== cmd.proj) {
+          gl.uniformMatrix4fv(this.solidProjLoc, false, cmd.proj);
+          this.lastSolidProj = cmd.proj;
+        }
+        if (this.activeVao !== solidSlot.vao) {
+          gl.bindVertexArray(solidSlot.vao);
+          this.activeVao = solidSlot.vao;
+        }
+        gl.drawArrays(gl.TRIANGLES, cmd.firstVertex, cmd.vertexCount);
+      } else {
+        const tex = cmd.useBgTex ? this.bgTex : this.atlasTex;
+        if (!tex) continue;
+        this.setBlendMode(cmd.opaque ? 0 : cmd.screenBlend ? 2 : 1);
+        if (this.activeProg !== this.texProg) {
+          gl.useProgram(this.texProg);
+          this.activeProg = this.texProg;
+        }
+        if (this.lastTexProj !== cmd.proj) {
+          gl.uniformMatrix4fv(this.texProjLoc, false, cmd.proj);
+          this.lastTexProj = cmd.proj;
+        }
+        const wantScreen = cmd.screenBlend ? 1 : 0;
+        if (this.activeScreenMode !== wantScreen) {
+          gl.uniform1i(this.texScreenLoc, wantScreen);
+          this.activeScreenMode = wantScreen;
+        }
+        if (this.activeTex !== tex) {
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          this.activeTex = tex;
+        }
+        if (this.activeVao !== texSlot.vao) {
+          gl.bindVertexArray(texSlot.vao);
+          this.activeVao = texSlot.vao;
+        }
+        gl.drawArrays(gl.TRIANGLES, cmd.firstVertex, cmd.vertexCount);
+      }
     }
-    if (this.activeTex !== tex) {
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      this.activeTex = tex;
-    }
-    if (this.activeVao !== slot.vao) {
-      gl.bindVertexArray(slot.vao);
-      this.activeVao = slot.vao;
-    }
-    const { byteOffset, nextWriteBytes } = this.uploadAppend(slot, buf, this.texWriteBytes);
-    this.texWriteBytes = nextWriteBytes;
-    gl.drawArrays(gl.TRIANGLES, byteOffset / TEX_STRIDE_BYTES, buf.count / 8);
   }
 
   dispose(): void {
@@ -360,6 +441,8 @@ export class SlideWebGLRenderer {
     gl.deleteProgram(this.texProg);
     this.solidRing = [];
     this.texRing = [];
+    this.drawQueue.length = 0;
+    this.drawCount = 0;
     this.atlasTex = null;
     this.bgTex = null;
     this.atlasImageRef = null;

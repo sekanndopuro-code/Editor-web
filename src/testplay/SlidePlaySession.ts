@@ -410,12 +410,10 @@ export class SlidePlaySession {
         v0 = (1 - keep) * 0.5;
         v1 = 1 - v0;
       }
-      this.bgBuf.pushTexturedQuad(0, 0, cssW, cssH, u0, v0, u1, v1, 1, 1, 1, 1);
-      this.renderer.drawTextured(this.bgBuf, ortho2D, true, false);
-      if (this.bgDim > 0.001) {
-        this.flatSolidBuf.pushSolidRect(0, 0, cssW, cssH, 0, 0, 0, this.bgDim);
-        this.renderer.drawSolid(this.flatSolidBuf, ortho2D);
-      }
+      // Apply bgDim directly via vertex tint in a single opaque pass (saves 1 full-screen alpha-blend pass)
+      const bgShade = Math.max(0, Math.min(1, 1 - this.bgDim));
+      this.bgBuf.pushTexturedQuad(0, 0, cssW, cssH, u0, v0, u1, v1, bgShade, bgShade, bgShade, 1);
+      this.renderer.drawTextured(this.bgBuf, ortho2D, true, false, true);
     }
 
     // 2a) 3D Field dark backdrop (#09090C, a = 217/255)
@@ -785,6 +783,8 @@ export class SlidePlaySession {
       }
       this.renderer.drawSolid(this.flatSolidBuf, ortho2D);
     }
+
+    this.renderer.flushFrame();
   }
 
   dispose(): void {

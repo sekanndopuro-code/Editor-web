@@ -32,11 +32,19 @@ export interface TestPlayLaunch {
 
 interface SessionSettings extends SlideSessionSettings {
   offsetMs: number;
+  /** 0 = follow editor renderDprCap; >0 = TestPlay-specific DPR cap (e.g. 1.0 / 1.25 / 1.5) */
+  renderScale: number;
 }
 
 const SPEED_MIN = 1;
 const SPEED_MAX = 30;
 const PLAYBACK_RATES = [1, 0.75, 0.5, 0.25] as const;
+const RENDER_SCALE_OPTIONS = [
+  { value: 1, label: '1.0x' },
+  { value: 1.25, label: '1.25x' },
+  { value: 1.5, label: '1.5x' },
+  { value: 0, label: '標準' },
+] as const;
 const COUNT_IN_SEC = 0.0;
 
 export function computeTestPlayOffsetSec(
@@ -103,6 +111,7 @@ function loadInitialSession(): SessionSettings {
     hitSound: readBool('slide.hitSound', true),
     autoPlay: readBool('slide.autoPlay', false),
     offsetMs: Math.round(readNum('slide.offset', 0, -300, 300)),
+    renderScale: readNum('slide.renderScale', 0, 0, 2),
   };
 }
 
@@ -150,6 +159,8 @@ const TestPlayScreen: React.FC<{
   pausedRef.current = paused;
   const pauseMenuHiddenRef = useRef(pauseMenuHidden);
   pauseMenuHiddenRef.current = pauseMenuHidden;
+  const finishedRef = useRef(finished);
+  finishedRef.current = finished;
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
 
@@ -293,7 +304,18 @@ const TestPlayScreen: React.FC<{
         settingsRef.current = next;
         const storeKey = key === 'offsetMs' ? 'slide.offset' : `slide.${key}`;
         writeSetting(storeKey, value);
-        if (key !== 'offsetMs') {
+        if (key === 'renderScale') {
+          const rect = canvasRectRef.current;
+          const cap = (value as number) > 0 ? (value as number) : launch.renderDprCap;
+          const dpr = Math.min(window.devicePixelRatio || 1, cap);
+          postToWorker({
+            type: 'resize',
+            cssW: rect.width,
+            cssH: rect.height,
+            dpr,
+          });
+          requestFallbackFrameRef.current?.();
+        } else if (key !== 'offsetMs') {
           const partial: Partial<SlideSessionSettings> = { [key]: value };
           postToWorker({ type: 'settings', partial });
           fallbackSessionRef.current?.updateSettings(partial);
@@ -306,7 +328,7 @@ const TestPlayScreen: React.FC<{
         return next;
       });
     },
-    [getChartSec, postToWorker]
+    [getChartSec, launch.renderDprCap, postToWorker]
   );
 
   const beginAt = useCallback(
@@ -461,7 +483,8 @@ const TestPlayScreen: React.FC<{
       const cssW = Math.max(1, r.width || window.innerWidth);
       const cssH = Math.max(1, r.height || window.innerHeight);
       canvasRectRef.current = { left: r.left, top: r.top, width: cssW, height: cssH };
-      const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
+      const cap = settingsRef.current.renderScale > 0 ? settingsRef.current.renderScale : launch.renderDprCap;
+      const dpr = Math.min(window.devicePixelRatio || 1, cap);
       return { cssW, cssH, dpr };
     };
 
@@ -498,7 +521,8 @@ const TestPlayScreen: React.FC<{
           const wall = nowHostSec();
           const chartSec = runningRef.current ? getChartSec(wall) : pausedChartSecRef.current;
           const rect = canvasRectRef.current;
-          const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
+          const cap = settingsRef.current.renderScale > 0 ? settingsRef.current.renderScale : launch.renderDprCap;
+          const dpr = Math.min(window.devicePixelRatio || 1, cap);
           s.renderFrame(wall, chartSec * 1000, runningRef.current, rect.width, rect.height, dpr);
           if (runningRef.current && !s.isIdleAfterFinish(wall)) {
             fallbackRafRef.current = requestAnimationFrame(tick);
@@ -713,14 +737,17 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch, forceFallback, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
-  // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls)
+  // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls).
+  // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const target = containerRef.current ?? canvasRef.current;
+    if (!target) return;
 
     const activeIds = new Set<number>();
     const pendingMoves = new Map<number, { id: number; x: number; y: number; width: number; nowMs: number }>();
     let moveFlushRaf = 0;
+
+    const clampCoord = (v: number, max: number): number => (v < 0 ? 0 : v > max ? max : v);
 
     const isPauseHit = (x: number, y: number, h: number): boolean => {
       const u = h / SlidePlane.planeHeight;
@@ -748,8 +775,29 @@ const TestPlayScreen: React.FC<{
     const dispatchImmediate = (phase: 0 | 2, id: number, x: number, y: number, width: number) => {
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
-      pendingMoves.delete(id);
       const wall = nowHostSec();
+      // Preserve any queued move right before pointerup so fast flicks/wipes are not lost on 60Hz screens
+      if (phase === 2) {
+        const queued = pendingMoves.get(id);
+        if (queued) {
+          pendingMoves.delete(id);
+          if (workerRef.current) {
+            workerRef.current.postMessage({
+              type: 'pointer',
+              phase: 1,
+              id: queued.id,
+              x: queued.x,
+              y: queued.y,
+              width: queued.width,
+              nowMs: queued.nowMs,
+            } satisfies TestPlayWorkerInMsg);
+          } else {
+            fallbackSessionRef.current?.handlePointer(1, queued.id, queued.x, queued.y, queued.width, queued.nowMs, wall);
+          }
+        }
+      } else {
+        pendingMoves.delete(id);
+      }
       const nowMs = auto ? 0 : getChartSec(wall) * 1000;
       if (workerRef.current) {
         workerRef.current.postMessage({
@@ -767,21 +815,24 @@ const TestPlayScreen: React.FC<{
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (loadingRef.current) return;
+      if (loadingRef.current || finishedRef.current) return;
+      if (e.target instanceof Element && e.target.closest('button, input, label')) return;
       const rect = canvasRectRef.current;
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const rawX = e.clientX - rect.left;
+      const rawY = e.clientY - rect.top;
       if (pausedRef.current) {
-        if (pauseMenuHiddenRef.current && isPauseHit(x, y, rect.height)) {
+        if (pauseMenuHiddenRef.current && isPauseHit(rawX, rawY, rect.height)) {
           showPauseMenu();
         }
         return;
       }
       launch.audio?.nudgeFromUserGesture();
-      if (isPauseHit(x, y, rect.height)) {
+      if (isPauseHit(rawX, rawY, rect.height)) {
         pauseGame();
         return;
       }
+      const x = clampCoord(rawX, rect.width);
+      const y = clampCoord(rawY, rect.height);
       activeIds.add(e.pointerId);
       dispatchImmediate(0, e.pointerId, x, y, rect.width);
     };
@@ -794,8 +845,8 @@ const TestPlayScreen: React.FC<{
       const nowMs = auto ? 0 : getChartSec(nowHostSec()) * 1000;
       pendingMoves.set(e.pointerId, {
         id: e.pointerId,
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: clampCoord(e.clientX - rect.left, rect.width),
+        y: clampCoord(e.clientY - rect.top, rect.height),
         width: rect.width,
         nowMs,
       });
@@ -807,10 +858,16 @@ const TestPlayScreen: React.FC<{
     const onPointerEnd = (e: PointerEvent) => {
       if (!activeIds.delete(e.pointerId)) return;
       const rect = canvasRectRef.current;
-      dispatchImmediate(2, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, rect.width);
+      dispatchImmediate(
+        2,
+        e.pointerId,
+        clampCoord(e.clientX - rect.left, rect.width),
+        clampCoord(e.clientY - rect.top, rect.height),
+        rect.width
+      );
     };
 
-    canvas.addEventListener('pointerdown', onPointerDown, { passive: true });
+    target.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerEnd, { passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { passive: true });
@@ -822,7 +879,7 @@ const TestPlayScreen: React.FC<{
       }
       pendingMoves.clear();
       activeIds.clear();
-      canvas.removeEventListener('pointerdown', onPointerDown);
+      target.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
@@ -1092,6 +1149,35 @@ const TestPlayScreen: React.FC<{
                     onChange={(e) => updateSetting('speedN', Number(e.target.value))}
                     style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
                   />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 4 : 6 }}>
+                  <div style={{ fontSize: compactPause ? 13 : 15 }}>描画解像度 (軽量化)</div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {RENDER_SCALE_OPTIONS.map((opt) => {
+                      const active = Math.abs(settings.renderScale - opt.value) < 0.01;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => updateSetting('renderScale', opt.value)}
+                          style={{
+                            flex: 1,
+                            height: compactPause ? 30 : 34,
+                            borderRadius: 8,
+                            border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
+                            background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
+                            color: active ? SwiftColors.panelBlue : '#ffffff',
+                            fontSize: compactPause ? 12 : 14,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

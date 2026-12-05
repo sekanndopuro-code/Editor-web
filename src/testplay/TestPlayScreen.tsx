@@ -36,7 +36,15 @@ interface SessionSettings extends SlideSessionSettings {
 const SPEED_MIN = 1;
 const SPEED_MAX = 30;
 const PLAYBACK_RATES = [1, 0.75, 0.5, 0.25] as const;
-const COUNT_IN_SEC = 2.0;
+const COUNT_IN_SEC = 0.0;
+
+export function computeTestPlayOffsetSec(
+  chartOffsetSec: number,
+  userOffsetMs: number,
+  playbackRate: number
+): number {
+  return chartOffsetSec + (userOffsetMs / 1000.0) * playbackRate;
+}
 const AUTO_SE_LOOKAHEAD_SEC = 0.35;
 const CLOCK_SYNC_INTERVAL_MS = 100;
 
@@ -95,6 +103,11 @@ const TestPlayScreen: React.FC<{
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [finished, setFinished] = useState<SlideFinishSummary | null>(null);
   const [settings, setSettings] = useState<SessionSettings>(loadInitialSession);
+  const [forceFallback, setForceFallback] = useState(false);
+
+  useEffect(() => {
+    setForceFallback(false);
+  }, [launch.id]);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -258,14 +271,14 @@ const TestPlayScreen: React.FC<{
         return next;
       });
     },
-    [postToWorker]
+    [getChartSec, postToWorker]
   );
 
   const beginAt = useCallback(
     (chartSec: number) => {
       KeySound.shared.prepare();
       const audio = launch.audio;
-      const offsetTotal = launch.playable.offsetSec + settingsRef.current.offsetMs / 1000.0;
+      const offsetTotal = computeTestPlayOffsetSec(launch.playable.offsetSec, settingsRef.current.offsetMs, playbackRateRef.current);
       if (audio) {
         audio.setRate(playbackRateRef.current);
         audio.begin(chartSec, offsetTotal);
@@ -307,6 +320,9 @@ const TestPlayScreen: React.FC<{
       playbackRateRef.current = rate;
       setPlaybackRate(rate);
       launch.audio?.setRate(rate);
+      if (rate < 0.999) {
+        launch.audio?.prewarmStretchWorker();
+      }
     },
     [launch.audio]
   );
@@ -466,6 +482,7 @@ const TestPlayScreen: React.FC<{
 
     const vp = getViewport();
     const canTransfer =
+      !forceFallback &&
       typeof canvas.transferControlToOffscreen === 'function' &&
       typeof Worker === 'function' &&
       !transferredCanvases.has(canvas);
@@ -490,6 +507,7 @@ const TestPlayScreen: React.FC<{
           } else if (msg.type === 'initError') {
             worker?.terminate();
             workerRef.current = null;
+            setForceFallback(true);
           }
         };
 
@@ -551,6 +569,19 @@ const TestPlayScreen: React.FC<{
     const screenOrient = typeof screen !== 'undefined' ? screen.orientation : undefined;
     screenOrient?.addEventListener?.('change', onOrientationChange);
 
+    const audio = launch.audio;
+    const onClockRebase = () => {
+      if (!alive || !runningRef.current) return;
+      if (workerRef.current) {
+        syncWorkerClock(true);
+      }
+      scheduleAutoPlayKeySounds();
+      requestFallbackFrameRef.current?.();
+    };
+    if (audio) {
+      audio.onClockRebase = onClockRebase;
+    }
+
     // Start playback + 100ms audio anchor refresh, Worker clock resync & AutoPlay SE lookahead
     setFinished(null);
     beginAt(launch.startSec - COUNT_IN_SEC);
@@ -580,6 +611,9 @@ const TestPlayScreen: React.FC<{
       screenOrient?.removeEventListener?.('change', onOrientationChange);
       document.removeEventListener('visibilitychange', onVisibility);
       runningRef.current = false;
+      if (audio && audio.onClockRebase === onClockRebase) {
+        audio.onClockRebase = null;
+      }
       launch.audio?.halt();
       KeySound.shared.cancelScheduled();
 
@@ -600,7 +634,7 @@ const TestPlayScreen: React.FC<{
       fallbackSessionRef.current?.dispose();
       fallbackSessionRef.current = null;
     };
-  }, [launch, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
+  }, [launch, forceFallback, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
   // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls)
   useEffect(() => {
@@ -702,7 +736,7 @@ const TestPlayScreen: React.FC<{
       }}
     >
       <canvas
-        key={launch.id}
+        key={`${launch.id}-${forceFallback ? 'fb' : 'w'}`}
         ref={canvasRef}
         style={{
           display: 'block',
@@ -954,7 +988,7 @@ const TestPlayScreen: React.FC<{
                 style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
               />
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
-                ＋で音に対してノーツが遅く、−で早くなります (±300)
+                ＋で音に対してノーツが早く、−で遅くなります (±300)
               </div>
             </div>
 

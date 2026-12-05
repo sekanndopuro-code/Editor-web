@@ -5,6 +5,7 @@ import { EditorState } from '../../state/EditorState';
 import { buildPlayableSlideChart } from '../SlideChartBuilder';
 import { SlideEngine } from '../SlideCore';
 import { SlidePlane } from '../SlideLayout';
+import { computeTestPlayOffsetSec } from '../TestPlayScreen';
 
 function makeTestChartData(): ChartData {
   const chart = new EditorState().chart;
@@ -75,5 +76,13 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     const p = plane.screen(plane.fieldWidth * 0.5, 0);
     expect(p.x).toBeCloseTo(512, 1);
     expect(p.y / 768).toBeCloseTo(SlidePlane.judgeY, 2);
+  });
+
+  it('scales user offset by playbackRate so wall-clock offset stays constant in slow mode', () => {
+    // chart.offset = 0.2s (song-time), userOffsetMs = +80ms (wall-clock)
+    expect(computeTestPlayOffsetSec(0.2, 80, 1.0)).toBeCloseTo(0.28, 6);
+    expect(computeTestPlayOffsetSec(0.2, 80, 0.5)).toBeCloseTo(0.24, 6);
+    expect(computeTestPlayOffsetSec(0.2, 80, 0.25)).toBeCloseTo(0.22, 6);
+    expect(computeTestPlayOffsetSec(0.2, -60, 0.5)).toBeCloseTo(0.17, 6);
   });
 });

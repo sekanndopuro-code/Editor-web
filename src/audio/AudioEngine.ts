@@ -372,6 +372,7 @@ export class GameAudio {
   private clockVerified = false;
   private clockRecovered = false;
   private _launchSeq = 0;
+  onClockRebase: (() => void) | null = null;
 
   // Worker streaming & rapid-switch debouncing (rate < 1.0).
   // Lazily initialized on first rate < 1.0 playback to avoid doubling PCM RAM on iPad Safari.
@@ -844,6 +845,7 @@ export class GameAudio {
     this.refreshHostClock();
 
     if (this.rate >= 0.999) {
+      this.onClockRebase?.();
       this.lastBeginWarm = true;
       if (songBuf) {
         const src = this.ctx.createBufferSource();
@@ -932,6 +934,7 @@ export class GameAudio {
 
     this.workerWarmed = true;
 
+    let clockRebased = false;
     if (this.waitingFirstChunk) {
       this.waitingFirstChunk = false;
       const startCtxTime = this.ctx.currentTime + 0.05;
@@ -943,6 +946,8 @@ export class GameAudio {
           : startCtxTime + -this.pendingSongTime / this.rate;
       this.totalStretchedFrames = 0;
       this.nextChunkCtxTime = this.stretchOriginCtxTime;
+      this._launchSeq += 1;
+      clockRebased = true;
     }
 
     if (msg.frames > 0) {
@@ -954,6 +959,9 @@ export class GameAudio {
         this.anchorCtxTime += shift;
         this.stretchOriginCtxTime += shift;
         this.nextChunkCtxTime += shift;
+        this.refreshHostClock();
+        this._launchSeq += 1;
+        clockRebased = true;
       }
 
       const buf = this.ctx.createBuffer(2, msg.frames, ctxRate);
@@ -988,6 +996,9 @@ export class GameAudio {
 
     if (msg.eof) {
       this.streamEOF = true;
+    }
+    if (clockRebased) {
+      this.onClockRebase?.();
     }
   }
 

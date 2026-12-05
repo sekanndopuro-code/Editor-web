@@ -2049,7 +2049,12 @@ export class EditorState {
       return;
     }
     this.prepareEngineAudio();
-    const startSec = fromBeginning ? 0 : Math.max(0, this.timeMap.secAtBeat(this.viewBeat));
+    const firstNoteSec = (playable.slide.notes[0]?.startMs ?? 0) / 1000.0;
+    const startSec = fromBeginning
+      ? this.engineAudio
+        ? Math.min(0, playable.offsetSec, firstNoteSec)
+        : Math.min(0, firstNoteSec)
+      : Math.max(0, this.timeMap.secAtBeat(this.viewBeat));
     const skipBeforeMs = fromBeginning ? null : Math.round(startSec * 1000);
     this.testLaunch = {
       id: ++this.testLaunchSeq,

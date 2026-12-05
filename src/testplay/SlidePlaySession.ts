@@ -441,8 +441,7 @@ export class SlidePlaySession {
           if (i - 1 === this.drawHead && note.judged) this.drawHead += 1;
           continue;
         }
-        const rawY = dist * scale;
-        const y = !this.settings.autoPlay && rawY < 0 && this.engine.isTouchCovering(note) ? 0.0 : rawY;
+        const y = dist * scale;
         if (y >= -80 && y <= 1080 + 80 && atlas && note1Frame) {
           this.wipeBuf.pushAtlas3SliceNote(
             note1Frame,

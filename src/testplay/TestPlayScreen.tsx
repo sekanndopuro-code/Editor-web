@@ -121,6 +121,9 @@ const TestPlayScreen: React.FC<{
   const [finished, setFinished] = useState<SlideFinishSummary | null>(null);
   const [settings, setSettings] = useState<SessionSettings>(loadInitialSession);
   const [forceFallback, setForceFallback] = useState(false);
+  const [compactPause, setCompactPause] = useState(
+    () => typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight
+  );
 
   useEffect(() => {
     setForceFallback(false);
@@ -622,6 +625,7 @@ const TestPlayScreen: React.FC<{
     let orientRaf = 0;
     const syncResize = () => {
       const next = getViewport();
+      setCompactPause(next.cssH <= 500 && next.cssW > next.cssH);
       workerRef.current?.postMessage({
         type: 'resize',
         cssW: next.cssW,
@@ -960,231 +964,280 @@ const TestPlayScreen: React.FC<{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
-            paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
-            paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
-            paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
-            overflowY: 'auto',
+            paddingTop: compactPause ? 'max(8px, env(safe-area-inset-top, 0px))' : 'max(16px, env(safe-area-inset-top, 0px))',
+            paddingRight: compactPause ? 'max(12px, env(safe-area-inset-right, 0px))' : 'max(16px, env(safe-area-inset-right, 0px))',
+            paddingBottom: compactPause ? 'max(8px, env(safe-area-inset-bottom, 0px))' : 'max(16px, env(safe-area-inset-bottom, 0px))',
+            paddingLeft: compactPause ? 'max(12px, env(safe-area-inset-left, 0px))' : 'max(16px, env(safe-area-inset-left, 0px))',
+            overflow: compactPause ? 'hidden' : 'auto',
           }}
         >
           <div
             style={{
               width: '100%',
-              maxWidth: 460,
+              maxWidth: compactPause ? 720 : 460,
               backgroundColor: '#212124',
-              borderRadius: 20,
-              padding: 24,
+              borderRadius: compactPause ? 16 : 20,
+              padding: compactPause ? '12px 16px' : 24,
               color: '#ffffff',
               fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
               display: 'flex',
               flexDirection: 'column',
-              gap: 16,
+              gap: compactPause ? 10 : 16,
               boxSizing: 'border-box',
             }}
           >
-            <div style={{ fontSize: 24, fontWeight: 700, textAlign: 'center' }}>PAUSE</div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={settings.hitSound}
-                onChange={(e) => updateSetting('hitSound', e.target.checked)}
-                style={{ width: 22, height: 22, accentColor: SwiftColors.panelBlue }}
-              />
-              <span>ヒット音</span>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={settings.autoPlay}
-                onChange={(e) => updateSetting('autoPlay', e.target.checked)}
-                style={{ width: 22, height: 22, accentColor: SwiftColors.panelBlue }}
-              />
-              <span>オートプレイ</span>
-            </label>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 15 }}>再生速度 (倍速)</div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {PLAYBACK_RATES.map((rate) => {
-                  const active = playbackRate === rate;
-                  return (
-                    <button
-                      key={rate}
-                      type="button"
-                      onClick={() => selectPlaybackRate(rate)}
-                      style={{
-                        flex: 1,
-                        height: 36,
-                        borderRadius: 8,
-                        border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
-                        background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
-                        color: active ? SwiftColors.panelBlue : '#ffffff',
-                        fontSize: 15,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {rate}
-                    </button>
-                  );
-                })}
+            {compactPause ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div style={{ fontSize: 18, fontWeight: 700 }}>PAUSE</div>
+                <button
+                  type="button"
+                  onClick={hidePauseMenu}
+                  style={{
+                    height: 30,
+                    padding: '0 12px',
+                    borderRadius: 8,
+                    border: '1.5px solid rgba(255,255,255,0.35)',
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#ffffff',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ウィンドウを非表示
+                </button>
               </div>
-            </div>
+            ) : (
+              <div style={{ fontSize: 24, fontWeight: 700, textAlign: 'center' }}>PAUSE</div>
+            )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
-                <span>スクロール速度</span>
-                <span style={{ fontFamily: 'ui-monospace, Menlo, monospace', color: SwiftColors.panelBlue }}>
-                  {settings.speedN} (×{Math.exp(settings.speedN * 0.05).toFixed(2)})
-                </span>
-              </div>
-              <input
-                type="range"
-                min={SPEED_MIN}
-                max={SPEED_MAX}
-                step={1}
-                value={settings.speedN}
-                onChange={(e) => updateSetting('speedN', Number(e.target.value))}
-                style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
-              />
-            </div>
+            <div
+              style={
+                compactPause
+                  ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start' }
+                  : { display: 'flex', flexDirection: 'column', gap: 16 }
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 10 : 16 }}>
+                <div
+                  style={
+                    compactPause
+                      ? { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }
+                      : { display: 'flex', flexDirection: 'column', gap: 16 }
+                  }
+                >
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: compactPause ? 14 : 17, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={settings.hitSound}
+                      onChange={(e) => updateSetting('hitSound', e.target.checked)}
+                      style={{ width: compactPause ? 18 : 22, height: compactPause ? 18 : 22, accentColor: SwiftColors.panelBlue }}
+                    />
+                    <span>ヒット音</span>
+                  </label>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 15 }}>判定レベル</div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {[0, 1, 2, 3, 4].map((lv) => {
-                  const active = settings.judgeLevel === lv;
-                  return (
-                    <button
-                      key={lv}
-                      type="button"
-                      onClick={() => updateSetting('judgeLevel', lv)}
-                      style={{
-                        flex: 1,
-                        height: 36,
-                        borderRadius: 8,
-                        border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
-                        background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
-                        color: active ? SwiftColors.panelBlue : '#ffffff',
-                        fontSize: 15,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {lv}
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
-                0 = ゆるい (×0.78) 〜 2 = 標準 〜 4 = きびしい (×1.20)
-              </div>
-            </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: compactPause ? 14 : 17, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={settings.autoPlay}
+                      onChange={(e) => updateSetting('autoPlay', e.target.checked)}
+                      style={{ width: compactPause ? 18 : 22, height: compactPause ? 18 : 22, accentColor: SwiftColors.panelBlue }}
+                    />
+                    <span>オートプレイ</span>
+                  </label>
+                </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 15 }}>
-                <span>オフセット (ms)</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 4 : 6 }}>
+                  <div style={{ fontSize: compactPause ? 13 : 15 }}>再生速度 (倍速)</div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {PLAYBACK_RATES.map((rate) => {
+                      const active = playbackRate === rate;
+                      return (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => selectPlaybackRate(rate)}
+                          style={{
+                            flex: 1,
+                            height: compactPause ? 30 : 36,
+                            borderRadius: 8,
+                            border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
+                            background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
+                            color: active ? SwiftColors.panelBlue : '#ffffff',
+                            fontSize: compactPause ? 13 : 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {rate}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 4 : 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: compactPause ? 13 : 15 }}>
+                    <span>スクロール速度</span>
+                    <span style={{ fontFamily: 'ui-monospace, Menlo, monospace', color: SwiftColors.panelBlue }}>
+                      {settings.speedN} (×{Math.exp(settings.speedN * 0.05).toFixed(2)})
+                    </span>
+                  </div>
                   <input
-                    type="number"
+                    type="range"
+                    min={SPEED_MIN}
+                    max={SPEED_MAX}
+                    step={1}
+                    value={settings.speedN}
+                    onChange={(e) => updateSetting('speedN', Number(e.target.value))}
+                    style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 10 : 16 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 4 : 6 }}>
+                  <div style={{ fontSize: compactPause ? 13 : 15 }}>判定レベル</div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {[0, 1, 2, 3, 4].map((lv) => {
+                      const active = settings.judgeLevel === lv;
+                      return (
+                        <button
+                          key={lv}
+                          type="button"
+                          onClick={() => updateSetting('judgeLevel', lv)}
+                          style={{
+                            flex: 1,
+                            height: compactPause ? 30 : 36,
+                            borderRadius: 8,
+                            border: `1.5px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.3)'}`,
+                            background: active ? 'rgba(0, 165, 224, 0.2)' : 'transparent',
+                            color: active ? SwiftColors.panelBlue : '#ffffff',
+                            fontSize: compactPause ? 13 : 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {lv}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!compactPause && (
+                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
+                      0 = ゆるい (×0.78) 〜 2 = 標準 〜 4 = きびしい (×1.20)
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: compactPause ? 4 : 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: compactPause ? 13 : 15 }}>
+                    <span>オフセット (ms)</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="number"
+                        min={-300}
+                        max={300}
+                        step={1}
+                        value={settings.offsetMs}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) {
+                            updateSetting('offsetMs', Math.min(Math.max(Math.round(v), -300), 300));
+                          }
+                        }}
+                        style={{
+                          width: compactPause ? 66 : 78,
+                          height: compactPause ? 26 : 30,
+                          borderRadius: 6,
+                          border: '1px solid rgba(255,255,255,0.3)',
+                          background: 'rgba(255,255,255,0.08)',
+                          color: SwiftColors.panelBlue,
+                          fontFamily: 'ui-monospace, Menlo, monospace',
+                          fontSize: compactPause ? 13 : 15,
+                          fontWeight: 600,
+                          textAlign: 'right',
+                          padding: '0 6px',
+                        }}
+                      />
+                      <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)' }}>ms</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
                     min={-300}
                     max={300}
                     step={1}
                     value={settings.offsetMs}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) {
-                        updateSetting('offsetMs', Math.min(Math.max(Math.round(v), -300), 300));
-                      }
-                    }}
-                    style={{
-                      width: 78,
-                      height: 30,
-                      borderRadius: 6,
-                      border: '1px solid rgba(255,255,255,0.3)',
-                      background: 'rgba(255,255,255,0.08)',
-                      color: SwiftColors.panelBlue,
-                      fontFamily: 'ui-monospace, Menlo, monospace',
-                      fontSize: 15,
-                      fontWeight: 600,
-                      textAlign: 'right',
-                      padding: '0 8px',
-                    }}
+                    onChange={(e) => updateSetting('offsetMs', Number(e.target.value))}
+                    style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
                   />
-                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.7)' }}>ms</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {([-5, -1, 1, 5] as const).map((delta) => (
+                      <button
+                        key={delta}
+                        type="button"
+                        onClick={() =>
+                          updateSetting('offsetMs', Math.min(Math.max(settings.offsetMs + delta, -300), 300))
+                        }
+                        style={{
+                          flex: 1,
+                          height: compactPause ? 28 : 32,
+                          borderRadius: 7,
+                          border: '1px solid rgba(255,255,255,0.3)',
+                          background: 'rgba(255,255,255,0.08)',
+                          color: '#ffffff',
+                          fontFamily: 'ui-monospace, Menlo, monospace',
+                          fontSize: compactPause ? 13 : 14,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {delta > 0 ? `+${delta}` : delta}
+                      </button>
+                    ))}
+                  </div>
+                  {!compactPause && (
+                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
+                      ＋で音に対してノーツが早く、−で遅くなります (±300)
+                    </div>
+                  )}
                 </div>
-              </div>
-              <input
-                type="range"
-                min={-300}
-                max={300}
-                step={1}
-                value={settings.offsetMs}
-                onChange={(e) => updateSetting('offsetMs', Number(e.target.value))}
-                style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
-              />
-              <div style={{ display: 'flex', gap: 6 }}>
-                {([-5, -1, 1, 5] as const).map((delta) => (
-                  <button
-                    key={delta}
-                    type="button"
-                    onClick={() =>
-                      updateSetting('offsetMs', Math.min(Math.max(settings.offsetMs + delta, -300), 300))
-                    }
-                    style={{
-                      flex: 1,
-                      height: 32,
-                      borderRadius: 7,
-                      border: '1px solid rgba(255,255,255,0.3)',
-                      background: 'rgba(255,255,255,0.08)',
-                      color: '#ffffff',
-                      fontFamily: 'ui-monospace, Menlo, monospace',
-                      fontSize: 14,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {delta > 0 ? `+${delta}` : delta}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
-                ＋で音に対してノーツが早く、−で遅くなります (±300)
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={hidePauseMenu}
-              style={{
-                width: '100%',
-                height: 40,
-                borderRadius: 10,
-                border: '1.5px solid rgba(255,255,255,0.35)',
-                background: 'rgba(255,255,255,0.08)',
-                color: '#ffffff',
-                fontSize: 15,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              ウィンドウを非表示
-            </button>
+            {!compactPause && (
+              <button
+                type="button"
+                onClick={hidePauseMenu}
+                style={{
+                  width: '100%',
+                  height: 40,
+                  borderRadius: 10,
+                  border: '1.5px solid rgba(255,255,255,0.35)',
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#ffffff',
+                  fontSize: 15,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                ウィンドウを非表示
+              </button>
+            )}
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 2 }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: compactPause ? 0 : 2 }}>
               <button
                 type="button"
                 onClick={quitGame}
                 style={{
                   flex: 1,
-                  height: 44,
+                  height: compactPause ? 38 : 44,
                   borderRadius: 10,
                   border: '1.5px solid #ff5c5c',
                   background: 'rgba(255, 92, 92, 0.14)',
                   color: '#ff7b7b',
-                  fontSize: 15,
+                  fontSize: compactPause ? 14 : 15,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -1196,12 +1249,12 @@ const TestPlayScreen: React.FC<{
                 onClick={resumeGame}
                 style={{
                   flex: 1.3,
-                  height: 44,
+                  height: compactPause ? 38 : 44,
                   borderRadius: 10,
                   border: 'none',
                   background: SwiftColors.panelBlue,
                   color: '#000000',
-                  fontSize: 15,
+                  fontSize: compactPause ? 14 : 15,
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -1213,12 +1266,12 @@ const TestPlayScreen: React.FC<{
                 onClick={retryGame}
                 style={{
                   flex: 1,
-                  height: 44,
+                  height: compactPause ? 38 : 44,
                   borderRadius: 10,
                   border: '1.5px solid rgba(255,255,255,0.4)',
                   background: 'rgba(255,255,255,0.1)',
                   color: '#ffffff',
-                  fontSize: 15,
+                  fontSize: compactPause ? 14 : 15,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}

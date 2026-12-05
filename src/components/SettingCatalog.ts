@@ -146,7 +146,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     category: 'edit',
     title: 'Slide modify で seg の縦移動を許可',
     noteText:
-      'オフのとき (初期値): Slide modify で seg を動かしても、横 (x) にだけ動きます。時間 (拍) は変わりません。オンにすると、縦にも動かせます (1/n 拍に吸着)。',
+      'オフのとき (初期値): Slide modify / Add segment で seg を動かしても、横 (x) にだけ動きます。時間 (拍) は変わりません。オンにすると、縦にも動かせます (1/n 拍に吸着)。',
     searchKeywords: ['seg', 'スライド', 'slide', 'modify', '縦', '移動'],
   },
   {
@@ -154,7 +154,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     category: 'edit',
     title: 'Add segment で始点より前を始点に繰り上げ',
     noteText:
-      'オフのとき (初期値): Add segment で始点より前の拍をタップすると、「時系列外の seg 配置を許可」がオフなら追加せず通知します (オンなら先頭にマイナス拍の seg を挿入します)。オンにすると、タップした位置を新しい始点に繰り上げ、元の始点と既存 seg の相対位置を自動でずらします。',
+      'オフのとき (初期値): Add segment で始点より前の空きスペースをタップすると選択を外します (別スライドならそちらを選択)。オンにすると、始点より前の空きスペースをタップした位置を新しい始点に繰り上げ、元の始点と既存 seg の相対位置を自動でずらします。',
     searchKeywords: ['seg', 'segment', 'add', 'スライド', 'slide', '中継点', '始点', '繰り上げ'],
   },
   {

@@ -1092,7 +1092,7 @@ export class EditorState {
     const wasSlideEdit = EditorState.isSlideEditTool(prev);
     const isSlideEdit = EditorState.isSlideEditTool(next);
     if (wasSlideEdit && !isSlideEdit) this.modifySlideID = null;
-    if (prev === 'slideModify' || next === 'slideModify') this.modifySegIndex = null;
+    if (wasSlideEdit || isSlideEdit) this.modifySegIndex = null;
     if (isSlideEdit && this.modifySlideID === null && this.selectedIDs.size === 1) {
       const id = this.selectedIDs.values().next().value;
       if (id !== undefined) {
@@ -2681,7 +2681,8 @@ export class EditorState {
           }
         }
         break;
-      case 'slideModify': {
+      case 'slideModify':
+      case 'addSegment': {
         const hitSeg = this.hitSegAny(p, g);
         if (hitSeg) {
           const [i, j] = hitSeg;
@@ -2712,7 +2713,6 @@ export class EditorState {
       case 'remove':
       case 'selectRange':
       case 'order':
-      case 'addSegment':
         this.dragMode = 'legacy';
         break;
       default:
@@ -3594,22 +3594,67 @@ export class EditorState {
     this.showToast(`seg #${this.chart.notes[i].segs.length} を追加しました`);
   }
 
-  // MARK: - Add segment (選択中スライドへの任意位置 seg 挿入)
+  // MARK: - Add segment (選択中スライドの始点〜終点の間へ中継点挿入 + Slide modify 同等の点移動)
+  private slideTailBeat(n: Note): Beat {
+    let maxBeat = n.beat;
+    for (const s of n.segs) {
+      const sb = n.beat.add(s.beat);
+      if (sb.greaterThan(maxBeat)) maxBeat = sb;
+    }
+    return maxBeat;
+  }
+
+  private hitOtherSlide(p: Point2D, g: LaneGeo, excludeID: NoteID | null): NoteID | null {
+    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+      const n = this.chart.notes[i];
+      if (isSlideNote(n) && n.id !== excludeID && this.noteHit(n, p, g)) {
+        return n.id;
+      }
+    }
+    return null;
+  }
+
   private addSegmentTap(p: Point2D, g: LaneGeo): void {
     const curIdx = this.modifySlideIndex;
     if (curIdx !== null && isSlideNote(this.chart.notes[curIdx])) {
       const n = this.chart.notes[curIdx];
       const b = this.snapBeat(g.beatOf(p.y));
+      const headBeat = n.beat;
+      const tailBeat = this.slideTailBeat(n);
+
+      // 終点以降 (終点と同拍を含む) に別スライドがあれば選択を移す (延長は Slide modify の役割)
+      if (!b.lessThan(tailBeat)) {
+        const otherID = this.hitOtherSlide(p, g, n.id);
+        if (otherID !== null) {
+          this.selectModifySlide(otherID);
+          return;
+        }
+        if (b.greaterThan(tailBeat)) {
+          this.deselectModifySlide();
+          return;
+        }
+      }
+
+      // 始点より前: 別スライドなら選択を移す。空きなら addSegPromoteHead がオンのときだけ始点繰り上げ、オフなら選択解除
+      if (b.lessThan(headBeat)) {
+        const otherID = this.hitOtherSlide(p, g, n.id);
+        if (otherID !== null) {
+          this.selectModifySlide(otherID);
+          return;
+        }
+        if (!this.addSegPromoteHead) {
+          this.deselectModifySlide();
+          return;
+        }
+      }
+
       const q = this.snapNote(g.xOf(p.x), n.w);
       this.insertSegAt(curIdx, b, q.x);
       return;
     }
-    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
-      const n = this.chart.notes[i];
-      if (isSlideNote(n) && this.noteHit(n, p, g)) {
-        this.selectModifySlide(n.id);
-        return;
-      }
+    const hitID = this.hitOtherSlide(p, g, null);
+    if (hitID !== null) {
+      this.selectModifySlide(hitID);
     }
   }
 
@@ -3630,6 +3675,10 @@ export class EditorState {
       this.showToast('その位置には、すでに点があります');
       return false;
     }
+    const tailBeat = this.slideTailBeat(n);
+    if (b.greaterThan(tailBeat)) {
+      return false;
+    }
     if (b.lessThan(n.beat)) {
       if (this.addSegPromoteHead) {
         const deltaBeat = n.beat.sub(b);
@@ -3646,10 +3695,8 @@ export class EditorState {
         this.showToast(`始点を繰り上げました (seg ${newSegs.length} 個)`);
         return true;
       }
-      if (!this.allowUnorderedSeg) {
-        this.showToast('始点より前には追加できません (SETTING で変更可)');
-        return false;
-      }
+      this.showToast('始点より前には追加できません (SETTING で変更可)');
+      return false;
     }
     let idx = n.segs.findIndex((s) => b.lessThan(n.beat.add(s.beat)));
     if (idx === -1) idx = n.segs.length;

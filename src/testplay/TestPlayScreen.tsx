@@ -127,6 +127,7 @@ const TestPlayScreen: React.FC<{
   const [pauseMenuHidden, setPauseMenuHidden] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [loading, setLoading] = useState(true);
+  const [loadingSlow, setLoadingSlow] = useState(false);
   const [finished, setFinished] = useState<SlideFinishSummary | null>(null);
   const [settings, setSettings] = useState<SessionSettings>(loadInitialSession);
   const [forceFallback, setForceFallback] = useState(false);
@@ -137,7 +138,18 @@ const TestPlayScreen: React.FC<{
   useEffect(() => {
     setForceFallback(false);
     setLoading(true);
+    setLoadingSlow(false);
   }, [launch.id]);
+
+  // Show an escape-hatch button if loading takes longer than 1.5s so users are never stuck on black.
+  useEffect(() => {
+    if (!loading) {
+      setLoadingSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoadingSlow(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   // Keep screen awake during active TestPlay (especially AutoPlay / long songs)
   useEffect(() => {
@@ -536,15 +548,29 @@ const TestPlayScreen: React.FC<{
         };
         requestFallbackFrameRef.current = requestFallbackFrame;
 
+        // Render an initial frame immediately so the WebGL context is warmed even before assets settle.
+        requestFallbackFrame();
+
         const atlasPromise = s.atlas
           ? Promise.resolve()
-          : loadSkinAtlas()
-              .then((atlas) => {
-                if (alive && fallbackSessionRef.current === s) {
-                  s.atlas = atlas;
-                }
-              })
-              .catch(() => {});
+          : new Promise<void>((resolve) => {
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                window.clearTimeout(timer);
+                resolve();
+              };
+              const timer = window.setTimeout(done, 4000);
+              void loadSkinAtlas(3800)
+                .then((atlas) => {
+                  if (alive && fallbackSessionRef.current === s && atlas) {
+                    s.atlas = atlas;
+                  }
+                })
+                .catch(() => {})
+                .finally(done);
+            });
 
         const bgPromise = launch.bgUrl
           ? new Promise<void>((resolve) => {
@@ -588,6 +614,26 @@ const TestPlayScreen: React.FC<{
       !transferredCanvases.has(canvas);
 
     let worker: Worker | null = null;
+    let workerInitTimer = 0;
+    const clearWorkerInitTimer = () => {
+      if (workerInitTimer !== 0) {
+        window.clearTimeout(workerInitTimer);
+        workerInitTimer = 0;
+      }
+    };
+    const fallbackFromWorker = () => {
+      clearWorkerInitTimer();
+      if (!alive || rendererReady) return;
+      try {
+        worker?.terminate();
+      } catch {
+        // ignore
+      }
+      worker = null;
+      workerRef.current = null;
+      setForceFallback(true);
+    };
+
     if (canTransfer) {
       try {
         const offscreen = canvas.transferControlToOffscreen();
@@ -595,10 +641,22 @@ const TestPlayScreen: React.FC<{
         worker = new Worker(new URL('./testPlayWorker.ts', import.meta.url), { type: 'module' });
         workerRef.current = worker;
 
+        worker.onerror = () => {
+          fallbackFromWorker();
+        };
+        worker.onmessageerror = () => {
+          fallbackFromWorker();
+        };
+        // Watchdog: if the OffscreenCanvas WebGL2 Worker stalls on mobile GPUs, fall back to main thread.
+        workerInitTimer = window.setTimeout(() => {
+          fallbackFromWorker();
+        }, 5000);
+
         worker.onmessage = (ev: MessageEvent<TestPlayWorkerOutMsg>) => {
           if (!alive) return;
           const msg = ev.data;
           if (msg.type === 'ready') {
+            clearWorkerInitTimer();
             rendererReady = true;
             tryStartPlayback();
           } else if (msg.type === 'hitSound') {
@@ -608,9 +666,7 @@ const TestPlayScreen: React.FC<{
           } else if (msg.type === 'finished') {
             setFinished(msg.summary);
           } else if (msg.type === 'initError') {
-            worker?.terminate();
-            workerRef.current = null;
-            setForceFallback(true);
+            fallbackFromWorker();
           }
         };
 
@@ -637,6 +693,7 @@ const TestPlayScreen: React.FC<{
         };
         worker.postMessage(initMsg, [offscreen]);
       } catch {
+        clearWorkerInitTimer();
         worker?.terminate();
         worker = null;
         workerRef.current = null;
@@ -689,11 +746,13 @@ const TestPlayScreen: React.FC<{
     // Prewarm AudioContext + SongPCM buffer in parallel with Worker/WebGL2 initialization,
     // then start BGM and chart clock together once both are ready.
     const audioPrewarm = audio ? audio.prewarmForStart(350) : Promise.resolve();
-    void audioPrewarm.finally(() => {
-      if (!alive) return;
-      audioReady = true;
-      tryStartPlayback();
-    });
+    void audioPrewarm
+      .catch(() => {})
+      .finally(() => {
+        if (!alive) return;
+        audioReady = true;
+        tryStartPlayback();
+      });
 
     const onVisibility = () => {
       if (document.hidden && runningRef.current) {
@@ -704,6 +763,7 @@ const TestPlayScreen: React.FC<{
 
     return () => {
       alive = false;
+      clearWorkerInitTimer();
       window.clearInterval(clockTimer);
       if (orientRaf !== 0) cancelAnimationFrame(orientRaf);
       ro.disconnect();
@@ -815,7 +875,11 @@ const TestPlayScreen: React.FC<{
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (loadingRef.current || finishedRef.current) return;
+      if (loadingRef.current) {
+        launch.audio?.nudgeFromUserGesture();
+        return;
+      }
+      if (finishedRef.current) return;
       if (e.target instanceof Element && e.target.closest('button, input, label')) return;
       const rect = canvasRectRef.current;
       const rawX = e.clientX - rect.left;
@@ -1377,8 +1441,10 @@ const TestPlayScreen: React.FC<{
             zIndex: 50,
             backgroundColor: '#000000',
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
+            gap: 18,
             color: '#ffffff',
             fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
             fontSize: 22,
@@ -1387,7 +1453,27 @@ const TestPlayScreen: React.FC<{
             pointerEvents: 'auto',
           }}
         >
-          loading…
+          <div>loading…</div>
+          {loadingSlow && (
+            <button
+              type="button"
+              onClick={quitGame}
+              style={{
+                height: 38,
+                padding: '0 20px',
+                borderRadius: 10,
+                border: '1px solid rgba(255, 255, 255, 0.35)',
+                background: 'rgba(255, 255, 255, 0.1)',
+                color: '#ffffff',
+                fontSize: 14,
+                fontWeight: 600,
+                letterSpacing: 'normal',
+                cursor: 'pointer',
+              }}
+            >
+              エディタへ戻る
+            </button>
+          )}
         </div>
       )}
     </div>

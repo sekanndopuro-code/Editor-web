@@ -1368,20 +1368,22 @@ export class EditorState {
   pause(): void {
     if (!this.isPlaying) return; // EditorState.swift :: EditorState.pause()
     const stoppedSec = this.currentSec();
-    const b = this.timeMap.beatAtSec(stoppedSec);
-    this.stopFrameLoop();
+    // Silence BGM and scheduled SEs first before doing beat/UI bookkeeping.
     if (this.useEngine && this.engineAudio) {
       const q = this.engineAudio.queueStats();
-      if (this.engineAudio.rate < 1.0) {
+      const wasStretched = this.engineAudio.rate < 1.0;
+      this.engineAudio.halt();
+      if (wasStretched) {
         if (q.min >= 0) {
           this.playInfo += ` / 先読みの残り最小 ${q.min}/${q.target}`;
         } else {
           this.playInfo += ` / 先読みが目標(${q.target})に届く前に停止`;
         }
       }
-      this.engineAudio.halt();
     }
     KeySound.shared.cancelScheduled();
+    this.stopFrameLoop();
+    const b = this.timeMap.beatAtSec(stoppedSec);
     this.isPlaying = false;
     if (this.bpmDetect.active) {
       this.bpmDetect.viewSec = this.clampedBPMDetectSec(stoppedSec);
@@ -2040,6 +2042,10 @@ export class EditorState {
   }
 
   startTestPlay(fromBeginning: boolean): void {
+    // Unlock Web Audio synchronously inside the TestStartDialog click gesture so Safari/Android
+    // do not block AudioContext.resume() when TestPlayScreen mounts asynchronously.
+    unlockAudioContext();
+    KeySound.shared.prepare();
     this.showTestDialog = false;
     if (this.isPlaying) this.pause();
     const playable = buildPlayableSlideChart(this.chart);

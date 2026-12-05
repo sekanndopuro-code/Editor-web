@@ -26,21 +26,61 @@ export function getSkinAtlasSync(): LoadedSkinAtlas | null {
   return cachedAtlas;
 }
 
-export async function loadSkinAtlas(): Promise<LoadedSkinAtlas | null> {
+function withAtlasTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
+export async function loadSkinAtlas(timeoutMs = 4000): Promise<LoadedSkinAtlas | null> {
   if (cachedAtlas) return cachedAtlas;
   if (loadingPromise) return loadingPromise;
 
-  loadingPromise = (async () => {
+  const task = (async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const abortTimer = controller
+      ? setTimeout(() => {
+          try {
+            controller.abort();
+          } catch {
+            // ignore
+          }
+        }, timeoutMs)
+      : null;
     try {
-      const resp = await fetch('./skins/slide-skin.webp');
+      const resp = await fetch('./skins/slide-skin.webp', controller ? { signal: controller.signal } : undefined);
       if (!resp.ok) return null;
       const blob = await resp.blob();
 
       if (typeof createImageBitmap === 'function') {
         try {
-          const bmp = await createImageBitmap(blob);
-          cachedAtlas = { image: bmp, width: atlasMeta.width, height: atlasMeta.height, frames: FRAMES };
-          return cachedAtlas;
+          const bmp = await withAtlasTimeout(createImageBitmap(blob), timeoutMs, null);
+          if (bmp) {
+            cachedAtlas = { image: bmp, width: atlasMeta.width, height: atlasMeta.height, frames: FRAMES };
+            return cachedAtlas;
+          }
         } catch {
           // Fallback to HTMLImageElement
         }
@@ -48,12 +88,17 @@ export async function loadSkinAtlas(): Promise<LoadedSkinAtlas | null> {
 
       const url = URL.createObjectURL(blob);
       try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Failed to decode slide-skin.webp'));
-          el.src = url;
-        });
+        const img = await withAtlasTimeout<HTMLImageElement | null>(
+          new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Failed to decode slide-skin.webp'));
+            el.src = url;
+          }),
+          timeoutMs,
+          null
+        );
+        if (!img) return null;
         cachedAtlas = { image: img, width: atlasMeta.width, height: atlasMeta.height, frames: FRAMES };
         return cachedAtlas;
       } finally {
@@ -62,9 +107,11 @@ export async function loadSkinAtlas(): Promise<LoadedSkinAtlas | null> {
     } catch {
       return null;
     } finally {
+      if (abortTimer !== null) clearTimeout(abortTimer);
       loadingPromise = null;
     }
   })();
 
+  loadingPromise = withAtlasTimeout(task, timeoutMs + 250, null);
   return loadingPromise;
 }

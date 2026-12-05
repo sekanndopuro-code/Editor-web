@@ -34,8 +34,63 @@ import { SidePanelLayer } from './SideWindow';
 import { TouchEffectLayer } from './TouchEffectLayer';
 import { UIAdjustLayer } from './UIAdjustLayer';
 import { TestStartDialog } from '../testplay/TestStartDialog';
+import TestPlayScreen from '../testplay/TestPlayScreen';
 
-const LazyTestPlayScreen = React.lazy(() => import('../testplay/TestPlayScreen'));
+class TestPlayErrorBoundary extends React.Component<
+  { onClose: () => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { onClose: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            backgroundColor: '#000000',
+            color: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            padding: 24,
+            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 18, fontWeight: 600 }}>テストプレイの起動に失敗しました</div>
+          <button
+            type="button"
+            onClick={this.props.onClose}
+            style={{
+              height: 40,
+              padding: '0 22px',
+              borderRadius: 10,
+              border: '1px solid rgba(255, 255, 255, 0.35)',
+              background: 'rgba(255, 255, 255, 0.12)',
+              color: '#ffffff',
+              fontSize: 15,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            エディタへ戻る
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // Popup layout constants from EditorView.swift
 const POPUP_WIDTH = 57.8; // EditorView.swift :: EditorView.popupWidth
@@ -649,9 +704,12 @@ const SeekPanel: React.FC<{
             width={SeekPanelConstants.labelWidth}
             height={H}
             designScale={designScale}
-            paintKey={() =>
-              `${state.compactLayout ? 1 : 0}|${state.timeString(state.totalSec)}|${state.timeString(state.currentSec())}`
-            }
+            paintKey={() => {
+              const cur = state.currentSec();
+              // Throttle time-label redraws to ~20fps during playback to keep low-end Android UI threads responsive
+              const curKey = state.isPlaying ? String(Math.floor(cur * 20)) : state.timeString(cur);
+              return `${state.compactLayout ? 1 : 0}|${state.timeString(state.totalSec)}|${curKey}`;
+            }}
             draw={(ctx, size) => TimeLabelRenderer.draw(ctx, size, state)}
           />
         </div>
@@ -1875,11 +1933,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           <TestStartDialog state={state} viewportW={viewport.w} viewportH={viewport.h} />
         )}
 
-        {state.testLaunch !== null && (
-          <React.Suspense fallback={null}>
-            <LazyTestPlayScreen launch={state.testLaunch} onClose={() => state.closeTestPlay()} />
-          </React.Suspense>
-        )}
 
         {/* SidePanelLayer: BPM list / Effect list (EditorView.swift :: SidePanelLayer above gridDialogLayer, below toastLayer) */}
         <SidePanelLayer
@@ -2022,6 +2075,12 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         {/* Review notice (0 issue found) */}
         <ReviewNoticeLayer tick={state.reviewNoticeTick} compact={compact} />
       </div>
+
+      {state.testLaunch !== null && (
+        <TestPlayErrorBoundary key={state.testLaunch.id} onClose={() => state.closeTestPlay()}>
+          <TestPlayScreen launch={state.testLaunch} onClose={() => state.closeTestPlay()} />
+        </TestPlayErrorBoundary>
+      )}
 
       {/* Touch effect overlay (EditorView.swift :: TouchEffectInstaller) */}
       <TouchEffectLayer

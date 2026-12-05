@@ -10,7 +10,18 @@ let audioNeedsFreshUnlock = false;
 let sharedClockVerified = false;
 let sharedClockBaseline = 0;
 let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
-const IDLE_SUSPEND_MS = 4000;
+// Keep AudioContext warm during active charting (pause -> edit -> play loops) so low-end
+// Android Audio HALs (e.g. Galaxy A41) do not repeatedly tear down and reopen streams every 4s.
+// Backgrounding still suspends immediately via suspendSharedAudioContextNow().
+const IDLE_SUSPEND_MS = 120_000;
+
+function isIOSOrSafariAudioHost(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  if (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1) return true;
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
+}
 
 export function cancelIdleAudioSuspend(): void {
   if (idleSuspendTimer !== null) {
@@ -522,16 +533,23 @@ export class GameAudio {
     return this.anchorChartTime + (ctxTime - this.anchorCtxTime) * this.rate;
   }
 
+  private applyGainImmediate(level: number): void {
+    this.gainNode.gain.value = level;
+    try {
+      const now = this.ctx.currentTime;
+      this.gainNode.gain.cancelScheduledValues(now);
+      this.gainNode.gain.setValueAtTime(level, now);
+    } catch {
+      // Ignore if AudioContext is closed
+    }
+  }
+
   setVolume(v: number): void {
     // EditorState.swift :: applyVolumes / engineAudio?.setVolume
     const clamped = Math.min(Math.max(v, 0), 1);
     this.volume = clamped;
-    this.gainNode.gain.value = clamped;
-    try {
-      this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-      this.gainNode.gain.setValueAtTime(clamped, this.ctx.currentTime);
-    } catch {
-      // Ignore if AudioContext is closed
+    if (this.playing) {
+      this.applyGainImmediate(clamped);
     }
   }
 
@@ -674,7 +692,15 @@ export class GameAudio {
       return;
     }
 
-    this.attemptResume(gen, true);
+    // If resume() is already in flight (e.g. pointerdown started it and pointerup fired 80ms later
+    // while an Android Audio HAL is still waking up), nudge without shortening the safety timeout
+    // into a premature AudioContext recreation + full song buffer copy.
+    if (this.resumeTimer !== null && !isIOSOrSafariAudioHost()) {
+      unlockAudioContext();
+      return;
+    }
+
+    this.attemptResume(gen, isIOSOrSafariAudioHost());
   }
 
   private attemptResume(gen: number, allowRecreate: boolean): void {
@@ -686,6 +712,8 @@ export class GameAudio {
 
     this.clearResumeWaiters();
     const ctxRef = this.ctx;
+    const isApple = isIOSOrSafariAudioHost();
+    const zombieTimeoutMs = isApple ? 350 : 1200;
 
     if (ctxRef.state === 'running') {
       // Already running; prewarm the song AudioBuffer while waiting for the first render quantum
@@ -700,13 +728,13 @@ export class GameAudio {
         if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
         if (isAudioContextClockReady(this.ctx)) {
           this.completePendingStart(gen);
-        } else if (!this.clockRecovered) {
+        } else if (!this.clockRecovered && isApple) {
           this.clockRecovered = true;
           this.recreateAndResume(gen);
         } else {
           this.completePendingStart(gen);
         }
-      }, 350);
+      }, zombieTimeoutMs);
       return;
     }
 
@@ -757,10 +785,15 @@ export class GameAudio {
     }
 
     // Safety timeout: if resume() hangs or the context clock never starts advancing, recreate once.
+    // On Android Chrome, give slow Audio HAL wakeups plenty of headroom (1200ms) so normal resumes
+    // never trigger an expensive AudioContext recreation and full song PCM copy.
+    const resumeTimeoutMs = isApple ? (allowRecreate ? 220 : 350) : 1200;
     this.resumeTimer = window.setTimeout(() => {
       this.resumeTimer = null;
       if (!this.playing || this.playGen !== gen || !this.waitingAudioResume) return;
       if (isAudioContextClockReady(this.ctx)) {
+        this.completePendingStart(gen);
+      } else if (this.ctx.state === 'running' && !isApple) {
         this.completePendingStart(gen);
       } else if (!this.clockRecovered) {
         this.clockRecovered = true;
@@ -768,7 +801,7 @@ export class GameAudio {
       } else if (this.ctx.state === 'running') {
         this.completePendingStart(gen);
       }
-    }, allowRecreate ? 220 : 350);
+    }, resumeTimeoutMs);
   }
 
   private recreateAndResume(gen: number): void {
@@ -879,6 +912,7 @@ export class GameAudio {
     this.launchedAtCtxTime = nowCtx;
     this.clockVerified = isAudioContextClockReady(this.ctx);
     this._launchSeq += 1;
+    this.applyGainImmediate(this.volume);
     this.refreshHostClock();
 
     if (this.rate >= 0.999) {
@@ -1072,7 +1106,10 @@ export class GameAudio {
     ) {
       if (this.ctx.currentTime > this.launchedAtCtxTime + 0.001) {
         this.clockVerified = true;
-      } else if (!this.clockRecovered && performance.now() - this.launchedAtPerfMs > 350) {
+      } else if (
+        !this.clockRecovered &&
+        performance.now() - this.launchedAtPerfMs > (isIOSOrSafariAudioHost() ? 350 : 1200)
+      ) {
         // iOS Safari zombie AudioContext: claims 'running' after app switch but currentTime never advances.
         this.clockRecovered = true;
         const chartTime = this.anchorChartTime;
@@ -1189,6 +1226,9 @@ export class GameAudio {
     this.waitingFirstChunk = false;
     this.stretcherActive = false;
     this.streamEOF = true;
+    // Mute gain immediately at current audio quantum before tearing down buffer sources
+    // so pause feels as instantaneous as the hardware output buffer allows.
+    this.applyGainImmediate(0);
     if (this.worker) {
       const msg: RubberBandWorkerInMessage = { type: 'halt', gen: this.playGen };
       this.worker.postMessage(msg);

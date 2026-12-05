@@ -320,4 +320,116 @@ describe('GameAudio recovery sync', () => {
     audio.shutdown();
   });
 
+  it('mutes gainNode immediately on halt() and restores volume on next begin()', () => {
+    const gainNodes: Array<{ gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn> } }> = [];
+    const MockAudioContext = vi.fn(function () {
+      const inst = createMockAudioContext({ state: 'running', initialTime: 2.0 });
+      const origCreateGain = inst.createGain;
+      inst.createGain = vi.fn(() => {
+        const g = origCreateGain();
+        gainNodes.push(g as unknown as { gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn> } });
+        return g;
+      });
+      return inst;
+    });
+    vi.stubGlobal('window', {
+      AudioContext: MockAudioContext,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+    });
+
+    const ctx = recreateSharedAudioContext() as unknown as ReturnType<
+      typeof createMockAudioContext
+    >;
+    ctx.currentTime = 2.05;
+
+    const frames = 48000 * 5;
+    const pcm = new SongPCM(
+      new Float32Array(frames),
+      null,
+      frames,
+      48000,
+      'mono',
+      ctx.createBuffer(1, frames, 48000),
+      ctx
+    );
+    const audio = new GameAudio(pcm);
+    audio.setVolume(0.75);
+    audio.begin(1.0, 0.0);
+
+    const g = gainNodes[0];
+    expect(g.gain.value).toBeCloseTo(0.75, 6);
+
+    audio.halt();
+    expect(g.gain.value).toBe(0);
+    expect(g.gain.setValueAtTime).toHaveBeenCalledWith(0, ctx.currentTime);
+
+    audio.begin(1.5, 0.0);
+    expect(g.gain.value).toBeCloseTo(0.75, 6);
+
+    audio.shutdown();
+  });
+
+  it('does not recreate AudioContext prematurely on non-iOS suspended resume nudge', async () => {
+    vi.useFakeTimers();
+    try {
+      const created: Array<ReturnType<typeof createMockAudioContext>> = [];
+      const resumeResolvers: Array<() => void> = [];
+      const MockAudioContext = vi.fn(function () {
+        const inst = createMockAudioContext({ state: 'suspended', initialTime: 1.0 });
+        inst.resume = vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              resumeResolvers.push(() => {
+                inst.state = 'running';
+                inst.currentTime = 1.05;
+                resolve();
+              });
+            })
+        );
+        created.push(inst);
+        return inst;
+      });
+
+      vi.stubGlobal('window', {
+        AudioContext: MockAudioContext,
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+      });
+
+      const ctx1 = recreateSharedAudioContext() as unknown as ReturnType<
+        typeof createMockAudioContext
+      >;
+      const frames = 48000 * 5;
+      const pcm = new SongPCM(
+        new Float32Array(frames),
+        null,
+        frames,
+        48000,
+        'mono',
+        ctx1.createBuffer(1, frames, 48000),
+        ctx1
+      );
+      const audio = new GameAudio(pcm);
+      audio.begin(1.0, 0.0);
+
+      // Simulate pointerup/click nudge 80ms later while Android HAL is still resuming
+      vi.advanceTimersByTime(80);
+      audio.nudgeFromUserGesture();
+
+      // Advance past old 220ms/350ms cutoff (e.g. 400ms total): must NOT recreate AudioContext
+      vi.advanceTimersByTime(320);
+      expect(created).toHaveLength(1);
+
+      // Android HAL finishes resuming at ~400ms -> starts cleanly on original AudioContext
+      for (const fn of resumeResolvers) fn();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(created).toHaveLength(1);
+      expect(ctx1._startCalls).toHaveLength(1);
+
+      audio.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

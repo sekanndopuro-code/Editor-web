@@ -58,6 +58,7 @@ interface WorkerHost {
   postMessage(message: RubberBandWorkerOutMessage, transfer?: Transferable[]): void;
 }
 
+const FIRST_CHUNK_OUT_FRAMES = 2048;
 const CHUNK_OUT_FRAMES = 8192;
 const SRC_BUF_CAP = 32768;
 
@@ -111,10 +112,13 @@ function produceOneChunk(s: ActiveSession): {
   right: Float32Array;
   eof: boolean;
 } {
+  // Emit a smaller first chunk (2048 frames ≈ 42ms) so slow playback starts ~4x faster
+  // on mid/low-end mobile CPUs, then switch to 8192-frame chunks for steady streaming.
+  const targetFrames = s.sentSeq === 0 ? FIRST_CHUNK_OUT_FRAMES : CHUNK_OUT_FRAMES;
   let written = 0;
 
   if (s.sameRate) {
-    const got = s.stretcher.read(s.scratchL, 0, s.scratchR, 0, CHUNK_OUT_FRAMES);
+    const got = s.stretcher.read(s.scratchL, 0, s.scratchR, 0, targetFrames);
     if (got <= 0) {
       s.eof = true;
     } else {
@@ -122,7 +126,7 @@ function produceOneChunk(s: ActiveSession): {
     }
   } else {
     const ratio = s.ratio;
-    while (written < CHUNK_OUT_FRAMES) {
+    while (written < targetFrames) {
       const idx = Math.floor(s.srcPos);
       if (idx + 1 >= s.srcBufCount && !s.srcEOF) {
         if (idx > 0) {

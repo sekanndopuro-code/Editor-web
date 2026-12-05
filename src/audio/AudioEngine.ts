@@ -497,6 +497,20 @@ export class GameAudio {
     }
   }
 
+  /**
+   * Proactively boot the Rubber Band Web Worker, transfer PCM, and compile rubberband.wasm
+   * when the user selects a playback speed < 1.0x so the first slow playback starts quickly.
+   */
+  prewarmStretchWorker(): void {
+    if (this.worker && this.songSentToWorker) return;
+    if (typeof Worker === 'undefined') return;
+    try {
+      this.ensureWorker();
+    } catch {
+      // Retried on explicit slow playback start if prewarming failed transiently
+    }
+  }
+
   private ensureWorker(): Worker {
     if (!this.worker) {
       this.worker = new Worker(new URL('./rubberbandWorker.ts', import.meta.url), {

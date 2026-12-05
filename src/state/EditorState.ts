@@ -705,6 +705,9 @@ export class EditorState {
       g.setSharpStretch(this._sharpStretch);
       g.setVolume(this._musicVolume);
       this.engineAudio = g;
+      if (this.playSpeed < 0.999) {
+        g.prewarmStretchWorker();
+      }
     } catch {
       this.engineAudio = null;
       this.showToast('オーディオエンジンを起動できなかったので、音なしで動かします');
@@ -1622,8 +1625,24 @@ export class EditorState {
     if (was) this.pause();
     this.playSpeed = nv;
     this.popup = 'none';
-    this.emitUI();
-    if (was) this.play();
+    this.emitUIOnly();
+    if (was) {
+      this.play();
+    } else if (nv < 0.999) {
+      const eng = this.engineAudio;
+      if (eng) {
+        // Yield 1 tick so the speed popup dismisses cleanly before transferring PCM to the Worker
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => {
+            if (this.engineAudio === eng && this.playSpeed < 0.999) {
+              eng.prewarmStretchWorker();
+            }
+          }, 0);
+        } else {
+          eng.prewarmStretchWorker();
+        }
+      }
+    }
   }
 
   setDivide(d: number): void {

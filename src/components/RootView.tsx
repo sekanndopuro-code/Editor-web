@@ -1,6 +1,6 @@
 // RootView.swift :: RootView / MCZChartPicker
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Folder, Sparkles } from 'lucide-react';
+import { Archive, Download, Folder, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { SongPCM, unlockAudioContext } from '../audio/AudioEngine';
 import { ChartData } from '../core/ChartModel';
 import { createDemoChartJSON } from '../core/DemoChart';
@@ -218,6 +218,14 @@ function removeStorageFlag(key: string): void {
   }
 }
 
+function formatSavedTimestamp(updatedAt: number): string {
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return '';
+  const d = new Date(updatedAt);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export const RootView: React.FC = () => {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -231,154 +239,274 @@ export const RootView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [restoreSkipped, setRestoreSkipped] = useState(false);
+  const [savedChartMeta, setSavedChartMeta] = useState<{ mcName: string; updatedAt: number } | null>(
+    null
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importModeRef = useRef<ImportMode>('files');
   const activeBgUrlRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const restoreRunIdRef = useRef(0);
+  const settleRafRef = useRef(0);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSettleWatch = () => {
+    if (settleRafRef.current) {
+      cancelAnimationFrame(settleRafRef.current);
+      settleRafRef.current = 0;
+    }
+    if (settleTimerRef.current !== null) {
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  };
+
+  const restoreSavedSession = async (options: { fromUserAction: boolean }) => {
+    const runId = ++restoreRunIdRef.current;
+    clearSettleWatch();
+    if (options.fromUserAction) {
+      unlockAudioContext();
+      removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+      setBusy(true);
+      setMessage('');
+    }
+    writeStorageFlag(SESSION_RESTORE_PENDING_KEY, String(Date.now()));
+    const saved = await EditorSessionStorage.loadSession();
+    if (!mountedRef.current || restoreRunIdRef.current !== runId) return;
+    if (!saved) {
+      removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+      removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+      setRestoreSkipped(false);
+      setSavedChartMeta(null);
+      if (options.fromUserAction) {
+        setMessage('保存データが見つかりませんでした');
+        setBusy(false);
+      }
+      setRestoring(false);
+      return;
+    }
+    try {
+      const chart = ChartData.parse(saved.chart.mcText);
+      const audioFile: HeldAudioFile | null = saved.audio
+        ? {
+            data: saved.audio.data,
+            name: saved.audio.fileName || saved.chart.oggFileName || 'audio',
+          }
+        : null;
+      const rawBgBytes = saved.bg ? saved.bg.data : null;
+      let resolvedBgBytes = rawBgBytes;
+      let resolvedBgName = saved.bg?.fileName || saved.chart.bgFileName || '';
+      let bgNote = '';
+      if (rawBgBytes) {
+        try {
+          const prepared = await prepareBackgroundImage(rawBgBytes, {
+            fileName: resolvedBgName,
+            maxLongSide: BACKGROUND_MAX_LONG_SIDE,
+          });
+          resolvedBgBytes = prepared.bytes;
+          if (prepared.fileName) resolvedBgName = prepared.fileName;
+          if (
+            prepared.converted &&
+            /\.(heic|heif)$/i.test(chart.metaString(['background'])) &&
+            resolvedBgName
+          ) {
+            chart.setMetaString(['background'], resolvedBgName);
+          }
+        } catch {
+          bgNote = '背景画像を読み込めませんでした';
+          resolvedBgBytes = null;
+        }
+      }
+
+      let song: SongPCM | null = null;
+      let audioNote = '';
+      if (audioFile) {
+        try {
+          song = await SongPCM.decode(audioFile.data, audioFile.name);
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          audioNote = `音源を読み込めませんでした(無音で開きます): ${errMsg}`;
+        }
+      }
+      if (!mountedRef.current || restoreRunIdRef.current !== runId) return;
+
+      const st = new EditorState(chart, saved.chart.mcName || 'chart.mc', song);
+      if (activeBgUrlRef.current) {
+        URL.revokeObjectURL(activeBgUrlRef.current);
+        activeBgUrlRef.current = null;
+      }
+      if (resolvedBgBytes) {
+        const bgBuf = new Uint8Array(
+          resolvedBgBytes.buffer,
+          resolvedBgBytes.byteOffset,
+          resolvedBgBytes.byteLength
+        );
+        const mime = detectImageMime(bgBuf, resolvedBgName);
+        const blobPart = bgBuf as unknown as BlobPart;
+        const url = URL.createObjectURL(
+          mime ? new Blob([blobPart], { type: mime }) : new Blob([blobPart])
+        );
+        activeBgUrlRef.current = url;
+        st.bgUrl = url;
+        st.bgData = bgBuf;
+      }
+      st.bgFileName = resolvedBgName;
+      if (audioFile) {
+        // Reuse the freshly loaded IndexedDB buffer directly to avoid doubling peak RAM on mobile Safari
+        st.oggData = audioFile.data;
+        st.oggFileName = audioFile.name;
+      } else {
+        st.oggData = null;
+        st.oggFileName = '';
+      }
+      st.onClose = () => {
+        clearSettleWatch();
+        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+        setMcData(st.chart.serialized());
+        setMcName(st.mcName);
+        setHeldAudio(st.oggData ? { data: st.oggData, name: st.oggFileName } : null);
+        setBgData(st.bgData);
+        setBgName(st.bgFileName);
+        if (activeBgUrlRef.current) {
+          URL.revokeObjectURL(activeBgUrlRef.current);
+          activeBgUrlRef.current = null;
+        }
+        st.dispose();
+        setEditor(null);
+      };
+      const restoreNotice = [audioNote, bgNote].filter(Boolean).join('\n');
+      if (restoreNotice) st.showToast(restoreNotice);
+      setRestoreSkipped(false);
+      setSavedChartMeta(null);
+      setEditor(st);
+      setBusy(false);
+      setRestoring(false);
+      // Clear pending flag only after the editor survives initial layout & first frames
+      settleRafRef.current = requestAnimationFrame(() => {
+        settleRafRef.current = 0;
+        settleTimerRef.current = setTimeout(() => {
+          settleTimerRef.current = null;
+          removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+        }, 1500);
+      });
+    } catch {
+      clearSettleWatch();
+      removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+      writeStorageFlag(SESSION_RESTORE_SKIPPED_KEY, '1');
+      if (!mountedRef.current || restoreRunIdRef.current !== runId) return;
+      setRestoreSkipped(true);
+      setSavedChartMeta({
+        mcName: saved.chart.mcName || 'chart.mc',
+        updatedAt: saved.chart.updatedAt,
+      });
+      setMessage(
+        '前回の編集状態を復元できませんでした。必要なら下のボタンから譜面 (.mc) を書き出して保存してください。'
+      );
+      setBusy(false);
+      setRestoring(false);
+    }
+  };
+
+  const exportSavedChart = async () => {
+    setBusy(true);
+    try {
+      const saved = await EditorSessionStorage.loadChartOnly();
+      if (!mountedRef.current) return;
+      if (!saved) {
+        removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+        setRestoreSkipped(false);
+        setSavedChartMeta(null);
+        setMessage('書き出せる保存データが見つかりませんでした');
+        return;
+      }
+      const rawName = (saved.mcName || 'chart.mc').trim() || 'chart.mc';
+      const fileName = rawName.toLowerCase().endsWith('.mc') ? rawName : `${rawName}.mc`;
+      const blob = new Blob([saved.mcText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setMessage(`保存中の譜面を書き出しました (${fileName})`);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const errMsg = error instanceof Error ? error.message : String(error);
+      setMessage(`譜面の書き出しに失敗しました: ${errMsg}`);
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+  };
+
+  const clearSavedSession = async () => {
+    if (
+      !window.confirm('前回の保存データを完全に消去しますか？この操作は取り消せません。')
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await EditorSessionStorage.clearSession();
+      removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+      removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+      if (!mountedRef.current) return;
+      setRestoreSkipped(false);
+      setSavedChartMeta(null);
+      setMessage('保存データを消去しました');
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
-    let settleRaf = 0;
+    mountedRef.current = true;
+    const runId = ++restoreRunIdRef.current;
+
+    const enterSkippedMode = async (crashNotice: boolean) => {
+      // Lightweight chart-only check so we never trigger OOM just by checking metadata
+      const savedChart = await EditorSessionStorage.loadChartOnly();
+      if (!mountedRef.current || restoreRunIdRef.current !== runId) return;
+      if (!savedChart) {
+        removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+        setRestoreSkipped(false);
+        setSavedChartMeta(null);
+        setRestoring(false);
+        return;
+      }
+      setRestoreSkipped(true);
+      setSavedChartMeta({
+        mcName: savedChart.mcName || 'chart.mc',
+        updatedAt: savedChart.updatedAt,
+      });
+      if (crashNotice) {
+        setMessage(
+          '前回、自動復元中にクラッシュしたため安全な初期画面で開きました。下から再開・譜面 (.mc) の書き出し・消去ができます。'
+        );
+      }
+      setRestoring(false);
+    };
 
     // If the previous auto-restore crashed the browser tab (e.g. Safari OOM / WebContent crash),
     // skip auto-restore so the page does not get stuck in an unrecoverable reload loop.
     if (readStorageFlag(SESSION_RESTORE_PENDING_KEY) !== null) {
       removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
       writeStorageFlag(SESSION_RESTORE_SKIPPED_KEY, '1');
-      setRestoreSkipped(true);
-      setMessage(
-        '前回、自動復元中にクラッシュしたため安全な初期画面で開きました。別のファイルを選ぶか、下の「保存データを消去」を試してください。'
-      );
-      setRestoring(false);
-      return;
+      void enterSkippedMode(true);
+    } else if (readStorageFlag(SESSION_RESTORE_SKIPPED_KEY) === '1') {
+      void enterSkippedMode(false);
+    } else {
+      void restoreSavedSession({ fromUserAction: false });
     }
-    if (readStorageFlag(SESSION_RESTORE_SKIPPED_KEY) === '1') {
-      setRestoreSkipped(true);
-      setRestoring(false);
-      return;
-    }
-
-    void (async () => {
-      writeStorageFlag(SESSION_RESTORE_PENDING_KEY, String(Date.now()));
-      const saved = await EditorSessionStorage.loadSession();
-      if (cancelled) return;
-      if (!saved) {
-        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
-        setRestoring(false);
-        return;
-      }
-      try {
-        const chart = ChartData.parse(saved.chart.mcText);
-        const audioFile: HeldAudioFile | null = saved.audio
-          ? {
-              data: saved.audio.data,
-              name: saved.audio.fileName || saved.chart.oggFileName || 'audio',
-            }
-          : null;
-        const rawBgBytes = saved.bg ? saved.bg.data : null;
-        let resolvedBgBytes = rawBgBytes;
-        let resolvedBgName = saved.bg?.fileName || saved.chart.bgFileName || '';
-        let bgNote = '';
-        if (rawBgBytes) {
-          try {
-            const prepared = await prepareBackgroundImage(rawBgBytes, {
-              fileName: resolvedBgName,
-              maxLongSide: BACKGROUND_MAX_LONG_SIDE,
-            });
-            resolvedBgBytes = prepared.bytes;
-            if (prepared.fileName) resolvedBgName = prepared.fileName;
-            if (
-              prepared.converted &&
-              /\.(heic|heif)$/i.test(chart.metaString(['background'])) &&
-              resolvedBgName
-            ) {
-              chart.setMetaString(['background'], resolvedBgName);
-            }
-          } catch {
-            bgNote = '背景画像を読み込めませんでした';
-            resolvedBgBytes = null;
-          }
-        }
-
-        let song: SongPCM | null = null;
-        let audioNote = '';
-        if (audioFile) {
-          try {
-            song = await SongPCM.decode(audioFile.data, audioFile.name);
-          } catch (error) {
-            const errMsg = error instanceof Error ? error.message : String(error);
-            audioNote = `音源を読み込めませんでした(無音で開きます): ${errMsg}`;
-          }
-        }
-        if (cancelled) return;
-
-        const st = new EditorState(chart, saved.chart.mcName || 'chart.mc', song);
-        if (activeBgUrlRef.current) {
-          URL.revokeObjectURL(activeBgUrlRef.current);
-          activeBgUrlRef.current = null;
-        }
-        if (resolvedBgBytes) {
-          const bgBuf = new Uint8Array(
-            resolvedBgBytes.buffer,
-            resolvedBgBytes.byteOffset,
-            resolvedBgBytes.byteLength
-          );
-          const mime = detectImageMime(bgBuf, resolvedBgName);
-          const blobPart = bgBuf as unknown as BlobPart;
-          const url = URL.createObjectURL(
-            mime ? new Blob([blobPart], { type: mime }) : new Blob([blobPart])
-          );
-          activeBgUrlRef.current = url;
-          st.bgUrl = url;
-          st.bgData = bgBuf;
-        }
-        st.bgFileName = resolvedBgName;
-        if (audioFile) {
-          // Reuse the freshly loaded IndexedDB buffer directly to avoid doubling peak RAM on mobile Safari
-          st.oggData = audioFile.data;
-          st.oggFileName = audioFile.name;
-        } else {
-          st.oggData = null;
-          st.oggFileName = '';
-        }
-        st.onClose = () => {
-          setMcData(st.chart.serialized());
-          setMcName(st.mcName);
-          setHeldAudio(st.oggData ? { data: st.oggData, name: st.oggFileName } : null);
-          setBgData(st.bgData);
-          setBgName(st.bgFileName);
-          if (activeBgUrlRef.current) {
-            URL.revokeObjectURL(activeBgUrlRef.current);
-            activeBgUrlRef.current = null;
-          }
-          st.dispose();
-          setEditor(null);
-        };
-        const restoreNotice = [audioNote, bgNote].filter(Boolean).join('\n');
-        if (restoreNotice) st.showToast(restoreNotice);
-        setEditor(st);
-        setRestoring(false);
-        // Clear pending flag only after the editor survives initial layout & first frames
-        settleRaf = requestAnimationFrame(() => {
-          settleTimer = setTimeout(() => {
-            removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
-          }, 1500);
-        });
-      } catch {
-        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
-        await EditorSessionStorage.clearSession();
-        if (!cancelled) {
-          setMessage('前回の編集状態を復元できませんでした');
-          setRestoring(false);
-        }
-      }
-    })();
 
     return () => {
-      cancelled = true;
-      if (settleRaf) cancelAnimationFrame(settleRaf);
-      if (settleTimer !== null) clearTimeout(settleTimer);
+      mountedRef.current = false;
+      restoreRunIdRef.current += 1;
+      clearSettleWatch();
       if (activeBgUrlRef.current) {
         URL.revokeObjectURL(activeBgUrlRef.current);
         activeBgUrlRef.current = null;
@@ -609,9 +737,6 @@ export const RootView: React.FC = () => {
     audioFile: HeldAudioFile | null = null
   ) => {
     unlockAudioContext();
-    removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
-    removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
-    setRestoreSkipped(false);
     setBusy(true);
     setMessage('');
     try {
@@ -689,6 +814,11 @@ export const RootView: React.FC = () => {
         st.dispose();
         setEditor(null);
       };
+      clearSettleWatch();
+      removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+      removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+      setRestoreSkipped(false);
+      setSavedChartMeta(null);
       const launchNotice = [audioNote, bgNote].filter(Boolean).join('\n');
       if (launchNotice) st.showToast(launchNotice);
       setEditor(st);
@@ -711,13 +841,20 @@ export const RootView: React.FC = () => {
     }
   };
 
+  const confirmOverwriteSavedSession = (): boolean => {
+    if (!restoreSkipped) return true;
+    return window.confirm('前回の保存データが上書きされます。このまま開きますか？');
+  };
+
   const openEditor = () => {
     if (mcData === null) return;
+    if (!confirmOverwriteSavedSession()) return;
     void launchEditor(mcData, mcName || 'chart.mc', bgData, bgName, heldAudio);
   };
 
   // RootView.swift :: RootView.openDemo()
   const openDemo = () => {
+    if (!confirmOverwriteSavedSession()) return;
     try {
       const demoJson = createDemoChartJSON();
       setMcData(demoJson);
@@ -964,31 +1101,129 @@ export const RootView: React.FC = () => {
           )}
 
           {restoreSkipped && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                void (async () => {
-                  await EditorSessionStorage.clearSession();
-                  removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
-                  removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
-                  setRestoreSkipped(false);
-                  setMessage('保存データを消去しました');
-                })();
-              }}
+            <div
               style={{
-                padding: '8px 16px',
-                borderRadius: 8,
-                backgroundColor: 'rgba(255, 69, 58, 0.16)',
-                border: '1px solid rgba(255, 69, 58, 0.45)',
-                color: '#ff6961',
-                fontSize: 14,
-                fontWeight: 600,
-                cursor: busy ? 'default' : 'pointer',
+                width: 280,
+                maxWidth: '100%',
+                padding: 14,
+                boxSizing: 'border-box',
+                borderRadius: 12,
+                backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.16)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                gap: 10,
               }}
             >
-              前回の保存データを消去
-            </button>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255, 255, 255, 0.85)' }}>
+                  前回の保存データ
+                </div>
+                {savedChartMeta && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'rgba(255, 255, 255, 0.58)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {savedChartMeta.mcName}
+                    {formatSavedTimestamp(savedChartMeta.updatedAt)
+                      ? `・${formatSavedTimestamp(savedChartMeta.updatedAt)}`
+                      : ''}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void restoreSavedSession({ fromUserAction: true });
+                }}
+                style={{
+                  height: 42,
+                  borderRadius: 8,
+                  backgroundColor: 'rgba(10, 132, 255, 0.2)',
+                  border: '1px solid rgba(10, 132, 255, 0.55)',
+                  color: '#4da3ff',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  cursor: busy ? 'default' : 'pointer',
+                  opacity: busy ? 0.5 : 1,
+                }}
+              >
+                <RotateCcw size={15} strokeWidth={2.2} />
+                <span>前回のデータから再開</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void exportSavedChart();
+                }}
+                style={{
+                  height: 40,
+                  borderRadius: 8,
+                  backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                  border: '1px solid rgba(255, 255, 255, 0.22)',
+                  color: '#ffffff',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  cursor: busy ? 'default' : 'pointer',
+                  opacity: busy ? 0.5 : 1,
+                }}
+              >
+                <Download size={15} strokeWidth={2.2} />
+                <span>保存中の譜面 (.mc) を書き出す</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void clearSavedSession();
+                }}
+                style={{
+                  marginTop: 2,
+                  height: 36,
+                  borderRadius: 8,
+                  backgroundColor: 'rgba(255, 69, 58, 0.14)',
+                  border: '1px solid rgba(255, 69, 58, 0.42)',
+                  color: '#ff6961',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  cursor: busy ? 'default' : 'pointer',
+                  opacity: busy ? 0.5 : 1,
+                }}
+              >
+                <Trash2 size={14} strokeWidth={2.2} />
+                <span>前回の保存データを消去</span>
+              </button>
+            </div>
           )}
 
           {/* RootView.swift :: devTools VStack(spacing: 10).padding(.top, 6) */}

@@ -246,6 +246,47 @@ export const EditorSessionStorage = {
     });
   },
 
+  async loadChartOnly(): Promise<StoredSessionChart | null> {
+    const { db } = await openDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value: StoredSessionChart | null) => {
+        if (settled) return;
+        settled = true;
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors
+        }
+        resolve(value);
+      };
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const chartReq = store.get(KEY_CHART);
+        tx.oncomplete = () => {
+          const chart = chartReq.result as StoredSessionChart | undefined;
+          if (!chart || typeof chart.mcText !== 'string') {
+            finish(null);
+            return;
+          }
+          finish({
+            mcText: chart.mcText,
+            mcName: typeof chart.mcName === 'string' ? chart.mcName : 'chart.mc',
+            oggFileName: typeof chart.oggFileName === 'string' ? chart.oggFileName : '',
+            bgFileName: typeof chart.bgFileName === 'string' ? chart.bgFileName : '',
+            updatedAt: typeof chart.updatedAt === 'number' ? chart.updatedAt : Date.now(),
+          });
+        };
+        tx.onerror = () => finish(null);
+        tx.onabort = () => finish(null);
+      } catch {
+        finish(null);
+      }
+    });
+  },
+
   async getSummary(): Promise<SessionStorageSummary | null> {
     const { db } = await openDB();
     if (!db) return null;

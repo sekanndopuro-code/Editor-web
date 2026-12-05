@@ -27,6 +27,7 @@ import {
 } from './PanelIcons';
 import { ReviewNoticeLayer } from './ReviewNotice';
 import { BPMDetectOverlay } from './BPMDetectOverlay';
+import { acquireWakeLock, releaseWakeLock } from '../utils/wakeLock';
 import { RightPanel } from './RightPanel';
 import { AdvPanel, PluginDialogLayer } from './PluginPanel';
 import { SidePanelLayer } from './SideWindow';
@@ -1221,7 +1222,7 @@ const LaneView: React.FC<{
             if (panBlockedRef.current) return;
             const dx = p.x - ps.startX;
             const dy = p.y - ps.startY;
-            if (Math.hypot(dx, dy) > 10) state.holdCancel();
+            if (Math.hypot(dx, dy) > state.tapDragThreshold) state.holdCancel();
             if (ps.scrollOrigin === null) {
               if (state.isPlaying) state.pause();
               ps.scrollOrigin = state.bpmDetectMode ? state.bpmDetect.viewSec : state.viewBeat;
@@ -1270,6 +1271,8 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const [, setVersion] = useState(0);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1180, h: 820 });
   const [showDivideInput, setShowDivideInput] = useState(false);
+  const showDivideInputRef = useRef(showDivideInput);
+  showDivideInputRef.current = showDivideInput;
   const [divideText, setDivideText] = useState('');
   const targetAdvW = state.editing && state.advOpen ? state.advPanelWidth : 0;
   const [animAdvW, setAnimAdvW] = useState(targetAdvW);
@@ -1389,6 +1392,82 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // Keep screen awake during chart playback in the editor
+  useEffect(() => {
+    if (state.isPlaying) {
+      acquireWakeLock('editor-play');
+    } else {
+      releaseWakeLock('editor-play');
+    }
+    return () => {
+      releaseWakeLock('editor-play');
+    };
+  }, [state.isPlaying]);
+
+  // Android PWA back-gesture guard: close open overlays first, or require double-back to exit
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return;
+    if (!window.history.state || !window.history.state.editorGuard) {
+      window.history.pushState({ editorGuard: true }, '');
+    }
+    let lastBackAt = 0;
+    const onPopState = () => {
+      if (state.testLaunch !== null) {
+        state.closeTestPlay();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.pluginDialog) {
+        state.resolvePluginDialog(null);
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (showDivideInputRef.current) {
+        setShowDivideInput(false);
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.showGridDialog) {
+        state.showGridDialog = false;
+        state.emitUI();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.showTestDialog) {
+        state.showTestDialog = false;
+        state.emitUI();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.uiAdjustMode) {
+        state.exitUIAdjust();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.sidePanel !== null) {
+        state.closeSidePanel();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+      if (state.popup !== 'none') {
+        state.popup = 'none';
+        state.emitUI();
+        window.history.pushState({ editorGuard: true }, '');
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackAt < 2500) {
+        return;
+      }
+      lastBackAt = now;
+      window.history.pushState({ editorGuard: true }, '');
+      state.showToast('もう一度戻ると終了します（自動保存済み）');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [state]);
 
   // Keyboard shortcuts: Space (play/pause), Cmd/Ctrl+Z (undo), Cmd/Ctrl+Shift+Z (redo)
   useEffect(() => {

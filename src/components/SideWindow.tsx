@@ -109,15 +109,17 @@ const SideListRow: React.FC<{
   fontBoost: number;
   onClick: () => void;
   children: React.ReactNode;
-}> = ({ selected, fontBoost, onClick, children }) => (
+}> = ({ selected, fontBoost, onClick, children }) => {
+  const rowH = fontBoost > 1 ? 52 : 31; // スマホ縮小時は指で押しやすい高さに広げる
+  return (
   // SideWindow.swift :: SideListRow
   <button
     type="button"
     onClick={onClick}
     style={{
       width: '100%',
-      height: 31, // SideWindow.swift :: SideListRow
-      minHeight: 31, // SideWindow.swift :: SideListRow
+      height: rowH, // SideWindow.swift :: SideListRow
+      minHeight: rowH, // SideWindow.swift :: SideListRow
       paddingTop: 0,
       paddingBottom: 0,
       paddingRight: 0,
@@ -137,7 +139,8 @@ const SideListRow: React.FC<{
   >
     {children}
   </button>
-);
+  );
+};
 
 const SideFormRow: React.FC<{
   label: string;

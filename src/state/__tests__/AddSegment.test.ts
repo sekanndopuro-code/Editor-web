@@ -238,5 +238,11 @@ describe('Add segment tool', () => {
     st.laneTouch(segPt, segPt, size, 'began');
     expect(st.modifySlideID).toBe(101);
     st.laneTouch(segPt, segPt, size, 'ended');
+
+    // Tap vs drag threshold: 14px jitter counts as drag on tablet (>10) but tap on phone (<=18)
+    st.compactLayout = false;
+    expect(st.tapDragThreshold).toBe(10);
+    st.compactLayout = true;
+    expect(st.tapDragThreshold).toBe(18);
   });
 });

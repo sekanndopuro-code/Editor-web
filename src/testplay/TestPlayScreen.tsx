@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GameAudio } from '../audio/AudioEngine';
 import { KeySound } from '../audio/KeySound';
+import { acquireWakeLock, releaseWakeLock } from '../utils/wakeLock';
 import { SwiftColors } from '../state/EditorConstants';
 import type { PlayableSlideChart } from './SlideChartBuilder';
 import { SlidePlane } from './SlideLayout';
@@ -125,6 +126,18 @@ const TestPlayScreen: React.FC<{
     setForceFallback(false);
     setLoading(true);
   }, [launch.id]);
+
+  // Keep screen awake during active TestPlay (especially AutoPlay / long songs)
+  useEffect(() => {
+    if (!paused && !finished) {
+      acquireWakeLock('testplay');
+    } else {
+      releaseWakeLock('testplay');
+    }
+    return () => {
+      releaseWakeLock('testplay');
+    };
+  }, [paused, finished]);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -849,6 +862,7 @@ const TestPlayScreen: React.FC<{
       {/* Finish Result Banner */}
       {finished && !paused && (
         <div
+          onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
             inset: 0,
@@ -856,18 +870,24 @@ const TestPlayScreen: React.FC<{
             boxSizing: 'border-box',
             backgroundColor: 'rgba(0, 0, 0, 0.65)',
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: 'center',
-            paddingTop: 'max(20px, env(safe-area-inset-top, 0px))',
-            paddingRight: 'max(20px, env(safe-area-inset-right, 0px))',
-            paddingBottom: 'max(20px, env(safe-area-inset-bottom, 0px))',
-            paddingLeft: 'max(20px, env(safe-area-inset-left, 0px))',
+            paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
+            paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
+            paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+            paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
+            overflowY: 'auto',
+            touchAction: 'pan-y',
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
           }}
         >
           <div
             style={{
               width: '100%',
               maxWidth: 420,
+              margin: 'auto',
+              touchAction: 'pan-y',
               backgroundColor: 'rgba(28, 28, 32, 0.96)',
               border: '1.5px solid rgba(255, 255, 255, 0.25)',
               borderRadius: 18,
@@ -938,6 +958,7 @@ const TestPlayScreen: React.FC<{
       {/* Pause Overlay (TestPlay.swift :: PauseOverlay) */}
       {paused && !pauseMenuHidden && (
         <div
+          onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
             inset: 0,
@@ -945,19 +966,24 @@ const TestPlayScreen: React.FC<{
             boxSizing: 'border-box',
             backgroundColor: 'rgba(0, 0, 0, 0.72)',
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: 'center',
             paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
             paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
             paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
             paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
             overflowY: 'auto',
+            touchAction: 'pan-y',
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
           }}
         >
           <div
             style={{
               width: '100%',
               maxWidth: 460,
+              margin: 'auto',
+              touchAction: 'pan-y',
               backgroundColor: '#212124',
               borderRadius: 20,
               padding: 24,

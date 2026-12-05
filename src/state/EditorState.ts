@@ -288,6 +288,11 @@ export class EditorState {
   zoomLevel = 8; // EditorState.swift :: EditorState.zoomLevel
   fxMode = false; // EditorState.swift :: EditorState.fxMode
   compactLayout = false; // EditorState.swift :: EditorState.compactLayout
+
+  /** タップとドラッグを切り替える移動閾値 (design px)。スマホ縮小時は指ブレ吸収のため広げる */
+  get tapDragThreshold(): number {
+    return this.compactLayout ? 18 : 10;
+  }
   snapDen = 4; // EditorState.swift :: EditorState.snapDen
   playSpeed = 1.0; // EditorState.swift :: EditorState.playSpeed
   readonly bpmDetect = new BPMDetectState();
@@ -2561,7 +2566,7 @@ export class EditorState {
 
     if (this._tool === 'plugin') {
       if (phase === 'began') this.dragMoved = false;
-      if (hypot(current.x - start.x, current.y - start.y) > 10) this.dragMoved = true;
+      if (hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold) this.dragMoved = true;
       if (this.isPlaying) {
         if (phase === 'ended') {
           this.showToast('再生中は編集できません。停止してから操作してください');
@@ -2591,7 +2596,7 @@ export class EditorState {
     }
     if (this.dragMode === 'idle') return;
 
-    if (hypot(current.x - start.x, current.y - start.y) > 10) this.dragMoved = true;
+    if (hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold) this.dragMoved = true;
 
     if (this.dragMode === 'pendingMove' && this.dragMoved) {
       this.beginMove();
@@ -2757,7 +2762,7 @@ export class EditorState {
       return;
     }
     const g = this.geo(size.width, size.height);
-    const moved = hypot(current.x - start.x, current.y - start.y) > 10; // EditorState+Tools.swift :: laneDrag
+    const moved = hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold; // EditorState+Tools.swift :: laneDrag
 
     switch (this._tool) {
       case 'order':

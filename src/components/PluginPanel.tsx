@@ -36,7 +36,9 @@ export const AdvPanel: React.FC<{
 
   const isOpen = state.editing && state.advOpen;
   const panelWidth = state.advPanelWidth;
+  const compact = state.compactLayout;
   const textBoost = state.smallTextBoost; // PluginPanel.swift :: textBoost = state.smallTextBoost
+  const rowTextBoost = compact ? Math.max(textBoost, 1.35) : textBoost;
   const headerScale = Math.max(1, textBoost / 1.5); // PluginPanel.swift :: headerScale
 
   const items = PluginStore.shared.items;
@@ -200,10 +202,10 @@ export const AdvPanel: React.FC<{
             minHeight: 0,
             overflowY: 'auto',
             touchAction: 'pan-y',
-            padding: 8,
+            padding: compact ? 10 : 8,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: compact ? 10 : 6,
             boxSizing: 'border-box',
           }}
         >
@@ -212,7 +214,8 @@ export const AdvPanel: React.FC<{
               key={item.id}
               item={item}
               state={state}
-              textBoost={textBoost}
+              compact={compact}
+              textBoost={rowTextBoost}
               onRequestDelete={(target) => setDeleteTarget(target)}
             />
           ))}
@@ -313,12 +316,13 @@ export const AdvPanel: React.FC<{
             style={{
               width: '100%',
               fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-              fontSize: 12 * textBoost,
+              fontSize: 12 * rowTextBoost,
               fontWeight: 600,
               color: SwiftColors.laneCyan,
               textAlign: 'center',
-              padding: '10px 8px',
-              borderRadius: 7,
+              padding: compact ? '14px 10px' : '10px 8px',
+              minHeight: compact ? 56 : undefined,
+              borderRadius: compact ? 10 : 7,
               backgroundColor: 'rgba(255, 255, 255, 0.07)',
               border: `1px solid ${SwiftColors.laneCyan}`,
               opacity: state.pluginRunning || importing ? 0.5 : 1,
@@ -438,9 +442,10 @@ export const AdvPanel: React.FC<{
 const PluginRow: React.FC<{
   item: PluginItem;
   state: EditorState;
+  compact: boolean;
   textBoost: number;
   onRequestDelete: (item: PluginItem) => void;
-}> = ({ item, state, textBoost, onRequestDelete }) => {
+}> = ({ item, state, compact, textBoost, onRequestDelete }) => {
   const runnable = item.isRunnable && !state.pluginRunning;
   const isActive = state.activePluginID === item.id;
   const iconUrl = PluginStore.shared.getIconUrl(item);
@@ -512,9 +517,10 @@ const PluginRow: React.FC<{
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        padding: '7px 9px',
-        borderRadius: 7,
+        gap: compact ? 10 : 8,
+        padding: compact ? '13px 12px' : '7px 9px',
+        minHeight: compact ? 76 : undefined,
+        borderRadius: compact ? 10 : 7,
         backgroundColor: isActive ? 'rgba(0, 230, 230, 0.18)' : 'rgba(255, 255, 255, 0.07)',
         border: isActive
           ? `2px solid ${SwiftColors.laneCyan}`
@@ -530,8 +536,8 @@ const PluginRow: React.FC<{
           src={iconUrl}
           alt=""
           style={{
-            width: 30,
-            height: 30,
+            width: compact ? 44 : 30,
+            height: compact ? 44 : 30,
             objectFit: 'contain',
             flexShrink: 0,
             borderRadius: 4,

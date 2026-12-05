@@ -1009,12 +1009,38 @@ const TestPlayScreen: React.FC<{
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 15 }}>
                 <span>オフセット (ms)</span>
-                <span style={{ fontFamily: 'ui-monospace, Menlo, monospace', color: SwiftColors.panelBlue }}>
-                  {settings.offsetMs > 0 ? `+${settings.offsetMs}` : settings.offsetMs} ms
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="number"
+                    min={-300}
+                    max={300}
+                    step={1}
+                    value={settings.offsetMs}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v)) {
+                        updateSetting('offsetMs', Math.min(Math.max(Math.round(v), -300), 300));
+                      }
+                    }}
+                    style={{
+                      width: 78,
+                      height: 30,
+                      borderRadius: 6,
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      background: 'rgba(255,255,255,0.08)',
+                      color: SwiftColors.panelBlue,
+                      fontFamily: 'ui-monospace, Menlo, monospace',
+                      fontSize: 15,
+                      fontWeight: 600,
+                      textAlign: 'right',
+                      padding: '0 8px',
+                    }}
+                  />
+                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.7)' }}>ms</span>
+                </div>
               </div>
               <input
                 type="range"
@@ -1025,6 +1051,31 @@ const TestPlayScreen: React.FC<{
                 onChange={(e) => updateSetting('offsetMs', Number(e.target.value))}
                 style={{ width: '100%', accentColor: SwiftColors.panelBlue }}
               />
+              <div style={{ display: 'flex', gap: 6 }}>
+                {([-5, -1, 1, 5] as const).map((delta) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() =>
+                      updateSetting('offsetMs', Math.min(Math.max(settings.offsetMs + delta, -300), 300))
+                    }
+                    style={{
+                      flex: 1,
+                      height: 32,
+                      borderRadius: 7,
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      background: 'rgba(255,255,255,0.08)',
+                      color: '#ffffff',
+                      fontFamily: 'ui-monospace, Menlo, monospace',
+                      fontSize: 14,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {delta > 0 ? `+${delta}` : delta}
+                  </button>
+                ))}
+              </div>
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
                 ＋で音に対してノーツが早く、−で遅くなります (±300)
               </div>

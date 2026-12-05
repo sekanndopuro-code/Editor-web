@@ -51,6 +51,10 @@ export type TestPlayWorkerInMsg =
       nowMs: number;
     }
   | {
+      type: 'pointerBatch';
+      moves: { id: number; x: number; y: number; width: number; nowMs: number }[];
+    }
+  | {
       type: 'releaseTouches';
     }
   | {
@@ -97,16 +101,18 @@ function currentChartMs(): number {
   return (anchorChartSec + elapsedSec * playbackRate) * 1000;
 }
 
-function renderOneFrame(): void {
-  if (!session) return;
-  session.renderFrame(performance.now() / 1000, currentChartMs(), running, cssW, cssH, dpr);
+function renderOneFrame(): number {
+  const wallSec = performance.now() / 1000;
+  if (!session) return wallSec;
+  session.renderFrame(wallSec, currentChartMs(), running, cssW, cssH, dpr);
+  return wallSec;
 }
 
 function loop(): void {
   rafId = 0;
   if (!session) return;
-  renderOneFrame();
-  if (running) {
+  const wallSec = renderOneFrame();
+  if (running && !session.isIdleAfterFinish(wallSec)) {
     rafId = requestAnimationFrame(loop);
   }
 }
@@ -255,8 +261,19 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
         msg.nowMs,
         performance.now() / 1000
       );
-      requestFrame();
+      if (rafId === 0) requestFrame();
       break;
+
+    case 'pointerBatch': {
+      const wallSec = performance.now() / 1000;
+      const moves = msg.moves;
+      for (let i = 0; i < moves.length; i++) {
+        const m = moves[i];
+        session?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wallSec);
+      }
+      if (rafId === 0) requestFrame();
+      break;
+    }
 
     case 'releaseTouches':
       session?.releaseTouches();

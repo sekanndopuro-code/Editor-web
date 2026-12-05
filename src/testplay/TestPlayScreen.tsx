@@ -443,7 +443,7 @@ const TestPlayScreen: React.FC<{
           const rect = canvasRectRef.current;
           const dpr = Math.min(window.devicePixelRatio || 1, launch.renderDprCap);
           s.renderFrame(wall, chartSec * 1000, runningRef.current, rect.width, rect.height, dpr);
-          if (runningRef.current) {
+          if (runningRef.current && !s.isIdleAfterFinish(wall)) {
             fallbackRafRef.current = requestAnimationFrame(tick);
           }
         };
@@ -642,15 +642,36 @@ const TestPlayScreen: React.FC<{
     if (!canvas) return;
 
     const activeIds = new Set<number>();
+    const pendingMoves = new Map<number, { id: number; x: number; y: number; width: number; nowMs: number }>();
+    let moveFlushRaf = 0;
 
     const isPauseHit = (x: number, y: number, h: number): boolean => {
       const u = h / SlidePlane.planeHeight;
       return x >= 0 && x <= 120 * u && y >= 0 && y <= 112 * u;
     };
 
-    const dispatchPointer = (phase: 0 | 1 | 2, id: number, x: number, y: number, width: number) => {
+    const flushPendingMoves = () => {
+      moveFlushRaf = 0;
+      if (pendingMoves.size === 0) return;
+      const worker = workerRef.current;
+      if (worker) {
+        const moves = Array.from(pendingMoves.values());
+        pendingMoves.clear();
+        worker.postMessage({ type: 'pointerBatch', moves } satisfies TestPlayWorkerInMsg);
+      } else {
+        const wall = nowHostSec();
+        const fb = fallbackSessionRef.current;
+        for (const m of pendingMoves.values()) {
+          fb?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall);
+        }
+        pendingMoves.clear();
+      }
+    };
+
+    const dispatchImmediate = (phase: 0 | 2, id: number, x: number, y: number, width: number) => {
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
+      pendingMoves.delete(id);
       const wall = nowHostSec();
       const nowMs = auto ? 0 : getChartSec(wall) * 1000;
       if (workerRef.current) {
@@ -684,19 +705,31 @@ const TestPlayScreen: React.FC<{
         return;
       }
       activeIds.add(e.pointerId);
-      dispatchPointer(0, e.pointerId, x, y, rect.width);
+      dispatchImmediate(0, e.pointerId, x, y, rect.width);
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (pausedRef.current || !activeIds.has(e.pointerId)) return;
+      const auto = settingsRef.current.autoPlay;
+      if (auto && !launch.touchEffect) return;
       const rect = canvasRectRef.current;
-      dispatchPointer(1, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, rect.width);
+      const nowMs = auto ? 0 : getChartSec(nowHostSec()) * 1000;
+      pendingMoves.set(e.pointerId, {
+        id: e.pointerId,
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        width: rect.width,
+        nowMs,
+      });
+      if (moveFlushRaf === 0) {
+        moveFlushRaf = requestAnimationFrame(flushPendingMoves);
+      }
     };
 
     const onPointerEnd = (e: PointerEvent) => {
       if (!activeIds.delete(e.pointerId)) return;
       const rect = canvasRectRef.current;
-      dispatchPointer(2, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, rect.width);
+      dispatchImmediate(2, e.pointerId, e.clientX - rect.left, e.clientY - rect.top, rect.width);
     };
 
     canvas.addEventListener('pointerdown', onPointerDown, { passive: true });
@@ -705,6 +738,11 @@ const TestPlayScreen: React.FC<{
     window.addEventListener('pointercancel', onPointerEnd, { passive: true });
 
     return () => {
+      if (moveFlushRaf !== 0) {
+        cancelAnimationFrame(moveFlushRaf);
+        moveFlushRaf = 0;
+      }
+      pendingMoves.clear();
       activeIds.clear();
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);

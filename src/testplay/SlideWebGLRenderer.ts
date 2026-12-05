@@ -147,6 +147,15 @@ export class SlideWebGLRenderer {
   private bgTex: WebGLTexture | null = null;
   private bgImageRef: BackgroundImageSource | null = null;
 
+  // Cached WebGL pipeline state to avoid redundant driver calls per draw
+  private activeProg: WebGLProgram | null = null;
+  private activeBlend: 0 | 1 | 2 = 0; // 1 = alpha, 2 = screen
+  private activeVao: WebGLVertexArrayObject | null = null;
+  private activeTex: WebGLTexture | null = null;
+  private activeScreenMode = -1;
+  private lastSolidProj: Float32Array | null = null;
+  private lastTexProj: Float32Array | null = null;
+
   constructor(canvas: RenderCanvasTarget) {
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -180,6 +189,7 @@ export class SlideWebGLRenderer {
       this.texRing.push(createTexSlot(gl));
     }
 
+    this.activeProg = this.texProg;
     gl.bindVertexArray(null);
     gl.enable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
@@ -198,6 +208,7 @@ export class SlideWebGLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.image);
+    this.activeTex = this.atlasTex;
     this.atlasImageRef = atlas.image;
   }
 
@@ -205,6 +216,7 @@ export class SlideWebGLRenderer {
     const gl = this.gl;
     if (!img) {
       if (this.bgTex) {
+        if (this.activeTex === this.bgTex) this.activeTex = null;
         gl.deleteTexture(this.bgTex);
         this.bgTex = null;
       }
@@ -221,6 +233,7 @@ export class SlideWebGLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    this.activeTex = this.bgTex;
     this.bgImageRef = img;
   }
 
@@ -229,6 +242,8 @@ export class SlideWebGLRenderer {
     this.ringSlot = (this.ringSlot + 1) % RING_SIZE;
     this.solidWriteBytes = 0;
     this.texWriteBytes = 0;
+    this.lastSolidProj = null;
+    this.lastTexProj = null;
     gl.viewport(0, 0, pixelW, pixelH);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -260,10 +275,22 @@ export class SlideWebGLRenderer {
     if (buf.count === 0) return;
     const gl = this.gl;
     const slot = this.solidRing[this.ringSlot];
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(this.solidProg);
-    gl.uniformMatrix4fv(this.solidProjLoc, false, proj);
-    gl.bindVertexArray(slot.vao);
+    if (this.activeBlend !== 1) {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.activeBlend = 1;
+    }
+    if (this.activeProg !== this.solidProg) {
+      gl.useProgram(this.solidProg);
+      this.activeProg = this.solidProg;
+    }
+    if (this.lastSolidProj !== proj) {
+      gl.uniformMatrix4fv(this.solidProjLoc, false, proj);
+      this.lastSolidProj = proj;
+    }
+    if (this.activeVao !== slot.vao) {
+      gl.bindVertexArray(slot.vao);
+      this.activeVao = slot.vao;
+    }
     const { byteOffset, nextWriteBytes } = this.uploadAppend(slot, buf, this.solidWriteBytes);
     this.solidWriteBytes = nextWriteBytes;
     gl.drawArrays(gl.TRIANGLES, byteOffset / SOLID_STRIDE_BYTES, buf.count / 6);
@@ -280,18 +307,38 @@ export class SlideWebGLRenderer {
     if (!tex) return;
     const gl = this.gl;
     const slot = this.texRing[this.ringSlot];
-    if (screenBlend) {
-      // Exact Screen blend matching Metal texturedScreenPipeline:
-      // RGB: src * 1 + dst * (1 - src) = src + dst - src*dst
-      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    } else {
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const wantBlend: 1 | 2 = screenBlend ? 2 : 1;
+    if (this.activeBlend !== wantBlend) {
+      if (screenBlend) {
+        // Exact Screen blend matching Metal texturedScreenPipeline:
+        // RGB: src * 1 + dst * (1 - src) = src + dst - src*dst
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      } else {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      this.activeBlend = wantBlend;
     }
-    gl.useProgram(this.texProg);
-    gl.uniformMatrix4fv(this.texProjLoc, false, proj);
-    gl.uniform1i(this.texScreenLoc, screenBlend ? 1 : 0);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.bindVertexArray(slot.vao);
+    if (this.activeProg !== this.texProg) {
+      gl.useProgram(this.texProg);
+      this.activeProg = this.texProg;
+    }
+    if (this.lastTexProj !== proj) {
+      gl.uniformMatrix4fv(this.texProjLoc, false, proj);
+      this.lastTexProj = proj;
+    }
+    const wantScreen = screenBlend ? 1 : 0;
+    if (this.activeScreenMode !== wantScreen) {
+      gl.uniform1i(this.texScreenLoc, wantScreen);
+      this.activeScreenMode = wantScreen;
+    }
+    if (this.activeTex !== tex) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      this.activeTex = tex;
+    }
+    if (this.activeVao !== slot.vao) {
+      gl.bindVertexArray(slot.vao);
+      this.activeVao = slot.vao;
+    }
     const { byteOffset, nextWriteBytes } = this.uploadAppend(slot, buf, this.texWriteBytes);
     this.texWriteBytes = nextWriteBytes;
     gl.drawArrays(gl.TRIANGLES, byteOffset / TEX_STRIDE_BYTES, buf.count / 8);

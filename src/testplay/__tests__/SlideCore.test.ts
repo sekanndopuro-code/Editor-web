@@ -6,6 +6,7 @@ import { buildPlayableSlideChart } from '../SlideChartBuilder';
 import { SlideEngine } from '../SlideCore';
 import { SlidePlane } from '../SlideLayout';
 import { computeTestPlayOffsetSec } from '../TestPlayScreen';
+import { HIT_FX_COALESCE_SEC, HIT_FX_COALESCE_X, MAX_LIVE_HIT_FX, shouldCoalesceHitFX } from '../SlidePlaySession';
 
 function makeTestChartData(): ChartData {
   const chart = new EditorState().chart;
@@ -84,5 +85,12 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     expect(computeTestPlayOffsetSec(0.2, 80, 0.5)).toBeCloseTo(0.24, 6);
     expect(computeTestPlayOffsetSec(0.2, 80, 0.25)).toBeCloseTo(0.22, 6);
     expect(computeTestPlayOffsetSec(0.2, -60, 0.5)).toBeCloseTo(0.17, 6);
+  });
+
+  it('coalesces nearby simultaneous hit lights to cap GPU overdraw', () => {
+    expect(MAX_LIVE_HIT_FX).toBe(8);
+    expect(shouldCoalesceHitFX(120, 1.0, 120 + HIT_FX_COALESCE_X, 1.0 + HIT_FX_COALESCE_SEC * 0.5)).toBe(true);
+    expect(shouldCoalesceHitFX(120, 1.0, 120 + HIT_FX_COALESCE_X + 1, 1.0)).toBe(false);
+    expect(shouldCoalesceHitFX(120, 1.0, 120, 1.0 + HIT_FX_COALESCE_SEC)).toBe(false);
   });
 });

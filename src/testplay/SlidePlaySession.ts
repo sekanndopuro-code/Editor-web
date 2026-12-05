@@ -42,6 +42,19 @@ interface HitFX {
   noteIndex: number | null;
 }
 
+export const MAX_LIVE_HIT_FX = 8;
+export const HIT_FX_COALESCE_X = 18;
+export const HIT_FX_COALESCE_SEC = 0.04;
+
+export function shouldCoalesceHitFX(
+  existingX: number,
+  existingBorn: number,
+  newX: number,
+  newWall: number
+): boolean {
+  return Math.abs(existingX - newX) <= HIT_FX_COALESCE_X && newWall - existingBorn < HIT_FX_COALESCE_SEC;
+}
+
 const TOUCH_RING_DURATION_MS = 320;
 const TOUCH_RING_START_R = 10;
 const TOUCH_RING_END_R = 42;
@@ -49,10 +62,10 @@ const TOUCH_RING_HALF_W = 1.25;
 const TOUCH_HOLD_DOT_R = 18;
 const TOUCH_HOLD_BORDER_HALF_W = 0.75;
 
-function pushGlyphRow(
+function pushGlyphIndices(
   buf: FloatVertexBuffer,
   atlas: LoadedSkinAtlas,
-  text: string,
+  indices: readonly number[],
   centerX: number,
   centerY: number,
   unit: number,
@@ -61,10 +74,7 @@ function pushGlyphRow(
   g: number,
   b: number
 ): void {
-  let count = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (SlideHUD.glyphIndex(text[i]) !== null) count += 1;
-  }
+  const count = indices.length;
   if (count === 0) return;
   const font = isCombo ? SlideHUD.combo : SlideHUD.number;
   const cellW = isCombo ? 136 : 70;
@@ -73,11 +83,8 @@ function pushGlyphRow(
   const gh = cellH * font.glyphScale * unit;
   const prefix = isCombo ? 'combo' : 'num';
 
-  let pos = 0;
-  for (let i = 0; i < text.length; i++) {
-    const idx = SlideHUD.glyphIndex(text[i]);
-    if (idx === null) continue;
-    const frame = atlas.frames[`${prefix}${idx}`];
+  for (let pos = 0; pos < count; pos++) {
+    const frame = atlas.frames[`${prefix}${indices[pos]}`];
     if (frame) {
       const gx = centerX + SlideHUD.glyphCenterX(pos, count, font.pitch) * unit;
       buf.pushAtlasSprite(
@@ -98,7 +105,6 @@ function pushGlyphRow(
         1
       );
     }
-    pos += 1;
   }
 }
 
@@ -134,6 +140,14 @@ export class SlidePlaySession {
   private drawHead = 0;
   private finishTriggered = false;
   private lastWallSec = 0;
+
+  // Cached HUD glyph index arrays (rebuilt only when score/combo/acc changes)
+  private lastScoreKey = -1;
+  private scoreGlyphs: number[] = [];
+  private lastComboKey = -1;
+  private comboGlyphs: number[] = [];
+  private lastAccCentiKey = -1;
+  private accGlyphs: number[] = [];
 
   // Integrated WebGL2 touch feedback state
   private touchRings: { x: number; y: number; startMs: number }[] = [];
@@ -192,10 +206,10 @@ export class SlidePlaySession {
         this.judgeGrade = SlideJudgeText.frame(ev.grade);
         this.judgeBorn = wall;
         if (ev.grade !== 1) {
-          this.fxLive.push({ x: ev.x, born: wall, loop: false, noteIndex: null });
+          this.spawnHitFX(ev.x, wall);
         }
       } else if (ev.kind === 'wipe') {
-        this.fxLive.push({ x: ev.x, born: wall, loop: false, noteIndex: null });
+        this.spawnHitFX(ev.x, wall);
       }
     };
   }
@@ -229,6 +243,41 @@ export class SlidePlaySession {
     this.judgeGrade = -1;
     this.drawHead = 0;
     this.finishTriggered = false;
+    this.lastScoreKey = -1;
+    this.lastComboKey = -1;
+    this.lastAccCentiKey = -1;
+  }
+
+  private spawnHitFX(x: number, wall: number): void {
+    const live = this.fxLive;
+    for (let i = 0; i < live.length; i++) {
+      const fx = live[i];
+      if (shouldCoalesceHitFX(fx.x, fx.born, x, wall)) {
+        fx.x = x;
+        fx.born = wall;
+        return;
+      }
+    }
+    if (live.length >= MAX_LIVE_HIT_FX) {
+      let oldestIdx = 0;
+      let oldestBorn = live[0].born;
+      for (let i = 1; i < live.length; i++) {
+        if (live[i].born < oldestBorn) {
+          oldestBorn = live[i].born;
+          oldestIdx = i;
+        }
+      }
+      live[oldestIdx].x = x;
+      live[oldestIdx].born = wall;
+      return;
+    }
+    live.push({ x, born: wall, loop: false, noteIndex: null });
+  }
+
+  isIdleAfterFinish(wallSec: number): boolean {
+    if (!this.finishTriggered) return false;
+    if (this.fxLive.length > 0 || this.holdFX.size > 0 || this.touchRings.length > 0) return false;
+    return this.judgeGrade < 0 || wallSec - this.judgeBorn >= 0.35;
   }
 
   handlePointer(
@@ -636,11 +685,26 @@ export class SlidePlaySession {
       }
 
       const sc = this.engine.score;
-      pushGlyphRow(this.hudTexBuf, atlas, String(sc.total), cssW * 0.5, SlideHUD.scoreY * u, u, false, 0x6e / 255, 0xca / 255, 0xee / 255);
-      if (sc.combo > 0) {
-        pushGlyphRow(this.hudTexBuf, atlas, String(sc.combo), cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
+      if (sc.total !== this.lastScoreKey) {
+        this.lastScoreKey = sc.total;
+        this.scoreGlyphs = SlideHUD.indices(String(sc.total));
       }
-      pushGlyphRow(this.hudTexBuf, atlas, `${sc.accPercent.toFixed(2)}%`, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
+      if (sc.combo !== this.lastComboKey) {
+        this.lastComboKey = sc.combo;
+        this.comboGlyphs = sc.combo > 0 ? SlideHUD.indices(String(sc.combo)) : [];
+      }
+      const accCenti = Math.max(0, Math.round(sc.accPercent * 100));
+      if (accCenti !== this.lastAccCentiKey) {
+        this.lastAccCentiKey = accCenti;
+        const whole = Math.floor(accCenti / 100);
+        const frac = accCenti % 100;
+        this.accGlyphs = SlideHUD.indices(`${whole}.${frac < 10 ? '0' : ''}${frac}%`);
+      }
+      pushGlyphIndices(this.hudTexBuf, atlas, this.scoreGlyphs, cssW * 0.5, SlideHUD.scoreY * u, u, false, 0x6e / 255, 0xca / 255, 0xee / 255);
+      if (this.comboGlyphs.length > 0) {
+        pushGlyphIndices(this.hudTexBuf, atlas, this.comboGlyphs, cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
+      }
+      pushGlyphIndices(this.hudTexBuf, atlas, this.accGlyphs, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
       this.renderer.drawTextured(this.hudTexBuf, ortho2D, false, false);
     }
 

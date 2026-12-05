@@ -191,6 +191,33 @@ const MCZChartPicker: React.FC<{
   </div>
 );
 
+const SESSION_RESTORE_PENDING_KEY = 'editor.sessionRestorePending';
+const SESSION_RESTORE_SKIPPED_KEY = 'editor.sessionRestoreSkipped';
+
+function readStorageFlag(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorageFlag(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage access errors (e.g. private browsing restrictions)
+  }
+}
+
+function removeStorageFlag(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export const RootView: React.FC = () => {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -203,6 +230,7 @@ export const RootView: React.FC = () => {
   const [bgName, setBgName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [restoreSkipped, setRestoreSkipped] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importModeRef = useRef<ImportMode>('files');
@@ -210,10 +238,33 @@ export const RootView: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let settleRaf = 0;
+
+    // If the previous auto-restore crashed the browser tab (e.g. Safari OOM / WebContent crash),
+    // skip auto-restore so the page does not get stuck in an unrecoverable reload loop.
+    if (readStorageFlag(SESSION_RESTORE_PENDING_KEY) !== null) {
+      removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+      writeStorageFlag(SESSION_RESTORE_SKIPPED_KEY, '1');
+      setRestoreSkipped(true);
+      setMessage(
+        '前回、自動復元中にクラッシュしたため安全な初期画面で開きました。別のファイルを選ぶか、下の「保存データを消去」を試してください。'
+      );
+      setRestoring(false);
+      return;
+    }
+    if (readStorageFlag(SESSION_RESTORE_SKIPPED_KEY) === '1') {
+      setRestoreSkipped(true);
+      setRestoring(false);
+      return;
+    }
+
     void (async () => {
+      writeStorageFlag(SESSION_RESTORE_PENDING_KEY, String(Date.now()));
       const saved = await EditorSessionStorage.loadSession();
       if (cancelled) return;
       if (!saved) {
+        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
         setRestoring(false);
         return;
       }
@@ -268,19 +319,24 @@ export const RootView: React.FC = () => {
           activeBgUrlRef.current = null;
         }
         if (resolvedBgBytes) {
-          const copy = new Uint8Array(resolvedBgBytes.byteLength);
-          copy.set(resolvedBgBytes);
-          const mime = detectImageMime(copy, resolvedBgName);
-          const url = URL.createObjectURL(mime ? new Blob([copy], { type: mime }) : new Blob([copy]));
+          const bgBuf = new Uint8Array(
+            resolvedBgBytes.buffer,
+            resolvedBgBytes.byteOffset,
+            resolvedBgBytes.byteLength
+          );
+          const mime = detectImageMime(bgBuf, resolvedBgName);
+          const blobPart = bgBuf as unknown as BlobPart;
+          const url = URL.createObjectURL(
+            mime ? new Blob([blobPart], { type: mime }) : new Blob([blobPart])
+          );
           activeBgUrlRef.current = url;
           st.bgUrl = url;
-          st.bgData = copy;
+          st.bgData = bgBuf;
         }
         st.bgFileName = resolvedBgName;
         if (audioFile) {
-          const audioCopy = new Uint8Array(audioFile.data.byteLength);
-          audioCopy.set(audioFile.data);
-          st.oggData = audioCopy;
+          // Reuse the freshly loaded IndexedDB buffer directly to avoid doubling peak RAM on mobile Safari
+          st.oggData = audioFile.data;
           st.oggFileName = audioFile.name;
         } else {
           st.oggData = null;
@@ -303,7 +359,14 @@ export const RootView: React.FC = () => {
         if (restoreNotice) st.showToast(restoreNotice);
         setEditor(st);
         setRestoring(false);
+        // Clear pending flag only after the editor survives initial layout & first frames
+        settleRaf = requestAnimationFrame(() => {
+          settleTimer = setTimeout(() => {
+            removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+          }, 1500);
+        });
       } catch {
+        removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
         await EditorSessionStorage.clearSession();
         if (!cancelled) {
           setMessage('前回の編集状態を復元できませんでした');
@@ -314,6 +377,8 @@ export const RootView: React.FC = () => {
 
     return () => {
       cancelled = true;
+      if (settleRaf) cancelAnimationFrame(settleRaf);
+      if (settleTimer !== null) clearTimeout(settleTimer);
       if (activeBgUrlRef.current) {
         URL.revokeObjectURL(activeBgUrlRef.current);
         activeBgUrlRef.current = null;
@@ -544,6 +609,9 @@ export const RootView: React.FC = () => {
     audioFile: HeldAudioFile | null = null
   ) => {
     unlockAudioContext();
+    removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+    removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+    setRestoreSkipped(false);
     setBusy(true);
     setMessage('');
     try {
@@ -893,6 +961,34 @@ export const RootView: React.FC = () => {
             >
               {message}
             </div>
+          )}
+
+          {restoreSkipped && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  await EditorSessionStorage.clearSession();
+                  removeStorageFlag(SESSION_RESTORE_SKIPPED_KEY);
+                  removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
+                  setRestoreSkipped(false);
+                  setMessage('保存データを消去しました');
+                })();
+              }}
+              style={{
+                padding: '8px 16px',
+                borderRadius: 8,
+                backgroundColor: 'rgba(255, 69, 58, 0.16)',
+                border: '1px solid rgba(255, 69, 58, 0.45)',
+                color: '#ff6961',
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: busy ? 'default' : 'pointer',
+              }}
+            >
+              前回の保存データを消去
+            </button>
           )}
 
           {/* RootView.swift :: devTools VStack(spacing: 10).padding(.top, 6) */}

@@ -116,6 +116,20 @@ const FrameCanvas: React.FC<{
   const lastKeyRef = useRef<string | null>(null);
   const dprCap = state.renderDprCap;
 
+  const isTestPlayOpen = state.testLaunch !== null;
+
+  // Release hidden editor canvas backing stores while fullscreen TestPlay is active
+  // to reduce peak GPU/RAM memory pressure on iPhone/iPad Safari.
+  useEffect(() => {
+    if (!isTestPlayOpen) return;
+    const canvas = canvasRef.current;
+    if (canvas && (canvas.width !== 0 || canvas.height !== 0)) {
+      canvas.width = 0;
+      canvas.height = 0;
+      lastKeyRef.current = null;
+    }
+  }, [isTestPlayOpen]);
+
   const paint = useCallback(() => {
     if (state.testLaunch !== null) return;
     const canvas = canvasRef.current;
@@ -126,10 +140,19 @@ const FrameCanvas: React.FC<{
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = Math.min(deviceDpr, dprCap);
     const targetScale = dpr * Math.max(1, designScale);
-    const backingScale =
+    let backingScale =
       designScale < 1 ? Math.max(1, Math.min(deviceDpr * designScale, targetScale)) : targetScale;
-    const pw = Math.max(1, Math.round(width * backingScale));
-    const ph = Math.max(1, Math.round(height * backingScale));
+    // Hard safety cap against Safari WebKit canvas OOM crashes on transient layout spikes
+    const MAX_CANVAS_SIDE = 4096;
+    const MAX_CANVAS_PIXELS = 12_000_000;
+    const maxScaleBySide = Math.min(MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height);
+    const maxScaleByArea = Math.sqrt(MAX_CANVAS_PIXELS / (width * height));
+    const clampedScale = Math.min(backingScale, maxScaleBySide, maxScaleByArea);
+    if (Number.isFinite(clampedScale) && clampedScale > 0) {
+      backingScale = clampedScale;
+    }
+    const pw = Math.max(1, Math.min(MAX_CANVAS_SIDE, Math.round(width * backingScale)));
+    const ph = Math.max(1, Math.min(MAX_CANVAS_SIDE, Math.round(height * backingScale)));
     const resized = canvas.width !== pw || canvas.height !== ph;
     if (resized) {
       canvas.width = pw;
@@ -150,11 +173,11 @@ const FrameCanvas: React.FC<{
   }, [state, width, height, designScale, dprCap]);
 
   useEffect(() => {
-    paint();
+    if (!isTestPlayOpen) paint();
     return state.subscribeFrame(() => {
       paint();
     });
-  }, [state, paint]);
+  }, [state, paint, isTestPlayOpen]);
 
   return (
     <canvas
@@ -1360,7 +1383,10 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     if (!el) return;
     const update = () => {
       const r = el.getBoundingClientRect();
-      setViewport({ w: Math.max(1, r.width), h: Math.max(1, r.height) });
+      // Ignore transient collapsed dimensions during iOS rotation/toolbar transitions
+      // so designW = viewport.w / scaleForHeight(viewport.h) never explodes.
+      if (r.width < 32 || r.height < 32) return;
+      setViewport({ w: r.width, h: r.height });
     };
     update();
     const ro = new ResizeObserver(update);
@@ -1418,7 +1444,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const s = DesignScreen.scaleForHeight(viewport.h);
   const compact = s < DesignScreen.compactThreshold;
   const designH = DesignScreen.height; // 820
-  const designW = viewport.w / s;
+  const designW = Math.min(4096, viewport.w / s);
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
 
   useEffect(() => {

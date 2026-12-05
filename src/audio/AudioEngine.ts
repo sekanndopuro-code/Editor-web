@@ -258,11 +258,12 @@ export class SongPCM {
     const isOgg = isOggHeader(data) || fileName.toLowerCase().endsWith('.ogg');
 
     // Copy into an independent ArrayBuffer since decodeAudioData detaches its input buffer.
-    const arrayCopy = data.slice().buffer;
+    let arrayCopy: ArrayBuffer | null = data.slice().buffer;
     let firstError: unknown = null;
 
     try {
       const buffer = await ctx.decodeAudioData(arrayCopy);
+      arrayCopy = null;
       if (buffer.length <= 0 || buffer.sampleRate <= 0) {
         throw new SongValidationError('音源にデータがありません');
       }
@@ -275,6 +276,7 @@ export class SongPCM {
       const info = `Web Audio API で展開 (${Math.round(buffer.sampleRate)} Hz・${buffer.numberOfChannels}ch・${ms} ms)`;
       return new SongPCM(left, right, buffer.length, buffer.sampleRate, info, buffer, ctx);
     } catch (err) {
+      arrayCopy = null;
       if (err instanceof SongValidationError) {
         throw new Error(err.message);
       }

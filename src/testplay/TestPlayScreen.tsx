@@ -48,6 +48,21 @@ export function computeTestPlayOffsetSec(
 const AUTO_SE_LOOKAHEAD_SEC = 0.35;
 const CLOCK_SYNC_INTERVAL_MS = 100;
 
+/**
+ * Returns true on iOS/iPadOS (all browsers use WebKit) and macOS Safari.
+ * WebKit's OffscreenCanvas + WebGL2-in-Worker implementation can crash the WebContent/GPU process
+ * on some iPhone/iPad devices, so Safari/WebKit uses the stable main-thread WebGL2 path.
+ */
+function isSafariWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) return true;
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
+}
+
 const transferredCanvases = new WeakSet<HTMLCanvasElement>();
 
 function readNum(key: string, fallback: number, min: number, max: number): number {
@@ -483,6 +498,7 @@ const TestPlayScreen: React.FC<{
     const vp = getViewport();
     const canTransfer =
       !forceFallback &&
+      !isSafariWebKit() &&
       typeof canvas.transferControlToOffscreen === 'function' &&
       typeof Worker === 'function' &&
       !transferredCanvases.has(canvas);

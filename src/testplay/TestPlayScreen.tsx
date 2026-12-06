@@ -161,23 +161,53 @@ const TestPlayScreen: React.FC<{
     Map<number, { id: number; x: number; y: number; width: number; nowMs: number }>
   >(new Map());
 
-  const updateDebugFlag = useCallback(
-    <K extends keyof TestPlayDebugFlags>(key: K, value: TestPlayDebugFlags[K]) => {
-      setDebugFlags((prev) => {
-        const next = { ...prev, [key]: value };
-        debugFlagsRef.current = next;
-        if (key === 'cleanBgListeners') {
-          setDebugCleanBgListeners(Boolean(value));
-        }
-        return next;
-      });
-    },
-    []
-  );
-
   useEffect(() => {
     if (!debugEnabled) return;
+    const rawActive = new Set<number>();
+    const onRawTS = (e: TouchEvent) => {
+      if (e.target instanceof Element && e.target.closest('button, input, label, [data-tp-debug]')) return;
+      const p = profilerRef.current;
+      if (p) p.rawTouchStarts += e.changedTouches.length;
+      for (let i = 0; i < e.changedTouches.length; i++) rawActive.add(e.changedTouches[i].identifier);
+      debugActiveTouchesRef.current = Math.max(debugActiveTouchesRef.current, rawActive.size);
+      debugLastTouchMsRef.current = performance.now();
+    };
+    const onRawTM = (e: TouchEvent) => {
+      if (rawActive.size === 0) return;
+      const p = profilerRef.current;
+      if (p) p.rawTouchMoves += e.changedTouches.length;
+      debugLastTouchMsRef.current = performance.now();
+    };
+    const onRawTE = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) rawActive.delete(e.changedTouches[i].identifier);
+      if (rawActive.size === 0) debugActiveTouchesRef.current = 0;
+      debugLastTouchMsRef.current = performance.now();
+    };
+    const onRawPD = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('button, input, label, [data-tp-debug]')) return;
+      const p = profilerRef.current;
+      if (p) p.rawPointerDowns += 1;
+      debugLastTouchMsRef.current = performance.now();
+    };
+    const onRawPM = () => {
+      if (debugActiveTouchesRef.current === 0 && rawActive.size === 0) return;
+      const p = profilerRef.current;
+      if (p) p.rawPointerMoves += 1;
+      debugLastTouchMsRef.current = performance.now();
+    };
+    window.addEventListener('touchstart', onRawTS, { capture: true, passive: true });
+    window.addEventListener('touchmove', onRawTM, { capture: true, passive: true });
+    window.addEventListener('touchend', onRawTE, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onRawTE, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onRawPD, { capture: true, passive: true });
+    window.addEventListener('pointermove', onRawPM, { capture: true, passive: true });
     return () => {
+      window.removeEventListener('touchstart', onRawTS, { capture: true });
+      window.removeEventListener('touchmove', onRawTM, { capture: true });
+      window.removeEventListener('touchend', onRawTE, { capture: true });
+      window.removeEventListener('touchcancel', onRawTE, { capture: true });
+      window.removeEventListener('pointerdown', onRawPD, { capture: true });
+      window.removeEventListener('pointermove', onRawPM, { capture: true });
       setDebugCleanBgListeners(false);
     };
   }, [debugEnabled]);
@@ -1707,24 +1737,24 @@ const TestPlayScreen: React.FC<{
             ref={hudPreRef}
             style={{
               margin: 0,
-              padding: '5px 8px',
+              padding: '6px 10px',
               borderRadius: 8,
-              backgroundColor: 'rgba(0, 0, 0, 0.72)',
-              border: '1px solid rgba(0, 165, 224, 0.55)',
-              fontSize: 11,
-              lineHeight: 1.35,
+              backgroundColor: 'rgba(0, 0, 0, 0.78)',
+              border: '1px solid rgba(0, 165, 224, 0.65)',
+              fontSize: 12,
+              lineHeight: 1.4,
               whiteSpace: 'pre',
               pointerEvents: 'none',
             }}
           >
-            DEBUG READY (触らず2秒→触って2秒)
+            計測中… 画面を触ってみてください
           </pre>
 
           <div
             data-tp-debug="1"
             style={{
               display: 'flex',
-              gap: 5,
+              gap: 6,
               pointerEvents: 'auto',
             }}
           >
@@ -1733,65 +1763,18 @@ const TestPlayScreen: React.FC<{
               data-tp-debug="1"
               onClick={() => setDebugPanelOpen((v) => !v)}
               style={{
-                height: 28,
-                padding: '0 9px',
-                borderRadius: 7,
-                border: '1px solid rgba(0, 165, 224, 0.8)',
-                backgroundColor: debugPanelOpen ? 'rgba(0, 165, 224, 0.35)' : 'rgba(0, 0, 0, 0.78)',
+                height: 36,
+                padding: '0 12px',
+                borderRadius: 8,
+                border: '1.5px solid rgba(0, 165, 224, 0.85)',
+                backgroundColor: debugPanelOpen ? 'rgba(0, 165, 224, 0.35)' : 'rgba(0, 0, 0, 0.82)',
                 color: '#ffffff',
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
             >
-              {debugPanelOpen ? 'DBG ▲' : 'DBG ▼'}
-            </button>
-            <button
-              type="button"
-              data-tp-debug="1"
-              onClick={() => {
-                const profiler = profilerRef.current;
-                if (!profiler) return;
-                profiler.saveSnapshot(`Test${profiler.snapshots.length + 1}`, debugFlagsRef.current);
-                setDebugSnapCount(profiler.snapshots.length);
-                profiler.reset();
-                setDebugCopyMsg(`記録#${profiler.snapshots.length}`);
-                window.setTimeout(() => setDebugCopyMsg(''), 1400);
-              }}
-              style={{
-                height: 28,
-                padding: '0 9px',
-                borderRadius: 7,
-                border: '1px solid rgba(255, 255, 255, 0.35)',
-                backgroundColor: 'rgba(0, 0, 0, 0.78)',
-                color: '#ffffff',
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              記録({debugSnapCount})
-            </button>
-            <button
-              type="button"
-              data-tp-debug="1"
-              onClick={() => {
-                profilerRef.current?.reset();
-                setDebugCopyMsg('リセット');
-                window.setTimeout(() => setDebugCopyMsg(''), 1000);
-              }}
-              style={{
-                height: 28,
-                padding: '0 8px',
-                borderRadius: 7,
-                border: '1px solid rgba(255, 255, 255, 0.35)',
-                backgroundColor: 'rgba(0, 0, 0, 0.78)',
-                color: '#ffffff',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
-            >
-              RST
+              {debugPanelOpen ? '切替 ▲' : '切替 ▼'}
             </button>
             <button
               type="button"
@@ -1814,12 +1797,13 @@ const TestPlayScreen: React.FC<{
                   touchEffect: launch.touchEffect,
                   renderScale: settingsRef.current.renderScale,
                 });
+                const summaryBadge = `コピー済(T:${profiler.touchFrames}f)`;
                 if (navigator.clipboard?.writeText) {
                   void navigator.clipboard
                     .writeText(report)
                     .then(() => {
-                      setDebugCopyMsg('コピー済');
-                      window.setTimeout(() => setDebugCopyMsg(''), 1800);
+                      setDebugCopyMsg(summaryBadge);
+                      window.setTimeout(() => setDebugCopyMsg(''), 2200);
                     })
                     .catch(() => {
                       setDebugModalReport(report);
@@ -1829,18 +1813,18 @@ const TestPlayScreen: React.FC<{
                 }
               }}
               style={{
-                height: 28,
-                padding: '0 9px',
-                borderRadius: 7,
+                height: 36,
+                padding: '0 14px',
+                borderRadius: 8,
                 border: 'none',
                 backgroundColor: SwiftColors.panelBlue,
                 color: '#000000',
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
             >
-              {debugCopyMsg || 'コピー'}
+              {debugCopyMsg || `結果をコピー${debugSnapCount > 0 ? `(${debugSnapCount}件)` : ''}`}
             </button>
           </div>
 
@@ -1848,13 +1832,11 @@ const TestPlayScreen: React.FC<{
             <div
               data-tp-debug="1"
               style={{
-                width: 270,
-                maxHeight: '70vh',
-                overflowY: 'auto',
+                width: 280,
                 padding: 10,
                 borderRadius: 10,
-                backgroundColor: 'rgba(18, 18, 22, 0.92)',
-                border: '1px solid rgba(0, 165, 224, 0.6)',
+                backgroundColor: 'rgba(18, 18, 22, 0.94)',
+                border: '1px solid rgba(0, 165, 224, 0.65)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 7,
@@ -1863,83 +1845,57 @@ const TestPlayScreen: React.FC<{
                 pointerEvents: 'auto',
               }}
             >
-              <div style={{ fontWeight: 700, color: SwiftColors.panelBlue }}>
-                入力方式 (Input Mode)
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                {(
-                  [
-                    ['pointer', '現行(pointer)'],
-                    ['touch-pd', 'touch+PD'],
-                    ['canvas-only', 'canvas直付'],
-                    ['no-move-raf', '単一rAF'],
-                  ] as const
-                ).map(([mode, label]) => {
-                  const active = debugFlags.inputMode === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      data-tp-debug="1"
-                      onClick={() => {
-                        updateDebugFlag('inputMode', mode);
-                        profilerRef.current?.reset();
-                      }}
-                      style={{
-                        height: 28,
-                        borderRadius: 6,
-                        border: `1px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.28)'}`,
-                        backgroundColor: active ? 'rgba(0,165,224,0.28)' : 'rgba(255,255,255,0.06)',
-                        color: active ? SwiftColors.panelBlue : '#ffffff',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ fontWeight: 700, color: SwiftColors.panelBlue, marginTop: 2 }}>
-                切り分けスイッチ (ONで無効化)
+              <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
+                ボタンを押すと今の計測を自動保存して切替えます
               </div>
               {(
                 [
-                  ['skipPointerJs', 'JSタッチ処理 全スキップ'],
-                  ['cleanBgListeners', '裏Editorリスナー解除'],
-                  ['noHitLight', 'ヒットライト描画 OFF'],
-                  ['noTouchFx', 'タッチFX描画 OFF'],
-                  ['noAudioOnTouch', 'タッチ時音声/nudge OFF'],
-                  ['noContainStrict', 'contain:strict 解除'],
-                  ['noWebGLDraw', 'WebGL描画スキップ'],
+                  ['① 通常 (今のまま)', DEFAULT_DEBUG_FLAGS],
+                  ['② JSタッチ停止', { ...DEFAULT_DEBUG_FLAGS, skipPointerJs: true }],
+                  ['③ 裏Editor解除', { ...DEFAULT_DEBUG_FLAGS, cleanBgListeners: true }],
+                  ['④ touch+PD方式', { ...DEFAULT_DEBUG_FLAGS, inputMode: 'touch-pd' as TestPlayInputMode }],
+                  ['⑤ 単一rAF方式', { ...DEFAULT_DEBUG_FLAGS, inputMode: 'no-move-raf' as TestPlayInputMode }],
+                  ['⑥ WebGL描画OFF', { ...DEFAULT_DEBUG_FLAGS, noWebGLDraw: true }],
                 ] as const
-              ).map(([key, label]) => (
-                <label
-                  key={key}
-                  data-tp-debug="1"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    cursor: 'pointer',
-                    fontSize: 12,
-                  }}
-                >
-                  <input
-                    type="checkbox"
+              ).map(([label, preset]) => {
+                const isCur =
+                  debugFlags.inputMode === preset.inputMode &&
+                  debugFlags.skipPointerJs === preset.skipPointerJs &&
+                  debugFlags.cleanBgListeners === preset.cleanBgListeners &&
+                  debugFlags.noWebGLDraw === preset.noWebGLDraw;
+                return (
+                  <button
+                    key={label}
+                    type="button"
                     data-tp-debug="1"
-                    checked={debugFlags[key]}
-                    onChange={(e) => {
-                      updateDebugFlag(key, e.target.checked);
-                      profilerRef.current?.reset();
+                    onClick={() => {
+                      const profiler = profilerRef.current;
+                      if (profiler && (profiler.touchFrames > 0 || profiler.idleFrames > 15)) {
+                        profiler.saveSnapshot(`Auto#${profiler.snapshots.length + 1}`, debugFlagsRef.current);
+                        setDebugSnapCount(profiler.snapshots.length);
+                        profiler.reset();
+                      }
+                      setDebugFlags(preset);
+                      debugFlagsRef.current = preset;
+                      setDebugCleanBgListeners(preset.cleanBgListeners);
                     }}
-                    style={{ width: 16, height: 16, accentColor: SwiftColors.panelBlue }}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
+                    style={{
+                      height: 36,
+                      padding: '0 10px',
+                      borderRadius: 8,
+                      textAlign: 'left',
+                      border: `1.5px solid ${isCur ? SwiftColors.panelBlue : 'rgba(255,255,255,0.28)'}`,
+                      backgroundColor: isCur ? 'rgba(0,165,224,0.28)' : 'rgba(255,255,255,0.06)',
+                      color: isCur ? SwiftColors.panelBlue : '#ffffff',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {isCur ? `● ${label}` : label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

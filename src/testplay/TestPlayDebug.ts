@@ -234,18 +234,21 @@ export class TestPlayProfiler {
   private recentJsCount = 0;
   private recentPtrEvents = 0;
   private recentPtrWindowStart = 0;
-  private lastPtrRate = 0;
   private recentInLagMax = 0;
-  private lastSample: FramePerfSample = {
-    engMs: 0,
-    geoMs: 0,
-    glMs: 0,
-    fxCount: 0,
-    solidVerts: 0,
-    texVerts: 0,
-  };
   private lastTouchState = false;
+  rawTouchStarts = 0;
+  rawTouchMoves = 0;
+  rawPointerDowns = 0;
+  rawPointerMoves = 0;
   readonly snapshots: DebugSnapshot[] = [];
+
+  get touchFrames(): number {
+    return this.touch.frames;
+  }
+
+  get idleFrames(): number {
+    return this.idle.frames;
+  }
 
   reset(): void {
     resetBucket(this.idle);
@@ -256,8 +259,11 @@ export class TestPlayProfiler {
     this.recentJsCount = 0;
     this.recentPtrEvents = 0;
     this.recentPtrWindowStart = 0;
-    this.lastPtrRate = 0;
     this.recentInLagMax = 0;
+    this.rawTouchStarts = 0;
+    this.rawTouchMoves = 0;
+    this.rawPointerDowns = 0;
+    this.rawPointerMoves = 0;
   }
 
   onPointerEvent(kind: 'down' | 'move' | 'up', handlerMs: number, inputLagMs: number, nowPerfMs: number): void {
@@ -283,7 +289,6 @@ export class TestPlayProfiler {
     this.recentPtrEvents += 1;
     const elapsed = nowPerfMs - this.recentPtrWindowStart;
     if (elapsed >= 500) {
-      this.lastPtrRate = (this.recentPtrEvents * 1000) / elapsed;
       this.recentPtrEvents = 0;
       this.recentPtrWindowStart = nowPerfMs;
     }
@@ -300,7 +305,6 @@ export class TestPlayProfiler {
     // Ignore huge outliers from pause/resume/tab switch
     if (rafDeltaMs <= 0 || rafDeltaMs > 1000) return;
 
-    this.lastSample = { ...sample };
     if (this.recentRaf.length < 30) {
       this.recentRaf.push(rafDeltaMs);
     } else {
@@ -357,13 +361,13 @@ export class TestPlayProfiler {
 
     const idleFps = this.idle.frames > 0 ? 1000 / (this.idle.rafSum / this.idle.frames) : 0;
     const touchFps = this.touch.frames > 0 ? 1000 / (this.touch.rafSum / this.touch.frames) : 0;
-    const stateTag = this.lastTouchState ? `TOUCH(${activeTouches})` : 'IDLE';
+    const stateTag = this.lastTouchState ? `タッチ中(${activeTouches}本)` : '触ってない';
     const modeTag = flags.inputMode;
 
     return [
       `${stateTag} ${fmt1(fps)}fps | rAF ${fmt1(rafAvg)}/${fmt1(max)}ms | JS ${fmt1(jsAvg)}ms`,
-      `IDLE:${fmt1(idleFps)}fps(${this.idle.frames})  TOUCH:${fmt1(touchFps)}fps(${this.touch.frames})`,
-      `gl:${fmt1(this.lastSample.glMs)}ms lag:${fmt1(inLag)}ms ptr:${fmt1(this.lastPtrRate)}/s fx:${this.lastSample.fxCount} [${modeTag}]`,
+      `非タッチ:${fmt1(idleFps)}fps(${this.idle.frames}f)  タッチ:${fmt1(touchFps)}fps(${this.touch.frames}f)`,
+      `生 ts:${this.rawTouchStarts} pd:${this.rawPointerDowns} lag:${fmt1(inLag)}ms [${modeTag}]`,
     ].join('\n');
   }
 
@@ -389,6 +393,7 @@ export class TestPlayProfiler {
       `Flags: ${formatActiveFlags(flags)}`,
       `[CURRENT IDLE ] ${summarizeBucket(this.idle)}`,
       `[CURRENT TOUCH] ${summarizeBucket(this.touch)}`,
+      `RawWindowEvents: touchstart=${this.rawTouchStarts} touchmove=${this.rawTouchMoves} pointerdown=${this.rawPointerDowns} pointermove=${this.rawPointerMoves}`,
     ];
     if (this.snapshots.length > 0) {
       lines.push('--- Saved Snapshots ---');

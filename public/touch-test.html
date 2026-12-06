@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>iPadOS Safari Touch Perf Test</title>
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #000;
+        color: #fff;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        touch-action: none;
+        overscroll-behavior: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+        background: #08090d;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      #ui {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top, 0px));
+        right: max(10px, env(safe-area-inset-right, 0px));
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        pointer-events: none;
+      }
+      #hud {
+        margin: 0;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.8);
+        border: 1px solid rgba(0, 165, 224, 0.7);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.4;
+        color: #e5f7ff;
+        white-space: pre;
+        pointer-events: none;
+      }
+      #bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 6px;
+        max-width: 92vw;
+        pointer-events: auto;
+      }
+      button {
+        height: 36px;
+        padding: 0 11px;
+        border-radius: 8px;
+        border: 1.5px solid rgba(255, 255, 255, 0.3);
+        background: rgba(20, 22, 28, 0.88);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.active {
+        border-color: #00a5e0;
+        background: rgba(0, 165, 224, 0.3);
+        color: #7ee2ff;
+      }
+      button.primary {
+        border: none;
+        background: #00a5e0;
+        color: #000;
+      }
+      #modal {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        background: rgba(0, 0, 0, 0.82);
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      #modal.open { display: flex; }
+      #modalCard {
+        width: 100%;
+        max-width: 560px;
+        background: #1c1c20;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 14px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #modalText {
+        width: 100%;
+        height: 220px;
+        background: #0d0e12;
+        color: #d9f4ff;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 8px;
+        padding: 8px;
+        font-family: ui-monospace, Menlo, monospace;
+        font-size: 11px;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="c2d"></canvas>
+      <canvas id="cgl" style="display:none"></canvas>
+    </div>
+
+    <div id="hiddenDom" style="display:none"></div>
+
+    <div id="ui" data-ui="1">
+      <pre id="hud">計測中… まず2秒触らず→2秒触ってみてください</pre>
+      <div id="bar" data-ui="1">
+        <button data-mode="2d-ptr" class="active">① 素の2D+pointer</button>
+        <button data-mode="2d-touch">② 素の2D+touchPD</button>
+        <button data-mode="gl-ptr">③ WebGL2+pointer</button>
+        <button data-mode="gl-audio">④ WebGL2+音声</button>
+        <button data-mode="gl-dom">⑤ WebGL2+裏DOM</button>
+        <button id="copyBtn" class="primary">結果をコピー</button>
+      </div>
+    </div>
+
+    <div id="modal" data-ui="1">
+      <div id="modalCard" data-ui="1">
+        <div style="font-size:14px;font-weight:700">テスト結果（全選択してコピーしてください）</div>
+        <textarea id="modalText" readonly></textarea>
+        <button id="closeModal" class="primary">閉じる</button>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        const stage = document.getElementById('stage');
+        const c2d = document.getElementById('c2d');
+        const cgl = document.getElementById('cgl');
+        const hud = document.getElementById('hud');
+        const hiddenDom = document.getElementById('hiddenDom');
+        const copyBtn = document.getElementById('copyBtn');
+        const modal = document.getElementById('modal');
+        const modalText = document.getElementById('modalText');
+        const closeModal = document.getElementById('closeModal');
+        const modeBtns = Array.from(document.querySelectorAll('button[data-mode]'));
+
+        let mode = '2d-ptr';
+        let gl = null;
+        let glProg = null;
+        let glVbo = null;
+        let glPosLoc = 0;
+        let glYLoc = null;
+        let audioCtx = null;
+        let audioSrc = null;
+
+        const isUi = (t) => t instanceof Element && t.closest('[data-ui]') !== null;
+
+        function makeBucket() {
+          return {
+            frames: 0,
+            rafs: [],
+            rafHead: 0,
+            rafSum: 0,
+            rafMax: 0,
+            jsSum: 0,
+            jsMax: 0,
+            evCount: 0,
+            inLagSum: 0,
+            inLagMax: 0,
+            inLagCount: 0,
+          };
+        }
+        let idle = makeBucket();
+        let touch = makeBucket();
+        const snapshots = [];
+
+        function resetBuckets() {
+          idle = makeBucket();
+          touch = makeBucket();
+        }
+
+        function p95(arr) {
+          if (!arr.length) return 0;
+          const s = arr.slice().sort((a, b) => a - b);
+          return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))];
+        }
+        const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '0.0');
+
+        function summarize(b) {
+          if (b.frames === 0) return 'frames=0';
+          const avg = b.rafSum / b.frames;
+          const fps = avg > 0.001 ? 1000 / avg : 0;
+          const jsAvg = b.jsSum / b.frames;
+          const lagAvg = b.inLagCount > 0 ? b.inLagSum / b.inLagCount : 0;
+          return `frames=${b.frames} | fps=${f1(fps)} | rAF(avg/p95/max)=${f1(avg)}/${f1(p95(b.rafs))}/${f1(b.rafMax)}ms | JS(avg/max)=${f1(jsAvg)}/${f1(b.jsMax)}ms | ev=${b.evCount} | inLag(avg/max)=${f1(lagAvg)}/${f1(b.inLagMax)}ms`;
+        }
+
+        function initGL() {
+          if (gl) return;
+          gl = cgl.getContext('webgl2', {
+            alpha: false,
+            antialias: false,
+            depth: false,
+            stencil: false,
+            powerPreference: 'high-performance',
+            premultipliedAlpha: false,
+          });
+          if (!gl) return;
+          const vs = gl.createShader(gl.VERTEX_SHADER);
+          gl.shaderSource(vs, `#version 300 es
+            in vec2 a_pos;
+            uniform float u_y;
+            void main() { gl_Position = vec4(a_pos.x, a_pos.y + u_y, 0.0, 1.0); }`);
+          gl.compileShader(vs);
+          const fs = gl.createShader(gl.FRAGMENT_SHADER);
+          gl.shaderSource(fs, `#version 300 es
+            precision mediump float;
+            out vec4 outColor;
+            void main() { outColor = vec4(0.0, 0.85, 1.0, 1.0); }`);
+          gl.compileShader(fs);
+          glProg = gl.createProgram();
+          gl.attachShader(glProg, vs);
+          gl.attachShader(glProg, fs);
+          gl.linkProgram(glProg);
+          glPosLoc = gl.getAttribLocation(glProg, 'a_pos');
+          glYLoc = gl.getUniformLocation(glProg, 'u_y');
+          glVbo = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+            -0.8, -0.05,  0.8, -0.05,  0.8, 0.05,
+            -0.8, -0.05,  0.8,  0.05, -0.8, 0.05,
+          ]), gl.STATIC_DRAW);
+        }
+
+        function startAudio() {
+          try {
+            if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+              navigator.audioSession.type = 'playback';
+            }
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!audioCtx) audioCtx = new AC({ latencyHint: 'interactive' });
+            if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+            if (!audioSrc) {
+              const buf = audioCtx.createBuffer(2, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+              const ch0 = buf.getChannelData(0);
+              const ch1 = buf.getChannelData(1);
+              for (let i = 0; i < ch0.length; i++) {
+                const v = Math.sin((i / audioCtx.sampleRate) * 220 * Math.PI * 2) * 0.002;
+                ch0[i] = v;
+                ch1[i] = v;
+              }
+              audioSrc = audioCtx.createBufferSource();
+              audioSrc.buffer = buf;
+              audioSrc.loop = true;
+              audioSrc.connect(audioCtx.destination);
+              audioSrc.start(0);
+            }
+          } catch {}
+        }
+
+        function stopAudio() {
+          try {
+            if (audioSrc) {
+              audioSrc.stop();
+              audioSrc.disconnect();
+              audioSrc = null;
+            }
+          } catch {}
+        }
+
+        function setHiddenDom(enabled) {
+          hiddenDom.innerHTML = '';
+          if (!enabled) return;
+          for (let i = 0; i < 300; i++) {
+            const d = document.createElement('div');
+            d.textContent = 'node-' + i;
+            if (i < 4) {
+              d.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+              d.addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+            }
+            hiddenDom.appendChild(d);
+          }
+        }
+
+        const activeIds = new Set();
+        let lastTouchMs = 0;
+
+        function recordEvent(evTimeStamp) {
+          const now = performance.now();
+          lastTouchMs = now;
+          touch.evCount += 1;
+          const lag = now - evTimeStamp;
+          if (Number.isFinite(lag) && lag >= 0 && lag < 10000) {
+            touch.inLagSum += lag;
+            touch.inLagCount += 1;
+            if (lag > touch.inLagMax) touch.inLagMax = lag;
+          }
+        }
+
+        let detachInput = () => {};
+        function attachInput(useTouchPd) {
+          detachInput();
+          activeIds.clear();
+          if (useTouchPd) {
+            const onTS = (e) => {
+              if (isUi(e.target)) return;
+              if (e.cancelable) e.preventDefault();
+              for (const t of e.changedTouches) activeIds.add(t.identifier);
+              recordEvent(e.timeStamp);
+            };
+            const onTM = (e) => {
+              if (isUi(e.target)) return;
+              if (e.cancelable) e.preventDefault();
+              recordEvent(e.timeStamp);
+            };
+            const onTE = (e) => {
+              for (const t of e.changedTouches) activeIds.delete(t.identifier);
+              recordEvent(e.timeStamp);
+            };
+            stage.addEventListener('touchstart', onTS, { passive: false });
+            stage.addEventListener('touchmove', onTM, { passive: false });
+            stage.addEventListener('touchend', onTE, { passive: true });
+            stage.addEventListener('touchcancel', onTE, { passive: true });
+            detachInput = () => {
+              stage.removeEventListener('touchstart', onTS);
+              stage.removeEventListener('touchmove', onTM);
+              stage.removeEventListener('touchend', onTE);
+              stage.removeEventListener('touchcancel', onTE);
+            };
+          } else {
+            const onPD = (e) => {
+              if (isUi(e.target)) return;
+              activeIds.add(e.pointerId);
+              recordEvent(e.timeStamp);
+            };
+            const onPM = (e) => {
+              if (!activeIds.has(e.pointerId)) return;
+              recordEvent(e.timeStamp);
+            };
+            const onPE = (e) => {
+              if (!activeIds.delete(e.pointerId)) return;
+              recordEvent(e.timeStamp);
+            };
+            stage.addEventListener('pointerdown', onPD, { passive: true });
+            window.addEventListener('pointermove', onPM, { passive: true });
+            window.addEventListener('pointerup', onPE, { passive: true });
+            window.addEventListener('pointercancel', onPE, { passive: true });
+            detachInput = () => {
+              stage.removeEventListener('pointerdown', onPD);
+              window.removeEventListener('pointermove', onPM);
+              window.removeEventListener('pointerup', onPE);
+              window.removeEventListener('pointercancel', onPE);
+            };
+          }
+        }
+
+        function applyMode(next) {
+          if (touch.frames > 0 || idle.frames > 15) {
+            snapshots.push({ mode, idle: summarize(idle), touch: summarize(touch) });
+          }
+          resetBuckets();
+          mode = next;
+          modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+          const isGL = mode.startsWith('gl-');
+          c2d.style.display = isGL ? 'none' : 'block';
+          cgl.style.display = isGL ? 'block' : 'none';
+          if (isGL) initGL();
+          if (mode === 'gl-audio') startAudio();
+          else stopAudio();
+          setHiddenDom(mode === 'gl-dom');
+          stage.style.contain = mode === 'gl-dom' ? 'strict' : '';
+          attachInput(mode === '2d-touch');
+          syncSize();
+        }
+
+        function syncSize() {
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          c2d.width = w;
+          c2d.height = h;
+          cgl.width = w;
+          cgl.height = h;
+        }
+        window.addEventListener('resize', syncSize);
+        syncSize();
+        attachInput(false);
+
+        modeBtns.forEach((btn) => {
+          btn.addEventListener('click', () => applyMode(btn.dataset.mode));
+        });
+
+        copyBtn.addEventListener('click', () => {
+          const lines = [
+            '=== Standalone Touch Perf Test ===',
+            `UA: ${navigator.userAgent}`,
+            `Screen: ${window.innerWidth}x${window.innerHeight} DPR=${window.devicePixelRatio || 1}`,
+            `[CURRENT ${mode}]`,
+            `  IDLE : ${summarize(idle)}`,
+            `  TOUCH: ${summarize(touch)}`,
+          ];
+          if (snapshots.length > 0) {
+            lines.push('--- Snapshots ---');
+            snapshots.forEach((s, idx) => {
+              lines.push(`#${idx + 1} [${s.mode}]`);
+              lines.push(`  IDLE : ${s.idle}`);
+              lines.push(`  TOUCH: ${s.touch}`);
+            });
+          }
+          const text = lines.join('\n');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+              copyBtn.textContent = `コピー済(T:${touch.frames}f)`;
+              setTimeout(() => { copyBtn.textContent = '結果をコピー'; }, 2000);
+            }).catch(() => {
+              modalText.value = text;
+              modal.classList.add('open');
+            });
+          } else {
+            modalText.value = text;
+            modal.classList.add('open');
+          }
+        });
+        closeModal.addEventListener('click', () => modal.classList.remove('open'));
+
+        const ctx2d = c2d.getContext('2d');
+        let lastRaf = 0;
+        let lastHud = 0;
+
+        function tick(ts) {
+          const t0 = performance.now();
+          const phase = ((t0 * 0.0012) % 1);
+          const isGL = mode.startsWith('gl-');
+
+          if (!isGL && ctx2d) {
+            ctx2d.fillStyle = '#08090d';
+            ctx2d.fillRect(0, 0, c2d.width, c2d.height);
+            ctx2d.fillStyle = activeIds.size > 0 ? '#ff5555' : '#00d8ff';
+            ctx2d.fillRect(c2d.width * 0.1, phase * c2d.height, c2d.width * 0.8, 28);
+          } else if (isGL && gl && glProg) {
+            gl.viewport(0, 0, cgl.width, cgl.height);
+            gl.clearColor(0.03, 0.035, 0.05, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.useProgram(glProg);
+            gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+            gl.enableVertexAttribArray(glPosLoc);
+            gl.vertexAttribPointer(glPosLoc, 2, gl.FLOAT, false, 0, 0);
+            gl.uniform1f(glYLoc, 1.0 - phase * 2.0);
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+          }
+
+          const t1 = performance.now();
+          const rafDelta = lastRaf > 0 ? t0 - lastRaf : 0;
+          lastRaf = t0;
+          if (rafDelta > 0 && rafDelta < 1000) {
+            const isT = activeIds.size > 0 || (lastTouchMs > 0 && t0 - lastTouchMs < 200);
+            const isI = activeIds.size === 0 && (lastTouchMs === 0 || t0 - lastTouchMs > 500);
+            const b = isT ? touch : isI ? idle : null;
+            if (b) {
+              b.frames += 1;
+              b.rafSum += rafDelta;
+              if (rafDelta > b.rafMax) b.rafMax = rafDelta;
+              if (b.rafs.length < 240) b.rafs.push(rafDelta);
+              else {
+                b.rafs[b.rafHead] = rafDelta;
+                b.rafHead = (b.rafHead + 1) % 240;
+              }
+              const js = t1 - t0;
+              b.jsSum += js;
+              if (js > b.jsMax) b.jsMax = js;
+            }
+          }
+
+          if (t1 - lastHud >= 250) {
+            lastHud = t1;
+            const iP95 = p95(idle.rafs);
+            const tP95 = p95(touch.rafs);
+            hud.textContent = [
+              `[${mode}] ${activeIds.size > 0 ? 'タッチ中(' + activeIds.size + ')' : '非タッチ'}`,
+              `非タッチ: ${idle.frames}f | rAF p95=${f1(iP95)}ms max=${f1(idle.rafMax)}ms`,
+              `タッチ中: ${touch.frames}f | rAF p95=${f1(tP95)}ms max=${f1(touch.rafMax)}ms | lagMax=${f1(touch.inLagMax)}ms`,
+            ].join('\n');
+          }
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>

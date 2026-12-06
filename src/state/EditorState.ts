@@ -2521,6 +2521,7 @@ export class EditorState {
     if (this.laneToolActive || this.selectedIDs.size === 0) return;
     this.selectedIDs = new Set();
     this.showToast('選択を解除しました');
+    this.emitUI();
   }
 
   toggleTool(t: EditTool): void {
@@ -2810,6 +2811,7 @@ export class EditorState {
           if (ended) {
             this.slideDraft = { beat: b, x: p.x, w: p.w, noteID: nextNoteID() };
             this.showToast('始点を置きました。続けて seg をタップしてください (終わるときは「完」)');
+            this.emitUI();
           }
         }
         break;
@@ -2828,6 +2830,7 @@ export class EditorState {
             this.rangeEnd = null;
             this.selectedIDs = new Set();
             this.showToast('始点を設定しました。終点をタップしてください');
+            this.emitUI();
           } else {
             const s = this.rangeStart;
             const lo = s.lessThan(b) ? s : b;
@@ -3261,6 +3264,12 @@ export class EditorState {
       for (let k = 0; k < pts.length - 1; k++) {
         const a = pts[k];
         const b = pts[k + 1];
+        if (Math.abs(a.y - b.y) < 1e-3) {
+          const minX = Math.min(a.x, b.x) - ribbonHW;
+          const maxX = Math.max(a.x, b.x) + ribbonHW;
+          if (p.x >= minX && p.x <= maxX && Math.abs(p.y - a.y) <= tolY) return true;
+          continue;
+        }
         const poly = [
           { x: a.x - ribbonHW, y: a.y },
           { x: a.x + ribbonHW, y: a.y },
@@ -3334,6 +3343,7 @@ export class EditorState {
     }
     this.selectedIDs = ids;
     this.showToast(ids.size === 0 ? '範囲内にノーツがありません' : `${ids.size} 個のノーツを選択しました`);
+    this.emitUI();
   }
 
   beginSelectRange(): void {
@@ -3342,6 +3352,7 @@ export class EditorState {
     this.rangeStart = null;
     this.rangeEnd = null;
     this.showToast('範囲の始点の拍をタップしてください');
+    this.emitUI();
   }
 
   copySelection(): void {
@@ -4154,6 +4165,7 @@ export class EditorState {
       if (this.orderIDs.includes(n.id)) continue;
       this.orderIDs = [...this.orderIDs, n.id];
       this.showToast(this.orderIDs.length === 1 ? '1 番目を選択 (本体)' : `${this.orderIDs.length} 番目を追加`);
+      this.emitUI();
       return;
     }
     if (hitAny) {
@@ -4161,6 +4173,7 @@ export class EditorState {
     } else if (this.orderIDs.length > 0) {
       this.orderIDs = [];
       this.showToast('順番に選択をリセットしました');
+      this.emitUI();
     }
   }
 

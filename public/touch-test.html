@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>iPadOS Safari Touch Perf Test</title>
+    <title>iPadOS Safari Touch Workaround Test</title>
     <style>
       *, *::before, *::after {
         box-sizing: border-box;
@@ -50,7 +50,7 @@
         margin: 0;
         padding: 6px 10px;
         border-radius: 8px;
-        background: rgba(0, 0, 0, 0.8);
+        background: rgba(0, 0, 0, 0.82);
         border: 1px solid rgba(0, 165, 224, 0.7);
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 12px;
@@ -64,7 +64,7 @@
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: 6px;
-        max-width: 92vw;
+        max-width: 94vw;
         pointer-events: auto;
       }
       button {
@@ -126,21 +126,17 @@
     </style>
   </head>
   <body>
-    <div id="stage">
-      <canvas id="c2d"></canvas>
-      <canvas id="cgl" style="display:none"></canvas>
-    </div>
-
-    <div id="hiddenDom" style="display:none"></div>
+    <div id="stage"></div>
 
     <div id="ui" data-ui="1">
-      <pre id="hud">計測中… まず2秒触らず→2秒触ってみてください</pre>
+      <pre id="hud">計測中… 2秒触らず→2秒触って次へ</pre>
       <div id="bar" data-ui="1">
-        <button data-mode="2d-ptr" class="active">① 素の2D+pointer</button>
-        <button data-mode="2d-touch">② 素の2D+touchPD</button>
-        <button data-mode="gl-ptr">③ WebGL2+pointer</button>
-        <button data-mode="gl-audio">④ WebGL2+音声</button>
-        <button data-mode="gl-dom">⑤ WebGL2+裏DOM</button>
+        <button data-mode="2d" class="active">① 2D Canvas</button>
+        <button data-mode="gl2-cur">② WebGL2(現行)</button>
+        <button data-mode="gl2-alpha">③ WebGL2(alpha)</button>
+        <button data-mode="gl1">④ WebGL1</button>
+        <button data-mode="worker-gl2">⑤ Worker WebGL2</button>
+        <button data-mode="worker-2d">⑥ Worker 2D</button>
         <button id="copyBtn" class="primary">結果をコピー</button>
       </div>
     </div>
@@ -156,26 +152,25 @@
     <script>
       (() => {
         const stage = document.getElementById('stage');
-        const c2d = document.getElementById('c2d');
-        const cgl = document.getElementById('cgl');
         const hud = document.getElementById('hud');
-        const hiddenDom = document.getElementById('hiddenDom');
         const copyBtn = document.getElementById('copyBtn');
         const modal = document.getElementById('modal');
         const modalText = document.getElementById('modalText');
         const closeModal = document.getElementById('closeModal');
         const modeBtns = Array.from(document.querySelectorAll('button[data-mode]'));
 
-        let mode = '2d-ptr';
+        const isUi = (t) => t instanceof Element && t.closest('[data-ui]') !== null;
+
+        let mode = '2d';
+        let activeCanvas = null;
+        let ctx2d = null;
         let gl = null;
         let glProg = null;
         let glVbo = null;
         let glPosLoc = 0;
         let glYLoc = null;
-        let audioCtx = null;
-        let audioSrc = null;
-
-        const isUi = (t) => t instanceof Element && t.closest('[data-ui]') !== null;
+        let worker = null;
+        let workerNote = '';
 
         function makeBucket() {
           return {
@@ -217,28 +212,54 @@
           return `frames=${b.frames} | fps=${f1(fps)} | rAF(avg/p95/max)=${f1(avg)}/${f1(p95(b.rafs))}/${f1(b.rafMax)}ms | JS(avg/max)=${f1(jsAvg)}/${f1(b.jsMax)}ms | ev=${b.evCount} | inLag(avg/max)=${f1(lagAvg)}/${f1(b.inLagMax)}ms`;
         }
 
-        function initGL() {
-          if (gl) return;
-          gl = cgl.getContext('webgl2', {
-            alpha: false,
-            antialias: false,
-            depth: false,
-            stencil: false,
-            powerPreference: 'high-performance',
-            premultipliedAlpha: false,
-          });
-          if (!gl) return;
+        function teardownCanvas() {
+          if (worker) {
+            try { worker.terminate(); } catch {}
+            worker = null;
+          }
+          if (gl) {
+            try {
+              const ext = gl.getExtension('WEBGL_lose_context');
+              ext && ext.loseContext();
+            } catch {}
+            gl = null;
+            glProg = null;
+            glVbo = null;
+          }
+          ctx2d = null;
+          workerNote = '';
+          stage.innerHTML = '';
+          activeCanvas = null;
+        }
+
+        function setupGL(canvas, isGL2, opts) {
+          const contextType = isGL2 ? 'webgl2' : 'webgl';
+          const ctx = canvas.getContext(contextType, opts);
+          if (!ctx) {
+            workerNote = `${contextType} unavailable`;
+            return;
+          }
+          gl = ctx;
+          const vsSrc = isGL2
+            ? `#version 300 es
+               in vec2 a_pos;
+               uniform float u_y;
+               void main() { gl_Position = vec4(a_pos.x, a_pos.y + u_y, 0.0, 1.0); }`
+            : `attribute vec2 a_pos;
+               uniform float u_y;
+               void main() { gl_Position = vec4(a_pos.x, a_pos.y + u_y, 0.0, 1.0); }`;
+          const fsSrc = isGL2
+            ? `#version 300 es
+               precision mediump float;
+               out vec4 outColor;
+               void main() { outColor = vec4(0.0, 0.85, 1.0, 1.0); }`
+            : `precision mediump float;
+               void main() { gl_FragColor = vec4(0.0, 0.85, 1.0, 1.0); }`;
           const vs = gl.createShader(gl.VERTEX_SHADER);
-          gl.shaderSource(vs, `#version 300 es
-            in vec2 a_pos;
-            uniform float u_y;
-            void main() { gl_Position = vec4(a_pos.x, a_pos.y + u_y, 0.0, 1.0); }`);
+          gl.shaderSource(vs, vsSrc);
           gl.compileShader(vs);
           const fs = gl.createShader(gl.FRAGMENT_SHADER);
-          gl.shaderSource(fs, `#version 300 es
-            precision mediump float;
-            out vec4 outColor;
-            void main() { outColor = vec4(0.0, 0.85, 1.0, 1.0); }`);
+          gl.shaderSource(fs, fsSrc);
           gl.compileShader(fs);
           glProg = gl.createProgram();
           gl.attachShader(glProg, vs);
@@ -254,56 +275,140 @@
           ]), gl.STATIC_DRAW);
         }
 
-        function startAudio() {
+        function startWorker(canvas, kind) {
+          if (typeof canvas.transferControlToOffscreen !== 'function' || typeof Worker !== 'function') {
+            workerNote = 'OffscreenCanvas unsupported';
+            return;
+          }
           try {
-            if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
-              navigator.audioSession.type = 'playback';
-            }
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (!audioCtx) audioCtx = new AC({ latencyHint: 'interactive' });
-            if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
-            if (!audioSrc) {
-              const buf = audioCtx.createBuffer(2, audioCtx.sampleRate * 2, audioCtx.sampleRate);
-              const ch0 = buf.getChannelData(0);
-              const ch1 = buf.getChannelData(1);
-              for (let i = 0; i < ch0.length; i++) {
-                const v = Math.sin((i / audioCtx.sampleRate) * 220 * Math.PI * 2) * 0.002;
-                ch0[i] = v;
-                ch1[i] = v;
+            const off = canvas.transferControlToOffscreen();
+            const code = `
+              let c = null, ctx2d = null, gl = null, prog = null, vbo = null, posLoc = 0, yLoc = null, kind = '2d';
+              let lastRaf = 0;
+              self.onmessage = (ev) => {
+                const m = ev.data;
+                if (m.type === 'init') {
+                  c = m.canvas;
+                  kind = m.kind;
+                  c.width = m.w;
+                  c.height = m.h;
+                  if (kind === '2d') {
+                    ctx2d = c.getContext('2d');
+                  } else {
+                    gl = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+                    if (gl) {
+                      const vs = gl.createShader(gl.VERTEX_SHADER);
+                      gl.shaderSource(vs, '#version 300 es\\nin vec2 a_pos; uniform float u_y; void main(){ gl_Position = vec4(a_pos.x, a_pos.y + u_y, 0.0, 1.0); }');
+                      gl.compileShader(vs);
+                      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+                      gl.shaderSource(fs, '#version 300 es\\nprecision mediump float; out vec4 o; void main(){ o = vec4(0.2, 1.0, 0.5, 1.0); }');
+                      gl.compileShader(fs);
+                      prog = gl.createProgram();
+                      gl.attachShader(prog, vs);
+                      gl.attachShader(prog, fs);
+                      gl.linkProgram(prog);
+                      posLoc = gl.getAttribLocation(prog, 'a_pos');
+                      yLoc = gl.getUniformLocation(prog, 'u_y');
+                      vbo = gl.createBuffer();
+                      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+                      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.8,-0.05,0.8,-0.05,0.8,0.05,-0.8,-0.05,0.8,0.05,-0.8,0.05]), gl.STATIC_DRAW);
+                    }
+                  }
+                  const loop = () => {
+                    const t0 = performance.now();
+                    const phase = (t0 * 0.0012) % 1;
+                    if (ctx2d) {
+                      ctx2d.fillStyle = '#08090d';
+                      ctx2d.fillRect(0, 0, c.width, c.height);
+                      ctx2d.fillStyle = '#33ff88';
+                      ctx2d.fillRect(c.width * 0.1, phase * c.height, c.width * 0.8, 28);
+                    } else if (gl && prog) {
+                      gl.viewport(0, 0, c.width, c.height);
+                      gl.clearColor(0.03, 0.035, 0.05, 1);
+                      gl.clear(gl.COLOR_BUFFER_BIT);
+                      gl.useProgram(prog);
+                      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+                      gl.enableVertexAttribArray(posLoc);
+                      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+                      gl.uniform1f(yLoc, 1.0 - phase * 2.0);
+                      gl.drawArrays(gl.TRIANGLES, 0, 6);
+                    }
+                    const dt = lastRaf > 0 ? t0 - lastRaf : 0;
+                    lastRaf = t0;
+                    if (dt > 0 && dt < 1000) {
+                      self.postMessage({ type: 'frame', dt, js: performance.now() - t0 });
+                    }
+                    requestAnimationFrame(loop);
+                  };
+                  requestAnimationFrame(loop);
+                } else if (m.type === 'resize' && c) {
+                  c.width = m.w;
+                  c.height = m.h;
+                }
+              };
+            `;
+            const blob = new Blob([code], { type: 'application/javascript' });
+            const url = URL.createObjectURL(blob);
+            worker = new Worker(url);
+            URL.revokeObjectURL(url);
+            workerNote = `worker-${kind} OK`;
+            worker.onerror = (e) => {
+              workerNote = `worker error: ${e.message || 'err'}`;
+            };
+            worker.onmessage = (ev) => {
+              const m = ev.data;
+              if (m && m.type === 'frame') {
+                recordFrameSample(performance.now(), m.dt, m.js);
               }
-              audioSrc = audioCtx.createBufferSource();
-              audioSrc.buffer = buf;
-              audioSrc.loop = true;
-              audioSrc.connect(audioCtx.destination);
-              audioSrc.start(0);
-            }
-          } catch {}
-        }
-
-        function stopAudio() {
-          try {
-            if (audioSrc) {
-              audioSrc.stop();
-              audioSrc.disconnect();
-              audioSrc = null;
-            }
-          } catch {}
-        }
-
-        function setHiddenDom(enabled) {
-          hiddenDom.innerHTML = '';
-          if (!enabled) return;
-          for (let i = 0; i < 300; i++) {
-            const d = document.createElement('div');
-            d.textContent = 'node-' + i;
-            if (i < 4) {
-              d.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-              d.addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-            }
-            hiddenDom.appendChild(d);
+            };
+            worker.postMessage({ type: 'init', canvas: off, kind, w: canvas.width, h: canvas.height }, [off]);
+          } catch (err) {
+            workerNote = `worker failed: ${err && err.message ? err.message : String(err)}`;
           }
         }
 
+        function setupMode(next) {
+          if (touch.frames > 0 || idle.frames > 15) {
+            snapshots.push({ mode: mode + (workerNote ? `(${workerNote})` : ''), idle: summarize(idle), touch: summarize(touch) });
+          }
+          resetBuckets();
+          teardownCanvas();
+          mode = next;
+          modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, window.innerWidth);
+          c.height = Math.max(1, window.innerHeight);
+          stage.appendChild(c);
+          activeCanvas = c;
+
+          if (mode === '2d') {
+            ctx2d = c.getContext('2d');
+          } else if (mode === 'gl2-cur') {
+            setupGL(c, true, { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', premultipliedAlpha: false });
+          } else if (mode === 'gl2-alpha') {
+            setupGL(c, true, { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'default', premultipliedAlpha: true });
+          } else if (mode === 'gl1') {
+            setupGL(c, false, { alpha: false, antialias: false, depth: false, stencil: false });
+          } else if (mode === 'worker-gl2') {
+            startWorker(c, 'gl2');
+          } else if (mode === 'worker-2d') {
+            startWorker(c, '2d');
+          }
+        }
+
+        window.addEventListener('resize', () => {
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          if (worker) {
+            worker.postMessage({ type: 'resize', w, h });
+          } else if (activeCanvas) {
+            activeCanvas.width = w;
+            activeCanvas.height = h;
+          }
+        });
+
+        // Use touch+PD uniformly across all 6 modes for fair comparison
         const activeIds = new Set();
         let lastTouchMs = 0;
 
@@ -319,104 +424,34 @@
           }
         }
 
-        let detachInput = () => {};
-        function attachInput(useTouchPd) {
-          detachInput();
-          activeIds.clear();
-          if (useTouchPd) {
-            const onTS = (e) => {
-              if (isUi(e.target)) return;
-              if (e.cancelable) e.preventDefault();
-              for (const t of e.changedTouches) activeIds.add(t.identifier);
-              recordEvent(e.timeStamp);
-            };
-            const onTM = (e) => {
-              if (isUi(e.target)) return;
-              if (e.cancelable) e.preventDefault();
-              recordEvent(e.timeStamp);
-            };
-            const onTE = (e) => {
-              for (const t of e.changedTouches) activeIds.delete(t.identifier);
-              recordEvent(e.timeStamp);
-            };
-            stage.addEventListener('touchstart', onTS, { passive: false });
-            stage.addEventListener('touchmove', onTM, { passive: false });
-            stage.addEventListener('touchend', onTE, { passive: true });
-            stage.addEventListener('touchcancel', onTE, { passive: true });
-            detachInput = () => {
-              stage.removeEventListener('touchstart', onTS);
-              stage.removeEventListener('touchmove', onTM);
-              stage.removeEventListener('touchend', onTE);
-              stage.removeEventListener('touchcancel', onTE);
-            };
-          } else {
-            const onPD = (e) => {
-              if (isUi(e.target)) return;
-              activeIds.add(e.pointerId);
-              recordEvent(e.timeStamp);
-            };
-            const onPM = (e) => {
-              if (!activeIds.has(e.pointerId)) return;
-              recordEvent(e.timeStamp);
-            };
-            const onPE = (e) => {
-              if (!activeIds.delete(e.pointerId)) return;
-              recordEvent(e.timeStamp);
-            };
-            stage.addEventListener('pointerdown', onPD, { passive: true });
-            window.addEventListener('pointermove', onPM, { passive: true });
-            window.addEventListener('pointerup', onPE, { passive: true });
-            window.addEventListener('pointercancel', onPE, { passive: true });
-            detachInput = () => {
-              stage.removeEventListener('pointerdown', onPD);
-              window.removeEventListener('pointermove', onPM);
-              window.removeEventListener('pointerup', onPE);
-              window.removeEventListener('pointercancel', onPE);
-            };
-          }
-        }
-
-        function applyMode(next) {
-          if (touch.frames > 0 || idle.frames > 15) {
-            snapshots.push({ mode, idle: summarize(idle), touch: summarize(touch) });
-          }
-          resetBuckets();
-          mode = next;
-          modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
-          const isGL = mode.startsWith('gl-');
-          c2d.style.display = isGL ? 'none' : 'block';
-          cgl.style.display = isGL ? 'block' : 'none';
-          if (isGL) initGL();
-          if (mode === 'gl-audio') startAudio();
-          else stopAudio();
-          setHiddenDom(mode === 'gl-dom');
-          stage.style.contain = mode === 'gl-dom' ? 'strict' : '';
-          attachInput(mode === '2d-touch');
-          syncSize();
-        }
-
-        function syncSize() {
-          const w = Math.max(1, window.innerWidth);
-          const h = Math.max(1, window.innerHeight);
-          c2d.width = w;
-          c2d.height = h;
-          cgl.width = w;
-          cgl.height = h;
-        }
-        window.addEventListener('resize', syncSize);
-        syncSize();
-        attachInput(false);
+        stage.addEventListener('touchstart', (e) => {
+          if (isUi(e.target)) return;
+          if (e.cancelable) e.preventDefault();
+          for (const t of e.changedTouches) activeIds.add(t.identifier);
+          recordEvent(e.timeStamp);
+        }, { passive: false });
+        stage.addEventListener('touchmove', (e) => {
+          if (isUi(e.target)) return;
+          if (e.cancelable) e.preventDefault();
+          recordEvent(e.timeStamp);
+        }, { passive: false });
+        const onTE = (e) => {
+          for (const t of e.changedTouches) activeIds.delete(t.identifier);
+          recordEvent(e.timeStamp);
+        };
+        stage.addEventListener('touchend', onTE, { passive: true });
+        stage.addEventListener('touchcancel', onTE, { passive: true });
 
         modeBtns.forEach((btn) => {
-          btn.addEventListener('click', () => applyMode(btn.dataset.mode));
+          btn.addEventListener('click', () => setupMode(btn.dataset.mode));
         });
 
         copyBtn.addEventListener('click', () => {
           const lines = [
-            '=== Standalone Touch Perf Test ===',
+            '=== Workaround Matrix Test (all touch+PD) ===',
             `UA: ${navigator.userAgent}`,
             `Screen: ${window.innerWidth}x${window.innerHeight} DPR=${window.devicePixelRatio || 1}`,
-            `[CURRENT ${mode}]`,
+            `[CURRENT ${mode}${workerNote ? `(${workerNote})` : ''}]`,
             `  IDLE : ${summarize(idle)}`,
             `  TOUCH: ${summarize(touch)}`,
           ];
@@ -444,66 +479,67 @@
         });
         closeModal.addEventListener('click', () => modal.classList.remove('open'));
 
-        const ctx2d = c2d.getContext('2d');
+        function recordFrameSample(nowMs, rafDelta, jsMs) {
+          if (rafDelta <= 0 || rafDelta >= 1000) return;
+          const isT = activeIds.size > 0 || (lastTouchMs > 0 && nowMs - lastTouchMs < 200);
+          const isI = activeIds.size === 0 && (lastTouchMs === 0 || nowMs - lastTouchMs > 500);
+          const b = isT ? touch : isI ? idle : null;
+          if (!b) return;
+          b.frames += 1;
+          b.rafSum += rafDelta;
+          if (rafDelta > b.rafMax) b.rafMax = rafDelta;
+          if (b.rafs.length < 240) b.rafs.push(rafDelta);
+          else {
+            b.rafs[b.rafHead] = rafDelta;
+            b.rafHead = (b.rafHead + 1) % 240;
+          }
+          b.jsSum += jsMs;
+          if (jsMs > b.jsMax) b.jsMax = jsMs;
+        }
+
         let lastRaf = 0;
         let lastHud = 0;
 
-        function tick(ts) {
+        function tick() {
           const t0 = performance.now();
-          const phase = ((t0 * 0.0012) % 1);
-          const isGL = mode.startsWith('gl-');
-
-          if (!isGL && ctx2d) {
-            ctx2d.fillStyle = '#08090d';
-            ctx2d.fillRect(0, 0, c2d.width, c2d.height);
-            ctx2d.fillStyle = activeIds.size > 0 ? '#ff5555' : '#00d8ff';
-            ctx2d.fillRect(c2d.width * 0.1, phase * c2d.height, c2d.width * 0.8, 28);
-          } else if (isGL && gl && glProg) {
-            gl.viewport(0, 0, cgl.width, cgl.height);
-            gl.clearColor(0.03, 0.035, 0.05, 1);
-            gl.clear(gl.COLOR_BUFFER_BIT);
-            gl.useProgram(glProg);
-            gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
-            gl.enableVertexAttribArray(glPosLoc);
-            gl.vertexAttribPointer(glPosLoc, 2, gl.FLOAT, false, 0, 0);
-            gl.uniform1f(glYLoc, 1.0 - phase * 2.0);
-            gl.drawArrays(gl.TRIANGLES, 0, 6);
-          }
-
-          const t1 = performance.now();
-          const rafDelta = lastRaf > 0 ? t0 - lastRaf : 0;
-          lastRaf = t0;
-          if (rafDelta > 0 && rafDelta < 1000) {
-            const isT = activeIds.size > 0 || (lastTouchMs > 0 && t0 - lastTouchMs < 200);
-            const isI = activeIds.size === 0 && (lastTouchMs === 0 || t0 - lastTouchMs > 500);
-            const b = isT ? touch : isI ? idle : null;
-            if (b) {
-              b.frames += 1;
-              b.rafSum += rafDelta;
-              if (rafDelta > b.rafMax) b.rafMax = rafDelta;
-              if (b.rafs.length < 240) b.rafs.push(rafDelta);
-              else {
-                b.rafs[b.rafHead] = rafDelta;
-                b.rafHead = (b.rafHead + 1) % 240;
-              }
-              const js = t1 - t0;
-              b.jsSum += js;
-              if (js > b.jsMax) b.jsMax = js;
+          if (!worker && activeCanvas) {
+            const phase = (t0 * 0.0012) % 1;
+            if (ctx2d) {
+              ctx2d.fillStyle = '#08090d';
+              ctx2d.fillRect(0, 0, activeCanvas.width, activeCanvas.height);
+              ctx2d.fillStyle = activeIds.size > 0 ? '#ff5555' : '#00d8ff';
+              ctx2d.fillRect(activeCanvas.width * 0.1, phase * activeCanvas.height, activeCanvas.width * 0.8, 28);
+            } else if (gl && glProg) {
+              gl.viewport(0, 0, activeCanvas.width, activeCanvas.height);
+              gl.clearColor(0.03, 0.035, 0.05, 1);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+              gl.useProgram(glProg);
+              gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+              gl.enableVertexAttribArray(glPosLoc);
+              gl.vertexAttribPointer(glPosLoc, 2, gl.FLOAT, false, 0, 0);
+              gl.uniform1f(glYLoc, 1.0 - phase * 2.0);
+              gl.drawArrays(gl.TRIANGLES, 0, 6);
             }
+            const t1 = performance.now();
+            const rafDelta = lastRaf > 0 ? t0 - lastRaf : 0;
+            lastRaf = t0;
+            recordFrameSample(t0, rafDelta, t1 - t0);
+          } else {
+            lastRaf = t0;
           }
 
-          if (t1 - lastHud >= 250) {
-            lastHud = t1;
-            const iP95 = p95(idle.rafs);
-            const tP95 = p95(touch.rafs);
+          if (t0 - lastHud >= 250) {
+            lastHud = t0;
             hud.textContent = [
-              `[${mode}] ${activeIds.size > 0 ? 'タッチ中(' + activeIds.size + ')' : '非タッチ'}`,
-              `非タッチ: ${idle.frames}f | rAF p95=${f1(iP95)}ms max=${f1(idle.rafMax)}ms`,
-              `タッチ中: ${touch.frames}f | rAF p95=${f1(tP95)}ms max=${f1(touch.rafMax)}ms | lagMax=${f1(touch.inLagMax)}ms`,
+              `[${mode}] ${workerNote || (activeIds.size > 0 ? 'タッチ中(' + activeIds.size + ')' : '非タッチ')}`,
+              `非タッチ: ${idle.frames}f | p95=${f1(p95(idle.rafs))}ms max=${f1(idle.rafMax)}ms`,
+              `タッチ中: ${touch.frames}f | p95=${f1(p95(touch.rafs))}ms max=${f1(touch.rafMax)}ms | lagAvg=${f1(touch.inLagCount ? touch.inLagSum / touch.inLagCount : 0)}ms`,
             ].join('\n');
           }
           requestAnimationFrame(tick);
         }
+
+        setupMode('2d');
         requestAnimationFrame(tick);
       })();
     </script>

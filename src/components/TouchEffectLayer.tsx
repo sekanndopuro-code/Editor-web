@@ -252,10 +252,9 @@ export const TouchEffectLayer: React.FC<{
       ref={canvasRef}
       style={{
         position: 'fixed',
-        top: 'var(--vv-top, 0px)',
-        left: 'var(--vv-left, 0px)',
-        width: 'var(--vv-width, 100%)',
-        height: 'var(--vv-height, 100%)',
+        inset: 0,
+        width: '100%',
+        height: '100%',
         pointerEvents: 'none',
         zIndex: 9999,
       }}

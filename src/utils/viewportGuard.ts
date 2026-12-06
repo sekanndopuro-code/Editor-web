@@ -1,10 +1,8 @@
 /**
- * Guards against iOS / iPadOS Safari & PWA viewport drift where:
- * - Opening/closing the software keyboard leaves `window.scrollY` or `visualViewport.offsetTop`
- *   non-zero, shifting `position: fixed` hit-testing out of sync with the painted screen
- *   (making the lower portion of the screen unresponsive and offsetting touch coordinates).
- * - Toolbar transitions, rotation, or background resume leave `position: fixed; inset: 0`
- *   misaligned with the actual visible viewport.
+ * Guards against iOS / iPadOS Safari & PWA scroll/viewport drift where closing the
+ * software keyboard, rotating, or resuming from background leaves `window.scrollY`
+ * or `visualViewport.offsetTop` non-zero (shifting fixed-element hit-testing without
+ * shrinking or breaking the full-screen editor layout).
  */
 
 function isEditableElement(el: Element | null): boolean {
@@ -17,16 +15,31 @@ function isEditableElement(el: Element | null): boolean {
 export function resetViewportScroll(): void {
   if (typeof window === 'undefined') return;
   try {
-    if (window.scrollX !== 0 || window.scrollY !== 0) {
-      window.scrollTo(0, 0);
-    }
+    const vv = window.visualViewport;
+    const hasDrift =
+      window.scrollX !== 0 ||
+      window.scrollY !== 0 ||
+      (document.documentElement?.scrollTop ?? 0) !== 0 ||
+      (document.body?.scrollTop ?? 0) !== 0 ||
+      (vv !== null && vv !== undefined && (Math.abs(vv.offsetTop) > 0.5 || Math.abs(vv.offsetLeft) > 0.5));
+
+    if (!hasDrift) return;
+
+    window.scrollTo(0, 0);
     if (document.documentElement) {
-      if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
-      if (document.documentElement.scrollLeft !== 0) document.documentElement.scrollLeft = 0;
+      document.documentElement.scrollTop = 0;
+      document.documentElement.scrollLeft = 0;
     }
     if (document.body) {
-      if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
-      if (document.body.scrollLeft !== 0) document.body.scrollLeft = 0;
+      document.body.scrollTop = 0;
+      document.body.scrollLeft = 0;
+    }
+
+    // iOS/iPadOS Safari sometimes ignores scrollTo(0, 0) when it thinks scrollY is already 0
+    // even though visualViewport.offsetTop is stuck > 0; nudging by 1px forces WebKit to re-sync.
+    if (vv && (Math.abs(vv.offsetTop) > 0.5 || Math.abs(vv.offsetLeft) > 0.5)) {
+      window.scrollTo(0, 1);
+      window.scrollTo(0, 0);
     }
   } catch {
     /* ignore */
@@ -46,78 +59,29 @@ export function installViewportGuard(): () => void {
 
   let rafId = 0;
   const timers = new Set<number>();
-  let lastTop = '';
-  let lastLeft = '';
-  let lastWidth = '';
-  let lastHeight = '';
 
-  const applyVars = () => {
-    const editing = isEditableElement(document.activeElement);
-    const vv = window.visualViewport;
-
-    if (!editing) {
-      if (
-        window.scrollX !== 0 ||
-        window.scrollY !== 0 ||
-        (vv && (Math.abs(vv.offsetTop) > 0.5 || Math.abs(vv.offsetLeft) > 0.5))
-      ) {
-        resetViewportScroll();
-      }
-    }
-
-    const latestVv = window.visualViewport;
-    const rawW = latestVv ? latestVv.width : window.innerWidth;
-    const rawH = latestVv ? latestVv.height : window.innerHeight;
-    if (rawW < 32 || rawH < 32) return;
-
-    const topPx = `${latestVv ? Math.max(0, Math.round(latestVv.offsetTop)) : 0}px`;
-    const leftPx = `${latestVv ? Math.max(0, Math.round(latestVv.offsetLeft)) : 0}px`;
-    const widthPx = `${Math.round(rawW)}px`;
-    const heightPx = `${Math.round(rawH)}px`;
-
-    const style = document.documentElement.style;
-    if (topPx !== lastTop) {
-      style.setProperty('--vv-top', topPx);
-      lastTop = topPx;
-    }
-    if (leftPx !== lastLeft) {
-      style.setProperty('--vv-left', leftPx);
-      lastLeft = leftPx;
-    }
-    if (widthPx !== lastWidth) {
-      style.setProperty('--vv-width', widthPx);
-      lastWidth = widthPx;
-    }
-    if (heightPx !== lastHeight) {
-      style.setProperty('--vv-height', heightPx);
-      lastHeight = heightPx;
-    }
+  const resetIfNotEditing = () => {
+    if (isEditableElement(document.activeElement)) return;
+    resetViewportScroll();
   };
 
-  const scheduleSync = () => {
+  const scheduleReset = () => {
     if (rafId !== 0) return;
     rafId = window.requestAnimationFrame(() => {
       rafId = 0;
-      applyVars();
+      resetIfNotEditing();
     });
   };
 
   const scheduleSettleResets = () => {
-    scheduleSync();
+    scheduleReset();
     for (const delay of [60, 180, 360]) {
       const id = window.setTimeout(() => {
         timers.delete(id);
-        applyVars();
+        resetIfNotEditing();
       }, delay);
       timers.add(id);
     }
-  };
-
-  const onWindowScroll = () => {
-    if (!isEditableElement(document.activeElement)) {
-      resetViewportScroll();
-    }
-    scheduleSync();
   };
 
   const onVisibilityChange = () => {
@@ -126,18 +90,17 @@ export function installViewportGuard(): () => void {
     }
   };
 
-  applyVars();
+  resetIfNotEditing();
 
   const vv = window.visualViewport;
-  vv?.addEventListener('resize', scheduleSync);
-  vv?.addEventListener('scroll', scheduleSync);
-  window.addEventListener('resize', scheduleSync, { passive: true });
-  window.addEventListener('scroll', onWindowScroll, { passive: true });
+  vv?.addEventListener('resize', scheduleReset);
+  vv?.addEventListener('scroll', scheduleReset);
+  window.addEventListener('resize', scheduleReset, { passive: true });
+  window.addEventListener('scroll', scheduleReset, { passive: true });
   window.addEventListener('orientationchange', scheduleSettleResets);
   window.addEventListener('pageshow', scheduleSettleResets);
   window.addEventListener('focus', scheduleSettleResets);
   document.addEventListener('visibilitychange', onVisibilityChange);
-  document.addEventListener('focusin', scheduleSync);
   document.addEventListener('focusout', scheduleSettleResets);
 
   return () => {
@@ -150,15 +113,14 @@ export function installViewportGuard(): () => void {
       window.clearTimeout(id);
     }
     timers.clear();
-    vv?.removeEventListener('resize', scheduleSync);
-    vv?.removeEventListener('scroll', scheduleSync);
-    window.removeEventListener('resize', scheduleSync);
-    window.removeEventListener('scroll', onWindowScroll);
+    vv?.removeEventListener('resize', scheduleReset);
+    vv?.removeEventListener('scroll', scheduleReset);
+    window.removeEventListener('resize', scheduleReset);
+    window.removeEventListener('scroll', scheduleReset);
     window.removeEventListener('orientationchange', scheduleSettleResets);
     window.removeEventListener('pageshow', scheduleSettleResets);
     window.removeEventListener('focus', scheduleSettleResets);
     document.removeEventListener('visibilitychange', onVisibilityChange);
-    document.removeEventListener('focusin', scheduleSync);
     document.removeEventListener('focusout', scheduleSettleResets);
   };
 }

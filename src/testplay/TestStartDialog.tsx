@@ -1,8 +1,8 @@
 // Ported from Sources/UI/TestStartDialog.swift (mounted via Portal directly on document.body)
 import React, { useEffect, useState } from 'react';
-import { resetViewportScroll } from '../utils/viewportGuard';
 import { createPortal } from 'react-dom';
 import type { EditorState } from '../state/EditorState';
+import { resetViewportScroll } from '../utils/viewportGuard';
 
 const BAR_W = 572;
 const BAR_H = 50;
@@ -23,6 +23,7 @@ export const TestStartDialog: React.FC<{
   useEffect(() => {
     resetViewportScroll();
   }, []);
+
   const scale = Math.min(1, (viewportW - 24) / DESIGN_W, (viewportH - 24) / DESIGN_H);
 
   const choiceBar = (idx: number, title: string, onClick: () => void) => (
@@ -64,10 +65,7 @@ export const TestStartDialog: React.FC<{
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'fixed',
-        top: 'var(--vv-top, 0px)',
-        left: 'var(--vv-left, 0px)',
-        width: 'var(--vv-width, 100%)',
-        height: 'var(--vv-height, 100%)',
+        inset: 0,
         zIndex: 90,
         backgroundColor: 'rgba(0, 0, 0, 0.45)',
         backdropFilter: 'blur(8px)',

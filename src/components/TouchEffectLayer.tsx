@@ -31,7 +31,7 @@ export const TouchEffectLayer: React.FC<{
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
-    if (!canvas || !container) return;
+    if (!canvas) return;
 
     const releaseCanvas = () => {
       if (canvas.width !== 0 || canvas.height !== 0) {
@@ -52,7 +52,7 @@ export const TouchEffectLayer: React.FC<{
     let cachedDpr = 1;
 
     const syncMetrics = () => {
-      const rect = container.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
       cachedRect = {
         left: rect.left,
         top: rect.top,
@@ -66,6 +66,18 @@ export const TouchEffectLayer: React.FC<{
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
+      }
+    };
+
+    const ensureFreshRect = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (
+        Math.abs(rect.left - cachedRect.left) > 0.5 ||
+        Math.abs(rect.top - cachedRect.top) > 0.5 ||
+        Math.abs(rect.width - cachedRect.width) > 0.5 ||
+        Math.abs(rect.height - cachedRect.height) > 0.5
+      ) {
+        syncMetrics();
       }
     };
 
@@ -141,6 +153,7 @@ export const TouchEffectLayer: React.FC<{
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      ensureFreshRect();
       const pt = toLocal(e);
       const now = performance.now();
       activeTouches.set(e.pointerId, {
@@ -186,14 +199,19 @@ export const TouchEffectLayer: React.FC<{
       if (document.hidden) clearAllTouches();
     };
 
-    const ro = new ResizeObserver(() => {
+    const onViewportSync = () => {
       syncMetrics();
       if (rings.length > 0 || activeTouches.size > 0) scheduleDraw();
-    });
-    ro.observe(container);
+    };
+
+    const ro = new ResizeObserver(onViewportSync);
+    ro.observe(canvas);
+    if (container) ro.observe(container);
     syncMetrics();
 
-    container.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    const vv = window.visualViewport;
+    // Listen on window so portal overlays (e.g. TestStartDialog on document.body) also show touch effects
+    window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
     window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onPointerEnd, { capture: true, passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { capture: true, passive: true });
@@ -201,13 +219,16 @@ export const TouchEffectLayer: React.FC<{
     window.addEventListener('touchcancel', onTouchEndOrCancel, { capture: true, passive: true });
     window.addEventListener('blur', clearAllTouches);
     window.addEventListener('pagehide', clearAllTouches);
-    window.addEventListener('resize', syncMetrics, { passive: true });
+    window.addEventListener('resize', onViewportSync, { passive: true });
+    window.addEventListener('scroll', onViewportSync, { passive: true });
+    vv?.addEventListener('resize', onViewportSync);
+    vv?.addEventListener('scroll', onViewportSync);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       if (rafId !== 0) cancelAnimationFrame(rafId);
       ro.disconnect();
-      container.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      window.removeEventListener('pointerdown', onPointerDown, { capture: true });
       window.removeEventListener('pointermove', onPointerMove, { capture: true });
       window.removeEventListener('pointerup', onPointerEnd, { capture: true });
       window.removeEventListener('pointercancel', onPointerEnd, { capture: true });
@@ -215,7 +236,10 @@ export const TouchEffectLayer: React.FC<{
       window.removeEventListener('touchcancel', onTouchEndOrCancel, { capture: true });
       window.removeEventListener('blur', clearAllTouches);
       window.removeEventListener('pagehide', clearAllTouches);
-      window.removeEventListener('resize', syncMetrics);
+      window.removeEventListener('resize', onViewportSync);
+      window.removeEventListener('scroll', onViewportSync);
+      vv?.removeEventListener('resize', onViewportSync);
+      vv?.removeEventListener('scroll', onViewportSync);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       activeTouches.clear();
       rings.length = 0;
@@ -227,10 +251,11 @@ export const TouchEffectLayer: React.FC<{
     <canvas
       ref={canvasRef}
       style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
+        position: 'fixed',
+        top: 'var(--vv-top, 0px)',
+        left: 'var(--vv-left, 0px)',
+        width: 'var(--vv-width, 100%)',
+        height: 'var(--vv-height, 100%)',
         pointerEvents: 'none',
         zIndex: 9999,
       }}

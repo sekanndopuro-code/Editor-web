@@ -1,5 +1,6 @@
 // Ported from Sources/UI/TestStartDialog.swift (mounted via Portal directly on document.body)
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { resetViewportScroll } from '../utils/viewportGuard';
 import { createPortal } from 'react-dom';
 import type { EditorState } from '../state/EditorState';
 
@@ -17,20 +18,29 @@ export const TestStartDialog: React.FC<{
   viewportW: number;
   viewportH: number;
 }> = ({ state, viewportW, viewportH }) => {
+  const [pressedIdx, setPressedIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    resetViewportScroll();
+  }, []);
   const scale = Math.min(1, (viewportW - 24) / DESIGN_W, (viewportH - 24) / DESIGN_H);
 
-  const choiceBar = (title: string, onClick: () => void) => (
+  const choiceBar = (idx: number, title: string, onClick: () => void) => (
     <button
       type="button"
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
+      onPointerDown={() => setPressedIdx(idx)}
+      onPointerUp={() => setPressedIdx(null)}
+      onPointerLeave={() => setPressedIdx(null)}
+      onPointerCancel={() => setPressedIdx(null)}
       style={{
         position: 'relative',
         width: BAR_W,
         height: BAR_H,
-        background: 'rgba(0, 0, 0, 0.68)',
+        background: pressedIdx === idx ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.68)',
         border: 'none',
         clipPath: CHOICE_CLIP,
         color: '#ffffff',
@@ -54,7 +64,10 @@ export const TestStartDialog: React.FC<{
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'fixed',
-        inset: 0,
+        top: 'var(--vv-top, 0px)',
+        left: 'var(--vv-left, 0px)',
+        width: 'var(--vv-width, 100%)',
+        height: 'var(--vv-height, 100%)',
         zIndex: 90,
         backgroundColor: 'rgba(0, 0, 0, 0.45)',
         backdropFilter: 'blur(8px)',
@@ -78,9 +91,9 @@ export const TestStartDialog: React.FC<{
           justifyContent: 'center',
         }}
       >
-        {choiceBar('この位置からテストする', () => state.startTestPlay(false))}
+        {choiceBar(0, 'この位置からテストする', () => state.startTestPlay(false))}
         <div style={{ height: 16 }} />
-        {choiceBar('曲の最初からテストする', () => state.startTestPlay(true))}
+        {choiceBar(1, '曲の最初からテストする', () => state.startTestPlay(true))}
         <div style={{ height: 150 }} />
         <button
           type="button"

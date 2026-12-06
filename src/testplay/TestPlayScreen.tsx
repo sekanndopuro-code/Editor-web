@@ -57,6 +57,21 @@ export function computeTestPlayOffsetSec(
 const AUTO_SE_LOOKAHEAD_SEC = 0.35;
 const CLOCK_SYNC_INTERVAL_MS = 100;
 
+/**
+ * Returns true on iOS/iPadOS (all browsers use WebKit) and macOS Safari.
+ * WebKit's OffscreenCanvas + WebGL2-in-Worker implementation can crash or drop FPS
+ * on some iPhone/iPad devices, so Safari/WebKit uses the stable main-thread WebGL2 path.
+ */
+function isSafariWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) return true;
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
+}
+
 const transferredCanvases = new WeakSet<HTMLCanvasElement>();
 
 function readNum(key: string, fallback: number, min: number, max: number): number {
@@ -593,6 +608,7 @@ const TestPlayScreen: React.FC<{
     const vp = getViewport();
     const canTransfer =
       !forceFallback &&
+      !isSafariWebKit() &&
       typeof canvas.transferControlToOffscreen === 'function' &&
       typeof Worker === 'function' &&
       !transferredCanvases.has(canvas);
@@ -781,15 +797,15 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch, forceFallback, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
-  // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls).
+  // Immediate PointerEvents with coalesced slide tracking + ghost-touch purge guard.
   // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
+  // On non-Safari/Android devices, preventDefault on touchmove blocks Chrome gesture hijacking (pointercancel) during slides.
   useEffect(() => {
     const target: HTMLElement | null = containerRef.current ?? canvasRef.current;
     if (!target) return;
 
-    const activeIds = new Set<number>();
-    const pendingMoves = new Map<number, { id: number; x: number; y: number; width: number; nowMs: number }>();
-    let moveFlushRaf = 0;
+    const safari = isSafariWebKit();
+    const activeIds = new Map<number, string>(); // pointerId -> pointerType
 
     const clampCoord = (v: number, max: number): number => (v < 0 ? 0 : v > max ? max : v);
 
@@ -798,50 +814,10 @@ const TestPlayScreen: React.FC<{
       return x >= 0 && x <= 120 * u && y >= 0 && y <= 112 * u;
     };
 
-    const flushPendingMoves = () => {
-      moveFlushRaf = 0;
-      if (pendingMoves.size === 0) return;
-      const worker = workerRef.current;
-      if (worker) {
-        const moves = Array.from(pendingMoves.values());
-        pendingMoves.clear();
-        worker.postMessage({ type: 'pointerBatch', moves } satisfies TestPlayWorkerInMsg);
-      } else {
-        const wall = nowHostSec();
-        const fb = fallbackSessionRef.current;
-        for (const m of pendingMoves.values()) {
-          fb?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall);
-        }
-        pendingMoves.clear();
-      }
-    };
-
-    const dispatchImmediate = (phase: 0 | 2, id: number, x: number, y: number, width: number) => {
+    const dispatchImmediate = (phase: 0 | 1 | 2, id: number, x: number, y: number, width: number) => {
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
       const wall = nowHostSec();
-      // Preserve any queued move right before pointerup so fast flicks/wipes are not lost on 60Hz screens
-      if (phase === 2) {
-        const queued = pendingMoves.get(id);
-        if (queued) {
-          pendingMoves.delete(id);
-          if (workerRef.current) {
-            workerRef.current.postMessage({
-              type: 'pointer',
-              phase: 1,
-              id: queued.id,
-              x: queued.x,
-              y: queued.y,
-              width: queued.width,
-              nowMs: queued.nowMs,
-            } satisfies TestPlayWorkerInMsg);
-          } else {
-            fallbackSessionRef.current?.handlePointer(1, queued.id, queued.x, queued.y, queued.width, queued.nowMs, wall);
-          }
-        }
-      } else {
-        pendingMoves.delete(id);
-      }
       const nowMs = auto ? 0 : getChartSec(wall) * 1000;
       if (workerRef.current) {
         workerRef.current.postMessage({
@@ -881,7 +857,7 @@ const TestPlayScreen: React.FC<{
       }
       const x = clampCoord(rawX, rect.width);
       const y = clampCoord(rawY, rect.height);
-      activeIds.add(e.pointerId);
+      activeIds.set(e.pointerId, e.pointerType || 'touch');
       dispatchImmediate(0, e.pointerId, x, y, rect.width);
     };
 
@@ -890,17 +866,44 @@ const TestPlayScreen: React.FC<{
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
       const rect = canvasRectRef.current;
-      const nowMs = auto ? 0 : getChartSec(nowHostSec()) * 1000;
-      pendingMoves.set(e.pointerId, {
-        id: e.pointerId,
-        x: clampCoord(e.clientX - rect.left, rect.width),
-        y: clampCoord(e.clientY - rect.top, rect.height),
-        width: rect.width,
-        nowMs,
-      });
-      if (moveFlushRaf === 0) {
-        moveFlushRaf = requestAnimationFrame(flushPendingMoves);
+      const wall = nowHostSec();
+      const nowMs = auto ? 0 : getChartSec(wall) * 1000;
+      const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      if (coalesced && coalesced.length > 1) {
+        const rate = playbackRateRef.current;
+        const lastTs = e.timeStamp;
+        const moves: { id: number; x: number; y: number; width: number; nowMs: number }[] = [];
+        for (let i = 0; i < coalesced.length; i++) {
+          const ce = coalesced[i];
+          const dtMs = Number.isFinite(ce.timeStamp) && Number.isFinite(lastTs)
+            ? Math.max(-50, Math.min(0, ce.timeStamp - lastTs))
+            : 0;
+          moves.push({
+            id: e.pointerId,
+            x: clampCoord(ce.clientX - rect.left, rect.width),
+            y: clampCoord(ce.clientY - rect.top, rect.height),
+            width: rect.width,
+            nowMs: auto ? 0 : nowMs + dtMs * rate,
+          });
+        }
+        if (workerRef.current) {
+          workerRef.current.postMessage({ type: 'pointerBatch', moves } satisfies TestPlayWorkerInMsg);
+        } else {
+          const fb = fallbackSessionRef.current;
+          for (let i = 0; i < moves.length; i++) {
+            const m = moves[i];
+            fb?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall);
+          }
+        }
+        return;
       }
+      dispatchImmediate(
+        1,
+        e.pointerId,
+        clampCoord(e.clientX - rect.left, rect.width),
+        clampCoord(e.clientY - rect.top, rect.height),
+        rect.width
+      );
     };
 
     const onPointerEnd = (e: PointerEvent) => {
@@ -915,22 +918,55 @@ const TestPlayScreen: React.FC<{
       );
     };
 
+    // Ghost-touch guard: if no physical fingers remain on screen, purge any leaked touch pointers
+    // (prevents dropped pointerup on Android/Samsung from leaving phantom fingers in SlideEngine slots).
+    const onTouchPurge = (e: TouchEvent) => {
+      if (e.touches.length > 0) return;
+      let leaked = false;
+      for (const [id, pt] of activeIds) {
+        if (pt === 'touch') {
+          activeIds.delete(id);
+          leaked = true;
+        }
+      }
+      if (leaked) {
+        if (workerRef.current) {
+          workerRef.current.postMessage({ type: 'releaseTouches' } satisfies TestPlayWorkerInMsg);
+        } else {
+          fallbackSessionRef.current?.releaseTouches();
+        }
+      }
+    };
+
+    // On Android/non-Safari browsers, preventDefault on touchmove stops Chrome/One UI from hijacking
+    // multi-touch slides into browser gestures (pointercancel). Skipped on Safari to avoid UIProcess stalls.
+    const onAndroidTouchMove = (e: TouchEvent) => {
+      if (pausedRef.current || loadingRef.current || finishedRef.current) return;
+      if (e.target instanceof Element && e.target.closest('button, input, label')) return;
+      if (e.cancelable) e.preventDefault();
+    };
+
     target.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerEnd, { passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { passive: true });
+    window.addEventListener('touchend', onTouchPurge, { passive: true });
+    window.addEventListener('touchcancel', onTouchPurge, { passive: true });
+    if (!safari) {
+      target.addEventListener('touchmove', onAndroidTouchMove, { passive: false });
+    }
 
     return () => {
-      if (moveFlushRaf !== 0) {
-        cancelAnimationFrame(moveFlushRaf);
-        moveFlushRaf = 0;
-      }
-      pendingMoves.clear();
       activeIds.clear();
       target.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
+      window.removeEventListener('touchend', onTouchPurge);
+      window.removeEventListener('touchcancel', onTouchPurge);
+      if (!safari) {
+        target.removeEventListener('touchmove', onAndroidTouchMove);
+      }
     };
   }, [getChartSec, launch.touchEffect, pauseGame, showPauseMenu]);
 

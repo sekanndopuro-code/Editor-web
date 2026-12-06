@@ -125,4 +125,35 @@ describe('Order select, Time range, Slide draft, and Hold deselect frame redraws
     expect(st.slideDraft).not.toBeNull();
     expect(frames).toBe(1);
   });
+
+  it('cancels note, wipe, and slide placement when the finger slides past tapDragThreshold', () => {
+    const st = makeEditorWithSlides();
+    const g = st.geo(size.width, size.height);
+    const initialCount = st.chart.notes.length;
+
+    const start = { x: g.px(220), y: g.py(0.5) };
+    const slid = { x: start.x + 30, y: start.y };
+
+    // note: スライドして離すとキャンセル
+    st.tool = 'note';
+    st.laneTouch(start, start, size, 'began');
+    st.laneTouch(start, slid, size, 'changed');
+    st.laneTouch(start, slid, size, 'ended');
+    expect(st.chart.notes.length).toBe(initialCount);
+
+    // wipe: 一度大きく滑らせてから戻して離してもキャンセル
+    st.tool = 'wipe';
+    st.laneTouch(start, start, size, 'began');
+    st.laneTouch(start, slid, size, 'changed');
+    st.laneTouch(start, start, size, 'ended');
+    expect(st.chart.notes.length).toBe(initialCount);
+
+    // slide: 始点置きもスライドでキャンセル
+    st.tool = 'slide';
+    st.laneTouch(start, start, size, 'began');
+    st.laneTouch(start, slid, size, 'changed');
+    st.laneTouch(start, slid, size, 'ended');
+    expect(st.slideDraft).toBeNull();
+    expect(st.chart.notes.length).toBe(initialCount);
+  });
 });

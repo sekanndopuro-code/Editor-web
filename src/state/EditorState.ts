@@ -2769,7 +2769,7 @@ export class EditorState {
       return;
     }
     const g = this.geo(size.width, size.height);
-    const moved = hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold; // EditorState+Tools.swift :: laneDrag
+    const moved = this.dragMoved || hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold; // EditorState+Tools.swift :: laneDrag
 
     switch (this._tool) {
       case 'order':
@@ -2777,10 +2777,10 @@ export class EditorState {
         break;
       case 'note':
       case 'wipe': {
-        const b = this.snapBeat(g.beatOf(current.y));
-        const p = this.snapNote(g.xOf(current.x), this.widthUnits);
         if (this.ghost !== null) this.ghost = null;
-        if (ended) {
+        if (ended && !moved) {
+          const b = this.snapBeat(g.beatOf(current.y));
+          const p = this.snapNote(g.xOf(current.x), this.widthUnits);
           this.addNote({
             beat: b,
             x: p.x,
@@ -2794,21 +2794,20 @@ export class EditorState {
         break;
       }
       case 'slide': {
-        const b = this.snapBeat(g.beatOf(current.y));
-        const base = this.slideDraftBase();
-        const from = this.slideDraftLastPoint();
-        if (base && from) {
-          const p = this.snapNote(g.xOf(current.x), base.w);
-          if (this.ghost !== null) this.ghost = null;
-          if (!this.allowUnorderedSeg && b.lessThan(from.beat)) {
-            if (ended) this.finishSlide();
-          } else if (ended) {
-            this.appendDraftSeg(b, p.x);
-          }
-        } else {
-          const p = this.snapNote(g.xOf(current.x), this.widthUnits);
-          if (this.ghost !== null) this.ghost = null;
-          if (ended) {
+        if (this.ghost !== null) this.ghost = null;
+        if (ended && !moved) {
+          const b = this.snapBeat(g.beatOf(current.y));
+          const base = this.slideDraftBase();
+          const from = this.slideDraftLastPoint();
+          if (base && from) {
+            const p = this.snapNote(g.xOf(current.x), base.w);
+            if (!this.allowUnorderedSeg && b.lessThan(from.beat)) {
+              this.finishSlide();
+            } else {
+              this.appendDraftSeg(b, p.x);
+            }
+          } else {
+            const p = this.snapNote(g.xOf(current.x), this.widthUnits);
             this.slideDraft = { beat: b, x: p.x, w: p.w, noteID: nextNoteID() };
             this.showToast('始点を置きました。続けて seg をタップしてください (終わるときは「完」)');
             this.emitUI();

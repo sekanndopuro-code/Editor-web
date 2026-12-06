@@ -8,7 +8,6 @@ import {
 } from './SlidePlaySession';
 import atlasMeta from './skinAtlas.json';
 import type { AtlasFrame } from './SlideSkinAtlas';
-import type { FramePerfSample } from './TestPlayDebug';
 
 export type TestPlayWorkerInMsg =
   | {
@@ -24,7 +23,6 @@ export type TestPlayWorkerInMsg =
       dpr: number;
       atlasUrl: string;
       bgUrl: string | null;
-      debugPerf?: boolean;
     }
   | {
       type: 'resize';
@@ -72,8 +70,7 @@ export type TestPlayWorkerOutMsg =
   | { type: 'ready' }
   | { type: 'initError'; message: string }
   | { type: 'hitSound' }
-  | { type: 'finished'; summary: SlideFinishSummary }
-  | { type: 'perf'; dt: number; js: number; sample: FramePerfSample };
+  | { type: 'finished'; summary: SlideFinishSummary };
 
 const ATLAS_FRAMES: Record<string, AtlasFrame> = Object.fromEntries(
   Object.entries(atlasMeta.frames).map(([k, [x, y, w, h]]) => [k, { x, y, w, h }])
@@ -90,8 +87,6 @@ let anchorChartSec = 0;
 let playbackRate = 1.0;
 let cachedAtlasBmp: ImageBitmap | null = null;
 let cachedBgBmp: ImageBitmap | null = null;
-let debugPerf = false;
-let lastLoopPerfMs = 0;
 
 function workerPost(msg: TestPlayWorkerOutMsg): void {
   (self as unknown as { postMessage(m: TestPlayWorkerOutMsg): void }).postMessage(msg);
@@ -103,29 +98,17 @@ function currentChartMs(): number {
   return (anchorChartSec + elapsedSec * playbackRate) * 1000;
 }
 
-function renderOneFrame(sample?: FramePerfSample): number {
+function renderOneFrame(): number {
   const wallSec = performance.now() / 1000;
   if (!session) return wallSec;
-  session.renderFrame(wallSec, currentChartMs(), running, cssW, cssH, dpr, sample);
+  session.renderFrame(wallSec, currentChartMs(), running, cssW, cssH, dpr);
   return wallSec;
 }
 
 function loop(): void {
   rafId = 0;
   if (!session) return;
-  const t0 = debugPerf ? performance.now() : 0;
-  const sample: FramePerfSample | undefined = debugPerf
-    ? { engMs: 0, geoMs: 0, glMs: 0, fxCount: 0, solidVerts: 0, texVerts: 0 }
-    : undefined;
-  const wallSec = renderOneFrame(sample);
-  if (debugPerf && running && sample) {
-    const t1 = performance.now();
-    const dt = lastLoopPerfMs > 0 ? t0 - lastLoopPerfMs : 0;
-    lastLoopPerfMs = t0;
-    if (dt > 0 && dt < 1000) {
-      workerPost({ type: 'perf', dt, js: t1 - t0, sample });
-    }
-  }
+  const wallSec = renderOneFrame();
   if (running && !session.isIdleAfterFinish(wallSec)) {
     rafId = requestAnimationFrame(loop);
   }
@@ -216,8 +199,6 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
       cssW = Math.max(1, msg.cssW);
       cssH = Math.max(1, msg.cssH);
       dpr = Math.max(0.5, msg.dpr);
-      debugPerf = Boolean(msg.debugPerf);
-      lastLoopPerfMs = 0;
       try {
         const slide = SlideChart.create(msg.raw);
         if (!slide) {

@@ -148,8 +148,9 @@ describe('AudioVisualCache resilience', () => {
     await waitUntil(() => cache.spectrogram !== null);
     expect(workers).toHaveLength(2);
     expect(workers[0].terminated).toBe(true);
-    // Second worker must receive setSong again because songSent was reset
+    // Second worker must receive setSong again because songSent was reset, and is terminated once idle
     expect(workers[1].messages.some((m) => m.type === 'setSong')).toBe(true);
+    expect(workers[1].terminated).toBe(true);
     expect(cache.spectrogram!.tiles.length).toBeGreaterThan(0);
     expect(onReady).toHaveBeenCalled();
     cache.dispose();
@@ -208,6 +209,7 @@ describe('AudioVisualCache resilience', () => {
 
     // Turn spectrogram OFF before worker responds
     cache.ensureSpectrogram(false, DEFAULT_OPTS, DEFAULT_PARAMS);
+    expect(capturedWorker!.terminated).toBe(true);
 
     const res = computeSpectrogramRG(song.left, song.right, song.frames, song.sampleRate, DEFAULT_OPTS)!;
     capturedWorker!.emitMessage({
@@ -230,6 +232,129 @@ describe('AudioVisualCache resilience', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(cache.cachedSpectrogramCount).toBe(0);
     expect(cache.spectrogram).toBeNull();
+    cache.dispose();
+  });
+
+  it('materializes spectrogram tiles lazily and evicts LRU tile canvases beyond the cap', async () => {
+    vi.stubGlobal('Worker', MockWorker);
+    class FakeImageData {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data;
+        this.width = width;
+        this.height = height;
+      }
+    }
+    vi.stubGlobal('ImageData', FakeImageData);
+    const createdCanvases: Array<{ width: number; height: number; getContext: () => { putImageData: () => void } }> = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const c = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ putImageData: () => {} }),
+        };
+        createdCanvases.push(c);
+        return c;
+      },
+    });
+
+    const song = makeTestSong();
+    const makeTileTransfer = (i: number) => ({
+      t0: i * 5,
+      t1: (i + 1) * 5,
+      width: 4,
+      rows: 4,
+      rg: new Uint8Array(4 * 4 * 2).buffer,
+    });
+
+    const cache = new AudioVisualCache(() => {}, undefined, {
+      maxMaterializedTiles: 2,
+      workerFactory: () =>
+        new MockWorker((msg, self) => {
+          if (msg.type === 'computeSpectrogram') {
+            queueMicrotask(() => {
+              self.emitMessage({
+                type: 'spectrogram',
+                songId: msg.songId,
+                jobId: msg.jobId,
+                options: msg.options,
+                duration: 20,
+                width: 4,
+                rowsPerSec: 1,
+                tiles: [0, 1, 2, 3].map(makeTileTransfer),
+              });
+            });
+          }
+        }) as unknown as Worker,
+    });
+
+    cache.setSong(song);
+    cache.ensureSpectrogram(true, DEFAULT_OPTS, DEFAULT_PARAMS);
+    await waitUntil(() => cache.spectrogram !== null);
+
+    const spec = cache.spectrogram!;
+    // No tiles should be eagerly materialized on commit
+    expect(spec.tiles.every((t) => t.image === null)).toBe(true);
+    expect(createdCanvases).toHaveLength(0);
+
+    // Access tiles 0, 1, 2 sequentially with cap = 2 -> tile 0 must be evicted and zeroed
+    const img0 = cache.getTileImage(spec, 0);
+    const img1 = cache.getTileImage(spec, 1);
+    expect(img0).not.toBeNull();
+    expect(img1).not.toBeNull();
+    expect(spec.tiles.filter((t) => t.image !== null)).toHaveLength(2);
+
+    const img2 = cache.getTileImage(spec, 2);
+    expect(img2).not.toBeNull();
+    expect(spec.tiles[0].image).toBeNull();
+    expect(createdCanvases[0].width).toBe(0);
+    expect(createdCanvases[0].height).toBe(0);
+    expect(spec.tiles.filter((t) => t.image !== null)).toHaveLength(2);
+
+    cache.dispose();
+  });
+
+  it('caps cached spectrogram entries to 1 for long songs (> 300s)', async () => {
+    vi.stubGlobal('Worker', MockWorker);
+    const shortBuf = makeTestSong(44100, 0.1);
+    const longSong = {
+      ...shortBuf,
+      duration: 531, // 8m51s
+    } as unknown as SongPCM;
+
+    const cache = new AudioVisualCache(() => {}, undefined, {
+      workerFactory: () =>
+        new MockWorker((msg, self) => {
+          if (msg.type === 'computeSpectrogram') {
+            queueMicrotask(() => {
+              self.emitMessage({
+                type: 'spectrogram',
+                songId: msg.songId,
+                jobId: msg.jobId,
+                options: msg.options,
+                duration: 531,
+                width: 4,
+                rowsPerSec: 1,
+                tiles: [{ t0: 0, t1: 5, width: 4, rows: 4, rg: new Uint8Array(4 * 4 * 2).buffer }],
+              });
+            });
+          }
+        }) as unknown as Worker,
+    });
+
+    cache.setSong(longSong);
+    cache.ensureSpectrogram(true, DEFAULT_OPTS, DEFAULT_PARAMS);
+    await waitUntil(() => cache.spectrogram !== null);
+    expect(cache.cachedSpectrogramCount).toBe(1);
+
+    const melodyOpts: SpectrogramOptions = { mode: 'melody', channel: 'mid', suppressFlutter: false };
+    cache.ensureSpectrogram(true, melodyOpts, DEFAULT_PARAMS);
+    await waitUntil(() => cache.spectrogram?.options.mode === 'melody');
+    expect(cache.cachedSpectrogramCount).toBe(1);
+
     cache.dispose();
   });
 });

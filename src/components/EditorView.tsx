@@ -161,18 +161,30 @@ const FrameCanvas: React.FC<{
   width: number;
   height: number;
   designScale: number;
+  maxDpr?: number;
   paintKey?: () => string;
   draw: (ctx: CanvasRenderingContext2D, size: { width: number; height: number }) => void;
-}> = ({ state, width, height, designScale, paintKey, draw }) => {
+}> = ({ state, width, height, designScale, maxDpr, paintKey, draw }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const paintKeyRef = useRef(paintKey);
   paintKeyRef.current = paintKey;
   const lastKeyRef = useRef<string | null>(null);
-  const dprCap = state.renderDprCap;
+  const dprCap = maxDpr !== undefined ? Math.min(state.renderDprCap, maxDpr) : state.renderDprCap;
 
   const isTestPlayOpen = state.testLaunch !== null;
+
+  // Release canvas backing store immediately on unmount (e.g. toggling spectrogram OFF on iPhone Safari).
+  useEffect(() => {
+    return () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, []);
 
   // Release hidden editor canvas backing stores while fullscreen TestPlay is active
   // to reduce peak GPU/RAM memory pressure on iPhone/iPad Safari.
@@ -1090,6 +1102,7 @@ const LaneView: React.FC<{
             width={laneWidth}
             height={designHeight}
             designScale={designScale}
+            maxDpr={state.showSpectrogram ? 1.0 : undefined}
             paintKey={() => {
               const isBpm = state.bpmDetectMode;
               const pos = isBpm ? state.currentSec() : state.currentBeat();

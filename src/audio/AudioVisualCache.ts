@@ -1,6 +1,7 @@
-// Manages precomputed waveform mipmaps and composite-key LRU cached spectrogram tiles (RG8 -> GPU ImageBitmap).
+// Manages precomputed waveform mipmaps and composite-key LRU cached spectrogram tiles (RG8 -> lazy Canvas2D tiles).
 // Ported from Sources/Audio/AudioVisuals.swift with resilient Web Worker recovery, watchdogs,
-// zero-copy chunked waveform computation, and main-thread spectrogram fallback.
+// zero-copy chunked waveform computation, idle worker PCM reclamation, windowed tile eviction,
+// and main-thread spectrogram fallback.
 import type { SongPCM } from './AudioEngine';
 import {
   computeSpectrogramRG,
@@ -36,6 +37,8 @@ export interface SpectrogramTile {
   height: number;
   rg: Uint8Array;
   image: ImageBitmap | HTMLCanvasElement | null;
+  imageParamsKey?: string;
+  lastUsedSeq?: number;
 }
 
 export interface SpectrogramData {
@@ -51,13 +54,15 @@ export interface AudioVisualCacheOptions {
   workerFactory?: () => Worker;
   startTimeoutMs?: number;
   computeTimeoutMs?: number;
+  maxMaterializedTiles?: number;
 }
 
 const MAX_CACHED_SPECTROGRAMS = 3;
+const LONG_SONG_DURATION_SEC = 300;
+const DEFAULT_MAX_MATERIALIZED_TILES = 10;
 const DEFAULT_START_TIMEOUT_MS = 8000;
 const DEFAULT_COMPUTE_TIMEOUT_MS = 45_000;
 const MAX_WORKER_RETRIES = 1;
-const RECOLOR_DEBOUNCE_MS = 60;
 
 function isImageBitmap(img: ImageBitmap | HTMLCanvasElement | null): img is ImageBitmap {
   return img !== null && typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
@@ -66,6 +71,8 @@ function isImageBitmap(img: ImageBitmap | HTMLCanvasElement | null): img is Imag
 function closeTileImage(tile: SpectrogramTile): void {
   const img = tile.image;
   tile.image = null;
+  tile.imageParamsKey = undefined;
+  tile.lastUsedSeq = undefined;
   if (isImageBitmap(img)) {
     try {
       img.close();
@@ -75,6 +82,10 @@ function closeTileImage(tile: SpectrogramTile): void {
   } else if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
     img.width = 0;
     img.height = 0;
+  } else if (img && typeof img === 'object' && 'width' in img && 'height' in img) {
+    // Support lightweight canvas mocks in unit tests
+    (img as { width: number; height: number }).width = 0;
+    (img as { width: number; height: number }).height = 0;
   }
 }
 
@@ -85,31 +96,41 @@ function closeSpectrogramData(data: SpectrogramData | null): void {
   }
 }
 
-async function renderTileImage(
+function renderTileCanvasSync(
   tile: SpectrogramTile,
   mode: SpectrogramOptions['mode'],
   params: SpectrogramDisplayParams
-): Promise<ImageBitmap | HTMLCanvasElement | null> {
-  if (typeof ImageData === 'undefined') return null;
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof ImageData === 'undefined') return null;
   const rgba = renderRGToRGBA(tile.rg, mode, params);
   const imgData = new ImageData(rgba as ImageDataArray, tile.width, tile.height);
 
-  if (typeof createImageBitmap === 'function') {
-    try {
-      return await createImageBitmap(imgData);
-    } catch {
-      // Fallback to offscreen HTMLCanvasElement below
+  // Reuse an existing offscreen canvas on recolor to avoid DOM/surface churn during slider drags
+  let canvas: HTMLCanvasElement | null = null;
+  if (
+    tile.image &&
+    !isImageBitmap(tile.image) &&
+    typeof (tile.image as HTMLCanvasElement).getContext === 'function'
+  ) {
+    canvas = tile.image as HTMLCanvasElement;
+    if (canvas.width !== tile.width) canvas.width = tile.width;
+    if (canvas.height !== tile.height) canvas.height = tile.height;
+  } else {
+    if (tile.image !== null) {
+      closeTileImage(tile);
     }
+    canvas = document.createElement('canvas');
+    canvas.width = tile.width;
+    canvas.height = tile.height;
   }
 
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = tile.width;
-  canvas.height = tile.height;
   const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.putImageData(imgData, 0, 0);
+  if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
   }
+  ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
 
@@ -138,17 +159,17 @@ export class AudioVisualCache {
   private workerDisabled = false;
   private fallbackSeq = 0;
   private fallbackRunning = false;
-  private recolorSeq = 0;
+  private tileUseSeq = 0;
 
   private readonly onReady: () => void;
   private readonly onStatus?: (msg: string) => void;
   private readonly workerFactory: () => Worker;
   private readonly startTimeoutMs: number;
   private readonly computeTimeoutMs: number;
+  private readonly maxMaterializedTiles: number;
 
   private specToastTimer: ReturnType<typeof setTimeout> | null = null;
   private specWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-  private recolorTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     onReady: () => void,
@@ -165,6 +186,7 @@ export class AudioVisualCache {
         }));
     this.startTimeoutMs = opts?.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
     this.computeTimeoutMs = opts?.computeTimeoutMs ?? DEFAULT_COMPUTE_TIMEOUT_MS;
+    this.maxMaterializedTiles = Math.max(1, opts?.maxMaterializedTiles ?? DEFAULT_MAX_MATERIALIZED_TILES);
   }
 
   get spectrogram(): SpectrogramData | null {
@@ -173,6 +195,34 @@ export class AudioVisualCache {
 
   get cachedSpectrogramCount(): number {
     return this.spectrograms.size;
+  }
+
+  /**
+   * Synchronously returns a ready-to-draw tile canvas for `tileIndex`, lazily materializing
+   * it from compact RG8 data on demand and evicting least-recently-used distant tiles so
+   * GPU/canvas backing memory remains bounded even on 8–10+ minute songs on iPhone Safari.
+   */
+  getTileImage(
+    spec: SpectrogramData,
+    tileIndex: number
+  ): ImageBitmap | HTMLCanvasElement | null {
+    const tile = spec.tiles[tileIndex];
+    if (!tile) return null;
+
+    const wantedKey = spec.renderedParamsKey;
+    if (tile.image !== null && tile.imageParamsKey === wantedKey) {
+      tile.lastUsedSeq = ++this.tileUseSeq;
+      return tile.image;
+    }
+
+    const canvas = renderTileCanvasSync(tile, spec.options.mode, this.activeDisplayParams);
+    if (!canvas) return null;
+
+    tile.image = canvas;
+    tile.imageParamsKey = wantedKey;
+    tile.lastUsedSeq = ++this.tileUseSeq;
+    this.evictExcessTileImages(spec, tileIndex);
+    return canvas;
   }
 
   setSong(song: SongPCM | null): void {
@@ -186,15 +236,7 @@ export class AudioVisualCache {
     this.waveformSeq += 1;
     this.workerRetryCount = 0;
     this.clearAllSpectrograms();
-
-    if (this.worker) {
-      try {
-        const msg: AudioVisualWorkerInMessage = { type: 'clear' };
-        this.worker.postMessage(msg);
-      } catch {
-        this.resetWorker();
-      }
-    }
+    this.resetWorker();
   }
 
   ensureWaveform(need: boolean): void {
@@ -251,6 +293,7 @@ export class AudioVisualCache {
       const had = this.spectrograms.size > 0;
       this.clearTimers();
       this.clearAllSpectrograms();
+      this.resetWorker();
       if (had) this.onReady();
       return;
     }
@@ -263,15 +306,10 @@ export class AudioVisualCache {
       this.releaseInactiveTileImages(key);
       this.pendingSpecOptions = null;
       const wantedParamsKey = spectrogramDisplayParamsKey(options.mode, displayParams);
-      const missingGpuTiles =
-        typeof ImageData !== 'undefined' &&
-        cached.tiles.length > 0 &&
-        cached.tiles.some((t) => t.image === null);
-      if (cached.renderedParamsKey !== wantedParamsKey || missingGpuTiles) {
-        this.scheduleRecolorCachedEntry(key, cached, displayParams, missingGpuTiles);
-      } else {
-        this.onReady();
+      if (cached.renderedParamsKey !== wantedParamsKey) {
+        cached.renderedParamsKey = wantedParamsKey;
       }
+      this.onReady();
       return;
     }
 
@@ -305,6 +343,39 @@ export class AudioVisualCache {
     this.resetWorker();
   }
 
+  private maxCachedSpectrograms(): number {
+    if (this.song && this.song.duration > LONG_SONG_DURATION_SEC) {
+      return 1;
+    }
+    return MAX_CACHED_SPECTROGRAMS;
+  }
+
+  private evictExcessTileImages(spec: SpectrogramData, keepIndex: number): void {
+    let materializedCount = 0;
+    for (const tile of spec.tiles) {
+      if (tile.image !== null) materializedCount += 1;
+    }
+    if (materializedCount <= this.maxMaterializedTiles) return;
+
+    while (materializedCount > this.maxMaterializedTiles) {
+      let oldestIdx = -1;
+      let oldestSeq = Infinity;
+      for (let i = 0; i < spec.tiles.length; i++) {
+        if (i === keepIndex) continue;
+        const tile = spec.tiles[i];
+        if (tile.image === null) continue;
+        const seq = tile.lastUsedSeq ?? 0;
+        if (seq < oldestSeq) {
+          oldestSeq = seq;
+          oldestIdx = i;
+        }
+      }
+      if (oldestIdx < 0) break;
+      closeTileImage(spec.tiles[oldestIdx]);
+      materializedCount -= 1;
+    }
+  }
+
   private clearAllSpectrograms(): void {
     this.inFlightSpecJobId = null;
     this.inFlightSpecKey = null;
@@ -312,11 +383,6 @@ export class AudioVisualCache {
     this.pendingSpecOptions = null;
     this.fallbackSeq += 1;
     this.fallbackRunning = false;
-    this.recolorSeq += 1;
-    if (this.recolorTimer !== null) {
-      clearTimeout(this.recolorTimer);
-      this.recolorTimer = null;
-    }
     for (const data of this.spectrograms.values()) {
       closeSpectrogramData(data);
     }
@@ -324,7 +390,7 @@ export class AudioVisualCache {
     this.accessOrder = [];
   }
 
-  /** Release GPU ImageBitmaps of non-active cached entries while keeping compact RG8 data in RAM */
+  /** Release tile canvases of non-active cached entries while keeping compact RG8 data in RAM */
   private releaseInactiveTileImages(activeKey: string): void {
     for (const [k, entry] of this.spectrograms.entries()) {
       if (k === activeKey) continue;
@@ -341,7 +407,8 @@ export class AudioVisualCache {
     if (idx >= 0) this.accessOrder.splice(idx, 1);
     this.accessOrder.push(key);
     const activeKey = spectrogramOptionsKey(this.activeOptions);
-    while (this.spectrograms.size > MAX_CACHED_SPECTROGRAMS && this.accessOrder.length > 0) {
+    const limit = this.maxCachedSpectrograms();
+    while (this.spectrograms.size > limit && this.accessOrder.length > 0) {
       const oldest = this.accessOrder.shift()!;
       if (oldest === activeKey) {
         this.accessOrder.push(oldest);
@@ -429,7 +496,7 @@ export class AudioVisualCache {
       return;
     }
 
-    // Worker repeatedly failed (e.g. iPad Safari memory pressure or stale SW chunk after deploy):
+    // Worker repeatedly failed (e.g. iPhone/iPad Safari memory pressure or stale SW chunk after deploy):
     // fall back to zero-copy main-thread computation so the spectrogram still loads reliably.
     this.workerDisabled = true;
     this.runMainThreadSpectrogramFallback(failedOptions);
@@ -485,7 +552,7 @@ export class AudioVisualCache {
         return;
       }
 
-      void this.commitSpectrogramTiles(
+      this.commitSpectrogramTiles(
         expectedSongId,
         options,
         res.duration,
@@ -503,34 +570,27 @@ export class AudioVisualCache {
     }, 0);
   }
 
-  private async commitSpectrogramTiles(
+  private commitSpectrogramTiles(
     expectedSongId: number,
     options: SpectrogramOptions,
     duration: number,
     width: number,
     rowsPerSec: number,
     tiles: SpectrogramTile[]
-  ): Promise<void> {
-    const key = spectrogramOptionsKey(options);
-    const displayParams = this.activeDisplayParams;
-    const paramsKey = spectrogramDisplayParamsKey(options.mode, displayParams);
-
-    for (const tile of tiles) {
-      if (!this.spectrogramWanted || this.songId !== expectedSongId) {
-        for (const done of tiles) closeTileImage(done);
-        return;
-      }
-      tile.image = await renderTileImage(tile, options.mode, displayParams);
-    }
-
+  ): void {
     if (!this.spectrogramWanted || this.songId !== expectedSongId) {
       for (const done of tiles) closeTileImage(done);
       return;
     }
 
+    const key = spectrogramOptionsKey(options);
+    const paramsKey = spectrogramDisplayParamsKey(options.mode, this.activeDisplayParams);
+
     const old = this.spectrograms.get(key);
     if (old) closeSpectrogramData(old);
 
+    // Store compact RG8 tiles with image: null; individual tiles are materialized lazily
+    // on demand via getTileImage() so long songs never spike GPU memory on load.
     this.spectrograms.set(key, {
       options: { ...options },
       duration,
@@ -545,77 +605,6 @@ export class AudioVisualCache {
     this.maybeDispatchPending();
   }
 
-  private scheduleRecolorCachedEntry(
-    key: string,
-    entry: SpectrogramData,
-    params: SpectrogramDisplayParams,
-    immediate: boolean
-  ): void {
-    if (this.recolorTimer !== null) {
-      clearTimeout(this.recolorTimer);
-      this.recolorTimer = null;
-    }
-    const paramsCopy = { ...params };
-    if (immediate || typeof setTimeout !== 'function') {
-      void this.recolorCachedEntry(key, entry, paramsCopy);
-      return;
-    }
-    const expectedSongId = this.songId;
-    // Coalesce rapid slider drags so Safari does not allocate/upload all tiles 60 times/sec
-    this.recolorSeq += 1;
-    this.recolorTimer = setTimeout(() => {
-      this.recolorTimer = null;
-      if (this.songId !== expectedSongId || this.spectrograms.get(key) !== entry) return;
-      void this.recolorCachedEntry(key, entry, paramsCopy);
-    }, RECOLOR_DEBOUNCE_MS);
-  }
-
-  private disposeTempImages(imgs: (ImageBitmap | HTMLCanvasElement | null)[]): void {
-    for (const img of imgs) {
-      if (isImageBitmap(img)) {
-        try {
-          img.close();
-        } catch {
-          // ignore
-        }
-      } else if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
-        img.width = 0;
-        img.height = 0;
-      }
-    }
-  }
-
-  private async recolorCachedEntry(
-    key: string,
-    entry: SpectrogramData,
-    params: SpectrogramDisplayParams
-  ): Promise<void> {
-    const seq = ++this.recolorSeq;
-    const expectedSongId = this.songId;
-    const paramsKey = spectrogramDisplayParamsKey(entry.options.mode, params);
-    const newImages: (ImageBitmap | HTMLCanvasElement | null)[] = [];
-
-    for (const tile of entry.tiles) {
-      if (this.songId !== expectedSongId || seq !== this.recolorSeq) {
-        this.disposeTempImages(newImages);
-        return;
-      }
-      newImages.push(await renderTileImage(tile, entry.options.mode, params));
-    }
-
-    if (this.songId !== expectedSongId || seq !== this.recolorSeq || this.spectrograms.get(key) !== entry) {
-      this.disposeTempImages(newImages);
-      return;
-    }
-
-    for (let i = 0; i < entry.tiles.length; i++) {
-      closeTileImage(entry.tiles[i]);
-      entry.tiles[i].image = newImages[i];
-    }
-    entry.renderedParamsKey = paramsKey;
-    this.onReady();
-  }
-
   private clearWatchdog(): void {
     if (this.specWatchdogTimer !== null) {
       clearTimeout(this.specWatchdogTimer);
@@ -627,10 +616,6 @@ export class AudioVisualCache {
     if (this.specToastTimer !== null) {
       clearTimeout(this.specToastTimer);
       this.specToastTimer = null;
-    }
-    if (this.recolorTimer !== null) {
-      clearTimeout(this.recolorTimer);
-      this.recolorTimer = null;
     }
     this.clearWatchdog();
   }
@@ -658,7 +643,7 @@ export class AudioVisualCache {
     if (this.worker) return this.worker;
     const w = this.workerFactory();
     w.onmessage = (event: MessageEvent<AudioVisualWorkerOutMessage>) => {
-      void this.handleWorkerMessage(event.data);
+      this.handleWorkerMessage(event.data);
     };
     w.onerror = () => {
       this.handleWorkerFailure('worker_error');
@@ -688,7 +673,7 @@ export class AudioVisualCache {
     this.songSent = true;
   }
 
-  private async handleWorkerMessage(msg: AudioVisualWorkerOutMessage): Promise<void> {
+  private handleWorkerMessage(msg: AudioVisualWorkerOutMessage): void {
     if (msg.songId !== this.songId) return;
 
     if (msg.type === 'started') {
@@ -741,14 +726,19 @@ export class AudioVisualCache {
       }
 
       if (!this.spectrogramWanted) {
+        this.resetWorker();
         return;
       }
 
-      // If user already switched to a newer option, skip image decoding and run pending right away
+      // If user already switched to a newer option, keep the worker warm and run pending right away
       if (this.pendingSpecOptions !== null) {
         this.maybeDispatchPending();
         return;
       }
+
+      // Terminate the idle worker immediately so the duplicated PCM buffer (e.g. ~187MB for an
+      // 8–9 min song) and FFT scratch buffers are reclaimed by iOS Safari right away.
+      this.resetWorker();
 
       const tiles: SpectrogramTile[] = msg.tiles.map((t: SpectrogramRGTileTransfer) => ({
         t0: t.t0,
@@ -759,7 +749,7 @@ export class AudioVisualCache {
         image: null,
       }));
 
-      await this.commitSpectrogramTiles(
+      this.commitSpectrogramTiles(
         expectedSongId,
         msg.options,
         msg.duration,
@@ -777,6 +767,8 @@ export class AudioVisualCache {
     const key = spectrogramOptionsKey(next);
     if (this.spectrograms.has(key)) {
       this.touchAccessOrder(key);
+      this.releaseInactiveTileImages(key);
+      this.resetWorker();
       this.onReady();
       return;
     }

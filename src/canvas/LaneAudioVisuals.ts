@@ -1,5 +1,5 @@
-// Fast per-frame rendering for precomputed waveform mipmaps and spectrogram tiles on the lane.
-import type { SpectrogramData, WaveformData } from '../audio/AudioVisualCache';
+// Fast per-frame rendering for precomputed waveform mipmaps and lazy-materialized spectrogram tiles on the lane.
+import type { AudioVisualCache, SpectrogramData, WaveformData } from '../audio/AudioVisualCache';
 import { applyContrast } from '../audio/SpectrogramDSP';
 import type { EditorState, FXWarp, LaneGeo } from '../state/EditorState';
 import { fxRanges } from './RenderersFX';
@@ -101,6 +101,7 @@ function drawSpectrogramSegments(
   ctx: CanvasRenderingContext2D,
   g: LaneGeo,
   spec: SpectrogramData,
+  cache: AudioVisualCache,
   segs: LinearSegment[],
   offSec: number,
   opacity: number
@@ -136,7 +137,6 @@ function drawSpectrogramSegments(
 
     for (let ti = firstTile; ti <= lastTile; ti++) {
       const tile = tiles[ti];
-      if (!tile.image) continue;
       const u0 = Math.max(c0, tile.t0);
       const u1 = Math.min(c1, tile.t1);
       if (!(u1 > u0)) continue;
@@ -144,9 +144,14 @@ function drawSpectrogramSegments(
       const tileSpan = tile.t1 - tile.t0;
       if (!(tileSpan > 1e-9)) continue;
 
+      const img = cache.getTileImage(spec, ti);
+      if (!img) continue;
+
       // Tile image top (row 0) = tile.t1, bottom (row H) = tile.t0
-      const sy = ((tile.t1 - u1) / tileSpan) * tile.height;
-      const sh = ((u1 - u0) / tileSpan) * tile.height;
+      const rawSy = ((tile.t1 - u1) / tileSpan) * tile.height;
+      const rawSh = ((u1 - u0) / tileSpan) * tile.height;
+      const sy = Math.min(Math.max(rawSy, 0), tile.height);
+      const sh = Math.min(Math.max(rawSh, 0), tile.height - sy);
 
       const yU0 = seg.y0 + ((u0 - s0) / ds) * (seg.y1 - seg.y0);
       const yU1 = seg.y0 + ((u1 - s0) / ds) * (seg.y1 - seg.y0);
@@ -155,7 +160,7 @@ function drawSpectrogramSegments(
         // Normal upward time direction: yU1 is top, yU0 is bottom
         const dh = yU0 - yU1;
         if (dh > 0.1 && sh > 0.05) {
-          ctx.drawImage(tile.image, 0, sy, tile.width, sh, g.trackL, yU1, g.trackW, dh);
+          ctx.drawImage(img, 0, sy, tile.width, sh, g.trackL, yU1, g.trackW, dh);
         }
       } else if (yU1 > yU0) {
         // Reversed scroll in FX mode: flip vertically
@@ -164,7 +169,7 @@ function drawSpectrogramSegments(
           ctx.save();
           ctx.translate(0, yU0 + yU1);
           ctx.scale(1, -1);
-          ctx.drawImage(tile.image, 0, sy, tile.width, sh, g.trackL, yU0, g.trackW, dh);
+          ctx.drawImage(img, 0, sy, tile.width, sh, g.trackL, yU0, g.trackW, dh);
           ctx.restore();
         }
       }
@@ -275,7 +280,15 @@ export function drawAudioVisuals(
   const offSec = state.chart.offsetMs / 1000.0;
 
   if (showSpec && state.audioVisuals.spectrogram) {
-    drawSpectrogramSegments(ctx, g, state.audioVisuals.spectrogram, segs, offSec, state.spectrogramOpacity);
+    drawSpectrogramSegments(
+      ctx,
+      g,
+      state.audioVisuals.spectrogram,
+      state.audioVisuals,
+      segs,
+      offSec,
+      state.spectrogramOpacity
+    );
   }
   if (showWave && state.audioVisuals.waveform) {
     drawWaveformSegments(ctx, g, state.audioVisuals.waveform, segs, offSec, state.waveformOpacity, state.waveformContrast);

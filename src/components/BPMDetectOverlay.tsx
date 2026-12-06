@@ -509,7 +509,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
                 borderRadius: sz(5),
                 color: '#ffffff',
                 padding: `${sz(4)}px ${sz(8)}px`,
-                fontSize: sz(12.5),
+                fontSize: Math.max(16, sz(12.5)),
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                 boxSizing: 'border-box',
               }}
@@ -574,7 +574,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
               borderRadius: sz(5),
               color: '#ffffff',
               padding: `${sz(4)}px ${sz(8)}px`,
-              fontSize: sz(12.5),
+              fontSize: Math.max(16, sz(12.5)),
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               boxSizing: 'border-box',
             }}
@@ -638,7 +638,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
               borderRadius: sz(5),
               color: '#ffffff',
               padding: `${sz(4)}px ${sz(8)}px`,
-              fontSize: sz(12.5),
+              fontSize: Math.max(16, sz(12.5)),
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               boxSizing: 'border-box',
             }}

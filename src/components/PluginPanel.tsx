@@ -775,7 +775,7 @@ const PluginDialogCard: React.FC<{
               backgroundColor: 'rgba(255, 255, 255, 0.12)',
               border: '1px solid rgba(255, 255, 255, 0.3)',
               color: '#ffffff',
-              fontSize: 14,
+              fontSize: 16,
               outline: 'none',
               boxSizing: 'border-box',
             }}

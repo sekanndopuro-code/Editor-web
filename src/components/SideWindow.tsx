@@ -2211,7 +2211,7 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
               border: 'none',
               outline: 'none',
               color: '#ffffff',
-              font: panelLabelFontCss(15, fontBoost),
+              font: panelLabelFontCss(16, fontBoost),
               padding: 0,
             }}
           />

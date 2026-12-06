@@ -1324,7 +1324,7 @@ const TestPlayScreen: React.FC<{
                           background: 'rgba(255,255,255,0.08)',
                           color: SwiftColors.panelBlue,
                           fontFamily: 'ui-monospace, Menlo, monospace',
-                          fontSize: compactPause ? 13 : 15,
+                          fontSize: 16,
                           fontWeight: 600,
                           textAlign: 'right',
                           padding: '0 6px',

@@ -17,6 +17,15 @@ import {
 } from './SlidePlaySession';
 import { getSkinAtlasSync, loadSkinAtlas } from './SlideSkinAtlas';
 import type { TestPlayWorkerInMsg, TestPlayWorkerOutMsg } from './testPlayWorker';
+import {
+  DEFAULT_DEBUG_FLAGS,
+  isTestPlayDebugEnabled,
+  setDebugCleanBgListeners,
+  TestPlayProfiler,
+  type FramePerfSample,
+  type TestPlayDebugFlags,
+  type TestPlayInputMode,
+} from './TestPlayDebug';
 
 export interface TestPlayLaunch {
   readonly id: number;
@@ -134,6 +143,44 @@ const TestPlayScreen: React.FC<{
   const [compactPause, setCompactPause] = useState(
     () => typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight
   );
+
+  // ?debug=1 performance diagnostic state (completely dormant in normal mode)
+  const debugEnabled = isTestPlayDebugEnabled();
+  const [debugFlags, setDebugFlags] = useState<TestPlayDebugFlags>(DEFAULT_DEBUG_FLAGS);
+  const [debugPanelOpen, setDebugPanelOpen] = useState(false);
+  const [debugCopyMsg, setDebugCopyMsg] = useState('');
+  const [debugSnapCount, setDebugSnapCount] = useState(0);
+  const [debugModalReport, setDebugModalReport] = useState<string | null>(null);
+  const debugFlagsRef = useRef<TestPlayDebugFlags>(debugFlags);
+  debugFlagsRef.current = debugFlags;
+  const profilerRef = useRef<TestPlayProfiler | null>(debugEnabled ? new TestPlayProfiler() : null);
+  const hudPreRef = useRef<HTMLPreElement | null>(null);
+  const debugActiveTouchesRef = useRef(0);
+  const debugLastTouchMsRef = useRef(0);
+  const queuedMovesForTickRef = useRef<
+    Map<number, { id: number; x: number; y: number; width: number; nowMs: number }>
+  >(new Map());
+
+  const updateDebugFlag = useCallback(
+    <K extends keyof TestPlayDebugFlags>(key: K, value: TestPlayDebugFlags[K]) => {
+      setDebugFlags((prev) => {
+        const next = { ...prev, [key]: value };
+        debugFlagsRef.current = next;
+        if (key === 'cleanBgListeners') {
+          setDebugCleanBgListeners(Boolean(value));
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!debugEnabled) return;
+    return () => {
+      setDebugCleanBgListeners(false);
+    };
+  }, [debugEnabled]);
 
   useEffect(() => {
     setForceFallback(false);
@@ -518,6 +565,7 @@ const TestPlayScreen: React.FC<{
         );
         s.atlas = getSkinAtlasSync();
         s.onHitSound = () => {
+          if (debugEnabled && debugFlagsRef.current.noAudioOnTouch) return;
           if (settingsRef.current.hitSound && !settingsRef.current.autoPlay) {
             KeySound.shared.playNow();
           }
@@ -527,15 +575,72 @@ const TestPlayScreen: React.FC<{
         };
         fallbackSessionRef.current = s;
 
+        let lastRafPerfMs = 0;
+        let lastHudUpdateMs = 0;
+        const perfSample: FramePerfSample = {
+          engMs: 0,
+          geoMs: 0,
+          glMs: 0,
+          fxCount: 0,
+          solidVerts: 0,
+          texVerts: 0,
+        };
+
         const tick = () => {
           fallbackRafRef.current = 0;
           if (!alive || fallbackSessionRef.current !== s) return;
+          const profiler = profilerRef.current;
+          const tFrameStart = profiler ? performance.now() : 0;
           const wall = nowHostSec();
+
+          if (debugEnabled) {
+            const df = debugFlagsRef.current;
+            s.debugNoHitLight = df.noHitLight;
+            s.debugNoTouchFx = df.noTouchFx;
+            s.debugNoWebGLDraw = df.noWebGLDraw;
+            if (df.inputMode === 'no-move-raf' && queuedMovesForTickRef.current.size > 0) {
+              for (const m of queuedMovesForTickRef.current.values()) {
+                s.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall);
+              }
+              queuedMovesForTickRef.current.clear();
+            }
+          }
+
           const chartSec = runningRef.current ? getChartSec(wall) : pausedChartSecRef.current;
           const rect = canvasRectRef.current;
           const cap = settingsRef.current.renderScale > 0 ? settingsRef.current.renderScale : launch.renderDprCap;
           const dpr = Math.min(window.devicePixelRatio || 1, cap);
-          s.renderFrame(wall, chartSec * 1000, runningRef.current, rect.width, rect.height, dpr);
+          s.renderFrame(
+            wall,
+            chartSec * 1000,
+            runningRef.current,
+            rect.width,
+            rect.height,
+            dpr,
+            profiler ? perfSample : undefined
+          );
+
+          if (profiler && runningRef.current) {
+            const tFrameEnd = performance.now();
+            const rafDelta = lastRafPerfMs > 0 ? tFrameStart - lastRafPerfMs : 0;
+            lastRafPerfMs = tFrameStart;
+            profiler.onFrame(
+              tFrameStart,
+              rafDelta,
+              tFrameEnd - tFrameStart,
+              debugActiveTouchesRef.current,
+              debugLastTouchMsRef.current,
+              perfSample
+            );
+            if (hudPreRef.current && tFrameEnd - lastHudUpdateMs >= 250) {
+              lastHudUpdateMs = tFrameEnd;
+              hudPreRef.current.textContent = profiler.formatCompactHud(
+                debugActiveTouchesRef.current,
+                debugFlagsRef.current
+              );
+            }
+          }
+
           if (runningRef.current && !s.isIdleAfterFinish(wall)) {
             fallbackRafRef.current = requestAnimationFrame(tick);
           }
@@ -799,8 +904,13 @@ const TestPlayScreen: React.FC<{
 
   // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls).
   // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
+  // In ?debug=1 mode, also supports switching input modes & profiling handler/Safari input lag.
+  const activeInputMode: TestPlayInputMode = debugEnabled ? debugFlags.inputMode : 'pointer';
   useEffect(() => {
-    const target: HTMLElement | null = containerRef.current ?? canvasRef.current;
+    const target: HTMLElement | null =
+      activeInputMode === 'canvas-only'
+        ? canvasRef.current
+        : containerRef.current ?? canvasRef.current;
     if (!target) return;
 
     const activeIds = new Set<number>();
@@ -813,6 +923,9 @@ const TestPlayScreen: React.FC<{
       const u = h / SlidePlane.planeHeight;
       return x >= 0 && x <= 120 * u && y >= 0 && y <= 112 * u;
     };
+
+    const isIgnoredTarget = (evTarget: EventTarget | null): boolean =>
+      evTarget instanceof Element && evTarget.closest('button, input, label, [data-tp-debug]') !== null;
 
     const flushPendingMoves = () => {
       moveFlushRaf = 0;
@@ -836,11 +949,12 @@ const TestPlayScreen: React.FC<{
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
       const wall = nowHostSec();
+      const moveMap = activeInputMode === 'no-move-raf' ? queuedMovesForTickRef.current : pendingMoves;
       // Preserve any queued move right before pointerup so fast flicks/wipes are not lost on 60Hz screens
       if (phase === 2) {
-        const queued = pendingMoves.get(id);
+        const queued = moveMap.get(id);
         if (queued) {
-          pendingMoves.delete(id);
+          moveMap.delete(id);
           if (workerRef.current) {
             workerRef.current.postMessage({
               type: 'pointer',
@@ -856,7 +970,7 @@ const TestPlayScreen: React.FC<{
           }
         }
       } else {
-        pendingMoves.delete(id);
+        moveMap.delete(id);
       }
       const nowMs = auto ? 0 : getChartSec(wall) * 1000;
       if (workerRef.current) {
@@ -874,62 +988,198 @@ const TestPlayScreen: React.FC<{
       }
     };
 
-    const onPointerDown = (e: PointerEvent) => {
+    const handleDownPoint = (id: number, clientX: number, clientY: number, evTimeStamp: number, evTarget: EventTarget | null) => {
+      if (isIgnoredTarget(evTarget)) return;
+      const profiler = profilerRef.current;
+      const t0 = profiler ? performance.now() : 0;
+      if (profiler) {
+        debugLastTouchMsRef.current = t0;
+      }
       if (loadingRef.current) {
-        launch.audio?.nudgeFromUserGesture();
+        if (!(debugEnabled && debugFlagsRef.current.noAudioOnTouch)) {
+          launch.audio?.nudgeFromUserGesture();
+        }
         return;
       }
       if (finishedRef.current) return;
-      if (e.target instanceof Element && e.target.closest('button, input, label')) return;
       const rect = canvasRectRef.current;
-      const rawX = e.clientX - rect.left;
-      const rawY = e.clientY - rect.top;
+      const rawX = clientX - rect.left;
+      const rawY = clientY - rect.top;
       if (pausedRef.current) {
         if (pauseMenuHiddenRef.current && isPauseHit(rawX, rawY, rect.height)) {
           showPauseMenu();
         }
         return;
       }
-      launch.audio?.nudgeFromUserGesture();
       if (isPauseHit(rawX, rawY, rect.height)) {
         pauseGame();
         return;
       }
+      activeIds.add(id);
+      debugActiveTouchesRef.current = activeIds.size;
+      if (debugEnabled && debugFlagsRef.current.skipPointerJs) {
+        if (profiler) {
+          profiler.onPointerEvent('down', performance.now() - t0, t0 - evTimeStamp, t0);
+        }
+        return;
+      }
+      if (!(debugEnabled && debugFlagsRef.current.noAudioOnTouch)) {
+        launch.audio?.nudgeFromUserGesture();
+      }
       const x = clampCoord(rawX, rect.width);
       const y = clampCoord(rawY, rect.height);
-      activeIds.add(e.pointerId);
-      dispatchImmediate(0, e.pointerId, x, y, rect.width);
+      dispatchImmediate(0, id, x, y, rect.width);
+      if (profiler) {
+        profiler.onPointerEvent('down', performance.now() - t0, t0 - evTimeStamp, t0);
+      }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (pausedRef.current || !activeIds.has(e.pointerId)) return;
+    const handleMovePoint = (id: number, clientX: number, clientY: number, evTimeStamp: number) => {
+      if (pausedRef.current || !activeIds.has(id)) return;
+      const profiler = profilerRef.current;
+      const t0 = profiler ? performance.now() : 0;
+      if (profiler) {
+        debugLastTouchMsRef.current = t0;
+      }
+      if (debugEnabled && debugFlagsRef.current.skipPointerJs) {
+        if (profiler) {
+          profiler.onPointerEvent('move', performance.now() - t0, t0 - evTimeStamp, t0);
+        }
+        return;
+      }
       const auto = settingsRef.current.autoPlay;
       if (auto && !launch.touchEffect) return;
       const rect = canvasRectRef.current;
       const nowMs = auto ? 0 : getChartSec(nowHostSec()) * 1000;
-      pendingMoves.set(e.pointerId, {
-        id: e.pointerId,
-        x: clampCoord(e.clientX - rect.left, rect.width),
-        y: clampCoord(e.clientY - rect.top, rect.height),
+      const item = {
+        id,
+        x: clampCoord(clientX - rect.left, rect.width),
+        y: clampCoord(clientY - rect.top, rect.height),
         width: rect.width,
         nowMs,
-      });
-      if (moveFlushRaf === 0) {
-        moveFlushRaf = requestAnimationFrame(flushPendingMoves);
+      };
+      if (activeInputMode === 'no-move-raf') {
+        queuedMovesForTickRef.current.set(id, item);
+      } else {
+        pendingMoves.set(id, item);
+        if (moveFlushRaf === 0) {
+          moveFlushRaf = requestAnimationFrame(flushPendingMoves);
+        }
+      }
+      if (profiler) {
+        profiler.onPointerEvent('move', performance.now() - t0, t0 - evTimeStamp, t0);
       }
     };
 
-    const onPointerEnd = (e: PointerEvent) => {
-      if (!activeIds.delete(e.pointerId)) return;
+    const handleEndPoint = (id: number, clientX: number, clientY: number, evTimeStamp: number) => {
+      if (!activeIds.delete(id)) return;
+      debugActiveTouchesRef.current = activeIds.size;
+      const profiler = profilerRef.current;
+      const t0 = profiler ? performance.now() : 0;
+      if (profiler) {
+        debugLastTouchMsRef.current = t0;
+      }
+      if (debugEnabled && debugFlagsRef.current.skipPointerJs) {
+        if (profiler) {
+          profiler.onPointerEvent('up', performance.now() - t0, t0 - evTimeStamp, t0);
+        }
+        return;
+      }
       const rect = canvasRectRef.current;
       dispatchImmediate(
         2,
-        e.pointerId,
-        clampCoord(e.clientX - rect.left, rect.width),
-        clampCoord(e.clientY - rect.top, rect.height),
+        id,
+        clampCoord(clientX - rect.left, rect.width),
+        clampCoord(clientY - rect.top, rect.height),
         rect.width
       );
+      if (profiler) {
+        profiler.onPointerEvent('up', performance.now() - t0, t0 - evTimeStamp, t0);
+      }
     };
+
+    if (activeInputMode === 'touch-pd') {
+      const onTouchStart = (e: TouchEvent) => {
+        if (isIgnoredTarget(e.target)) return;
+        if (e.cancelable) e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          handleDownPoint(t.identifier, t.clientX, t.clientY, e.timeStamp, e.target);
+        }
+      };
+      const onTouchMove = (e: TouchEvent) => {
+        if (isIgnoredTarget(e.target)) return;
+        if (e.cancelable) e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          handleMovePoint(t.identifier, t.clientX, t.clientY, e.timeStamp);
+        }
+      };
+      const onTouchEnd = (e: TouchEvent) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          handleEndPoint(t.identifier, t.clientX, t.clientY, e.timeStamp);
+        }
+      };
+      target.addEventListener('touchstart', onTouchStart, { passive: false });
+      target.addEventListener('touchmove', onTouchMove, { passive: false });
+      target.addEventListener('touchend', onTouchEnd, { passive: true });
+      target.addEventListener('touchcancel', onTouchEnd, { passive: true });
+      return () => {
+        if (moveFlushRaf !== 0) {
+          cancelAnimationFrame(moveFlushRaf);
+          moveFlushRaf = 0;
+        }
+        pendingMoves.clear();
+        queuedMovesForTickRef.current.clear();
+        activeIds.clear();
+        debugActiveTouchesRef.current = 0;
+        target.removeEventListener('touchstart', onTouchStart);
+        target.removeEventListener('touchmove', onTouchMove);
+        target.removeEventListener('touchend', onTouchEnd);
+        target.removeEventListener('touchcancel', onTouchEnd);
+      };
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (activeInputMode === 'canvas-only' && !isIgnoredTarget(e.target)) {
+        try {
+          target.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore capture failure
+        }
+      }
+      handleDownPoint(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.target);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      handleMovePoint(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    };
+
+    const onPointerEnd = (e: PointerEvent) => {
+      handleEndPoint(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    };
+
+    if (activeInputMode === 'canvas-only') {
+      target.addEventListener('pointerdown', onPointerDown, { passive: true });
+      target.addEventListener('pointermove', onPointerMove, { passive: true });
+      target.addEventListener('pointerup', onPointerEnd, { passive: true });
+      target.addEventListener('pointercancel', onPointerEnd, { passive: true });
+      return () => {
+        if (moveFlushRaf !== 0) {
+          cancelAnimationFrame(moveFlushRaf);
+          moveFlushRaf = 0;
+        }
+        pendingMoves.clear();
+        queuedMovesForTickRef.current.clear();
+        activeIds.clear();
+        debugActiveTouchesRef.current = 0;
+        target.removeEventListener('pointerdown', onPointerDown);
+        target.removeEventListener('pointermove', onPointerMove);
+        target.removeEventListener('pointerup', onPointerEnd);
+        target.removeEventListener('pointercancel', onPointerEnd);
+      };
+    }
 
     target.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -942,13 +1192,15 @@ const TestPlayScreen: React.FC<{
         moveFlushRaf = 0;
       }
       pendingMoves.clear();
+      queuedMovesForTickRef.current.clear();
       activeIds.clear();
+      debugActiveTouchesRef.current = 0;
       target.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
     };
-  }, [getChartSec, launch.touchEffect, pauseGame, showPauseMenu]);
+  }, [activeInputMode, debugEnabled, getChartSec, launch.audio, launch.touchEffect, pauseGame, showPauseMenu]);
 
   const screenNode = (
     <div
@@ -969,7 +1221,7 @@ const TestPlayScreen: React.FC<{
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none',
         overflow: 'hidden',
-        contain: 'strict',
+        contain: debugEnabled && debugFlags.noContainStrict ? undefined : 'strict',
       }}
     >
       <canvas
@@ -1429,6 +1681,336 @@ const TestPlayScreen: React.FC<{
                 リトライ
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ?debug=1 Performance HUD & A/B Isolation Controls (never mounted in normal mode) */}
+      {debugEnabled && !loading && (
+        <div
+          data-tp-debug="1"
+          style={{
+            position: 'fixed',
+            top: 'max(42px, calc(env(safe-area-inset-top, 0px) + 34px))',
+            right: 'max(8px, env(safe-area-inset-right, 0px))',
+            zIndex: 130,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-end',
+            gap: 6,
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            color: '#e5f7ff',
+            pointerEvents: 'none',
+          }}
+        >
+          <pre
+            ref={hudPreRef}
+            style={{
+              margin: 0,
+              padding: '5px 8px',
+              borderRadius: 8,
+              backgroundColor: 'rgba(0, 0, 0, 0.72)',
+              border: '1px solid rgba(0, 165, 224, 0.55)',
+              fontSize: 11,
+              lineHeight: 1.35,
+              whiteSpace: 'pre',
+              pointerEvents: 'none',
+            }}
+          >
+            DEBUG READY (触らず2秒→触って2秒)
+          </pre>
+
+          <div
+            data-tp-debug="1"
+            style={{
+              display: 'flex',
+              gap: 5,
+              pointerEvents: 'auto',
+            }}
+          >
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => setDebugPanelOpen((v) => !v)}
+              style={{
+                height: 28,
+                padding: '0 9px',
+                borderRadius: 7,
+                border: '1px solid rgba(0, 165, 224, 0.8)',
+                backgroundColor: debugPanelOpen ? 'rgba(0, 165, 224, 0.35)' : 'rgba(0, 0, 0, 0.78)',
+                color: '#ffffff',
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {debugPanelOpen ? 'DBG ▲' : 'DBG ▼'}
+            </button>
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => {
+                const profiler = profilerRef.current;
+                if (!profiler) return;
+                profiler.saveSnapshot(`Test${profiler.snapshots.length + 1}`, debugFlagsRef.current);
+                setDebugSnapCount(profiler.snapshots.length);
+                profiler.reset();
+                setDebugCopyMsg(`記録#${profiler.snapshots.length}`);
+                window.setTimeout(() => setDebugCopyMsg(''), 1400);
+              }}
+              style={{
+                height: 28,
+                padding: '0 9px',
+                borderRadius: 7,
+                border: '1px solid rgba(255, 255, 255, 0.35)',
+                backgroundColor: 'rgba(0, 0, 0, 0.78)',
+                color: '#ffffff',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              記録({debugSnapCount})
+            </button>
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => {
+                profilerRef.current?.reset();
+                setDebugCopyMsg('リセット');
+                window.setTimeout(() => setDebugCopyMsg(''), 1000);
+              }}
+              style={{
+                height: 28,
+                padding: '0 8px',
+                borderRadius: 7,
+                border: '1px solid rgba(255, 255, 255, 0.35)',
+                backgroundColor: 'rgba(0, 0, 0, 0.78)',
+                color: '#ffffff',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              RST
+            </button>
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => {
+                const profiler = profilerRef.current;
+                if (!profiler) return;
+                const rect = canvasRectRef.current;
+                const cap = settingsRef.current.renderScale > 0 ? settingsRef.current.renderScale : launch.renderDprCap;
+                const dpr = Math.min(window.devicePixelRatio || 1, cap);
+                const report = profiler.buildReport(debugFlagsRef.current, {
+                  backend: workerRef.current ? 'worker-webgl2' : 'main-webgl2',
+                  cssW: rect.width,
+                  cssH: rect.height,
+                  pixelW: canvasRef.current?.width ?? Math.round(rect.width * dpr),
+                  pixelH: canvasRef.current?.height ?? Math.round(rect.height * dpr),
+                  dpr,
+                  autoPlay: settingsRef.current.autoPlay,
+                  hitSound: settingsRef.current.hitSound,
+                  touchEffect: launch.touchEffect,
+                  renderScale: settingsRef.current.renderScale,
+                });
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard
+                    .writeText(report)
+                    .then(() => {
+                      setDebugCopyMsg('コピー済');
+                      window.setTimeout(() => setDebugCopyMsg(''), 1800);
+                    })
+                    .catch(() => {
+                      setDebugModalReport(report);
+                    });
+                } else {
+                  setDebugModalReport(report);
+                }
+              }}
+              style={{
+                height: 28,
+                padding: '0 9px',
+                borderRadius: 7,
+                border: 'none',
+                backgroundColor: SwiftColors.panelBlue,
+                color: '#000000',
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {debugCopyMsg || 'コピー'}
+            </button>
+          </div>
+
+          {debugPanelOpen && (
+            <div
+              data-tp-debug="1"
+              style={{
+                width: 270,
+                maxHeight: '70vh',
+                overflowY: 'auto',
+                padding: 10,
+                borderRadius: 10,
+                backgroundColor: 'rgba(18, 18, 22, 0.92)',
+                border: '1px solid rgba(0, 165, 224, 0.6)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
+                fontSize: 12,
+                color: '#ffffff',
+                pointerEvents: 'auto',
+              }}
+            >
+              <div style={{ fontWeight: 700, color: SwiftColors.panelBlue }}>
+                入力方式 (Input Mode)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                {(
+                  [
+                    ['pointer', '現行(pointer)'],
+                    ['touch-pd', 'touch+PD'],
+                    ['canvas-only', 'canvas直付'],
+                    ['no-move-raf', '単一rAF'],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const active = debugFlags.inputMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      data-tp-debug="1"
+                      onClick={() => {
+                        updateDebugFlag('inputMode', mode);
+                        profilerRef.current?.reset();
+                      }}
+                      style={{
+                        height: 28,
+                        borderRadius: 6,
+                        border: `1px solid ${active ? SwiftColors.panelBlue : 'rgba(255,255,255,0.28)'}`,
+                        backgroundColor: active ? 'rgba(0,165,224,0.28)' : 'rgba(255,255,255,0.06)',
+                        color: active ? SwiftColors.panelBlue : '#ffffff',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontWeight: 700, color: SwiftColors.panelBlue, marginTop: 2 }}>
+                切り分けスイッチ (ONで無効化)
+              </div>
+              {(
+                [
+                  ['skipPointerJs', 'JSタッチ処理 全スキップ'],
+                  ['cleanBgListeners', '裏Editorリスナー解除'],
+                  ['noHitLight', 'ヒットライト描画 OFF'],
+                  ['noTouchFx', 'タッチFX描画 OFF'],
+                  ['noAudioOnTouch', 'タッチ時音声/nudge OFF'],
+                  ['noContainStrict', 'contain:strict 解除'],
+                  ['noWebGLDraw', 'WebGL描画スキップ'],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  data-tp-debug="1"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    cursor: 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    data-tp-debug="1"
+                    checked={debugFlags[key]}
+                    onChange={(e) => {
+                      updateDebugFlag(key, e.target.checked);
+                      profilerRef.current?.reset();
+                    }}
+                    style={{ width: 16, height: 16, accentColor: SwiftColors.panelBlue }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {debugEnabled && debugModalReport !== null && (
+        <div
+          data-tp-debug="1"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 140,
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            data-tp-debug="1"
+            style={{
+              width: '100%',
+              maxWidth: 560,
+              backgroundColor: '#1c1c20',
+              borderRadius: 14,
+              border: '1px solid rgba(255,255,255,0.28)',
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              color: '#ffffff',
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 700 }}>
+              デバッグ結果（全選択してコピーしてください）
+            </div>
+            <textarea
+              readOnly
+              value={debugModalReport}
+              onFocus={(e) => e.currentTarget.select()}
+              style={{
+                width: '100%',
+                height: 220,
+                backgroundColor: '#0e0e11',
+                color: '#d9f4ff',
+                border: '1px solid rgba(255,255,255,0.25)',
+                borderRadius: 8,
+                padding: 8,
+                fontFamily: 'ui-monospace, Menlo, monospace',
+                fontSize: 11,
+                userSelect: 'text',
+                WebkitUserSelect: 'text',
+              }}
+            />
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => setDebugModalReport(null)}
+              style={{
+                height: 36,
+                borderRadius: 8,
+                border: 'none',
+                backgroundColor: SwiftColors.panelBlue,
+                color: '#000000',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              閉じる
+            </button>
           </div>
         </div>
       )}

@@ -11,6 +11,7 @@ import {
   SlideScroll,
 } from './SlideLayout';
 import type { LoadedSkinAtlas } from './SlideSkinAtlas';
+import type { FramePerfSample } from './TestPlayDebug';
 import {
   SlideWebGLRenderer,
   type BackgroundImageSource,
@@ -131,6 +132,11 @@ export class SlidePlaySession {
 
   onHitSound?: () => void;
   onFinished?: (summary: SlideFinishSummary) => void;
+
+  // Optional ?debug=1 A/B isolation flags (all false in normal gameplay)
+  debugNoHitLight = false;
+  debugNoTouchFx = false;
+  debugNoWebGLDraw = false;
 
   // Visual effect state (matches SlideGameView.swift)
   private fxLive: HitFX[] = [];
@@ -331,7 +337,8 @@ export class SlidePlaySession {
     running: boolean,
     cssW: number,
     cssH: number,
-    dpr: number
+    dpr: number,
+    perfOut?: FramePerfSample
   ): void {
     this.lastWallSec = wallSec;
     const pixelW = Math.max(1, Math.round(cssW * dpr));
@@ -345,6 +352,7 @@ export class SlidePlaySession {
     this.renderer.syncAtlas(atlas);
     this.renderer.syncBackground(this.bgImage);
 
+    const tEng0 = perfOut ? performance.now() : 0;
     if (running) {
       this.engine.update(nowMs);
       if (!this.finishTriggered && this.engine.isFinished(nowMs)) {
@@ -362,6 +370,8 @@ export class SlidePlaySession {
         });
       }
     }
+    const tGeo0 = perfOut ? performance.now() : 0;
+    if (perfOut) perfOut.engMs = tGeo0 - tEng0;
 
     let cached = this.planeCache;
     if (!cached || cached.w !== cssW || cached.h !== cssH) {
@@ -614,7 +624,7 @@ export class SlidePlaySession {
     allFX.length = 0;
     for (let f = 0; f < this.fxLive.length; f++) allFX.push(this.fxLive[f]);
     for (const hfx of this.holdFX.values()) allFX.push(hfx);
-    if (atlas && allFX.length > 0) {
+    if (!this.debugNoHitLight && atlas && allFX.length > 0) {
       const wLight2 = SlideHitLight.size2.w;
       const hLight2 = SlideHitLight.size2.h;
       const lyJudge = SlidePlane.planeHeight;
@@ -707,7 +717,7 @@ export class SlidePlaySession {
     }
 
     // 5) 2D Hex Hit lights (light1..15, Screen blend, on top of HUD)
-    if (atlas && allFX.length > 0) {
+    if (!this.debugNoHitLight && atlas && allFX.length > 0) {
       const k = SlideHitLight.visualScale;
       const wHex = SlideHitLight.size.w * k * u;
       const hHex = SlideHitLight.size.h * k * u;
@@ -742,7 +752,7 @@ export class SlidePlaySession {
     }
 
     // 6) Integrated 2D Touch feedback (WebGL2 — zero extra 2D canvas or compositor layer)
-    if (this.touchEffect && (this.touchRings.length > 0 || this.activeTouchPts.size > 0)) {
+    if (!this.debugNoTouchFx && this.touchEffect && (this.touchRings.length > 0 || this.activeTouchPts.size > 0)) {
       this.flatSolidBuf.clear();
       const nowPerfMs = wallSec * 1000;
       let keep = 0;
@@ -784,7 +794,19 @@ export class SlidePlaySession {
       this.renderer.drawSolid(this.flatSolidBuf, ortho2D);
     }
 
-    this.renderer.flushFrame();
+    const tGl0 = perfOut ? performance.now() : 0;
+    if (perfOut) {
+      perfOut.geoMs = tGl0 - tGeo0;
+      perfOut.fxCount = allFX.length;
+      perfOut.solidVerts = this.renderer.solidVertexCount;
+      perfOut.texVerts = this.renderer.texVertexCount;
+    }
+    if (!this.debugNoWebGLDraw) {
+      this.renderer.flushFrame();
+    }
+    if (perfOut) {
+      perfOut.glMs = performance.now() - tGl0;
+    }
   }
 
   dispose(): void {

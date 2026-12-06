@@ -35,6 +35,11 @@ import { TouchEffectLayer } from './TouchEffectLayer';
 import { UIAdjustLayer } from './UIAdjustLayer';
 import { TestStartDialog } from '../testplay/TestStartDialog';
 import TestPlayScreen from '../testplay/TestPlayScreen';
+import {
+  getDebugCleanBgListeners,
+  isTestPlayDebugEnabled,
+  subscribeDebugCleanBgListeners,
+} from '../testplay/TestPlayDebug';
 
 class TestPlayErrorBoundary extends React.Component<
   { onClose: () => void; children: React.ReactNode },
@@ -122,7 +127,18 @@ function useSuppressSafariLoupe(
   options?: { skipButtons?: boolean }
 ): void {
   const skipButtons = options?.skipButtons ?? false;
+  const [debugSuspended, setDebugSuspended] = useState(
+    () => isTestPlayDebugEnabled() && getDebugCleanBgListeners()
+  );
   useEffect(() => {
+    if (!isTestPlayDebugEnabled()) return;
+    setDebugSuspended(getDebugCleanBgListeners());
+    return subscribeDebugCleanBgListeners(() => {
+      setDebugSuspended(getDebugCleanBgListeners());
+    });
+  }, []);
+  useEffect(() => {
+    if (debugSuspended) return;
     const el = ref.current;
     if (!el) return;
     const onTouchStart = (e: TouchEvent) => {
@@ -151,7 +167,7 @@ function useSuppressSafariLoupe(
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('contextmenu', onContextMenu);
     };
-  }, [ref, skipButtons]);
+  }, [ref, skipButtons, debugSuspended]);
 }
 
 // MARK: - FrameCanvas (EditorView.swift :: FrameCanvas)
@@ -1409,16 +1425,35 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
       e.preventDefault();
     };
 
+    let docTouchGuardsAttached = false;
+    const syncDocTouchGuards = () => {
+      const shouldAttach = !(isTestPlayDebugEnabled() && getDebugCleanBgListeners());
+      if (shouldAttach && !docTouchGuardsAttached) {
+        document.addEventListener('selectstart', onSelectStart);
+        document.addEventListener('contextmenu', onContextMenu);
+        docTouchGuardsAttached = true;
+      } else if (!shouldAttach && docTouchGuardsAttached) {
+        document.removeEventListener('selectstart', onSelectStart);
+        document.removeEventListener('contextmenu', onContextMenu);
+        docTouchGuardsAttached = false;
+      }
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
-    document.addEventListener('selectstart', onSelectStart);
-    document.addEventListener('contextmenu', onContextMenu);
+    syncDocTouchGuards();
+    const unsubCleanBg = isTestPlayDebugEnabled()
+      ? subscribeDebugCleanBgListeners(syncDocTouchGuards)
+      : null;
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
+      unsubCleanBg?.();
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      document.removeEventListener('selectstart', onSelectStart);
-      document.removeEventListener('contextmenu', onContextMenu);
+      if (docTouchGuardsAttached) {
+        document.removeEventListener('selectstart', onSelectStart);
+        document.removeEventListener('contextmenu', onContextMenu);
+        docTouchGuardsAttached = false;
+      }
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('beforeunload', onBeforeUnload);

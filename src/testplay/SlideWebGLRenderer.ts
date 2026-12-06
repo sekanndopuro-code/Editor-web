@@ -254,6 +254,14 @@ export class SlideWebGLRenderer {
     this.bgImageRef = img;
   }
 
+  get solidVertexCount(): number {
+    return this.solidStage.count / SOLID_STRIDE_FLOATS;
+  }
+
+  get texVertexCount(): number {
+    return this.texStage.count / TEX_STRIDE_FLOATS;
+  }
+
   beginFrame(pixelW: number, pixelH: number): void {
     const gl = this.gl;
     this.ringSlot = (this.ringSlot + 1) % RING_SIZE;

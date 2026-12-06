@@ -147,6 +147,15 @@ const TestPlayScreen: React.FC<{
   // ?debug=1 performance diagnostic state (completely dormant in normal mode)
   const debugEnabled = isTestPlayDebugEnabled();
   const [debugFlags, setDebugFlags] = useState<TestPlayDebugFlags>(DEFAULT_DEBUG_FLAGS);
+  const [debugForceWorker, setDebugForceWorker] = useState<boolean>(() => {
+    if (!debugEnabled || typeof window === 'undefined') return false;
+    try {
+      const w = new URLSearchParams(window.location.search).get('worker');
+      return w === '1' || w === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [debugPanelOpen, setDebugPanelOpen] = useState(false);
   const [debugCopyMsg, setDebugCopyMsg] = useState('');
   const [debugSnapCount, setDebugSnapCount] = useState(0);
@@ -743,12 +752,13 @@ const TestPlayScreen: React.FC<{
     const vp = getViewport();
     const canTransfer =
       !forceFallback &&
-      !isSafariWebKit() &&
+      (!isSafariWebKit() || (debugEnabled && debugForceWorker)) &&
       typeof canvas.transferControlToOffscreen === 'function' &&
       typeof Worker === 'function' &&
       !transferredCanvases.has(canvas);
 
     let worker: Worker | null = null;
+    let workerHudLastMs = 0;
     let workerInitTimer = 0;
     const clearWorkerInitTimer = () => {
       if (workerInitTimer !== 0) {
@@ -800,6 +810,25 @@ const TestPlayScreen: React.FC<{
             }
           } else if (msg.type === 'finished') {
             setFinished(msg.summary);
+          } else if (msg.type === 'perf') {
+            const profiler = profilerRef.current;
+            if (profiler && runningRef.current) {
+              const nowMs = performance.now();
+              profiler.onFrame(
+                nowMs,
+                msg.dt,
+                msg.js,
+                debugActiveTouchesRef.current,
+                debugLastTouchMsRef.current,
+                msg.sample
+              );
+              if (hudPreRef.current && nowMs - workerHudLastMs >= 250) {
+                workerHudLastMs = nowMs;
+                hudPreRef.current.textContent =
+                  '[Worker WebGL2]\n' +
+                  profiler.formatCompactHud(debugActiveTouchesRef.current, debugFlagsRef.current);
+              }
+            }
           } else if (msg.type === 'initError') {
             fallbackFromWorker();
           }
@@ -825,6 +854,7 @@ const TestPlayScreen: React.FC<{
           dpr: vp.dpr,
           atlasUrl,
           bgUrl,
+          debugPerf: debugEnabled,
         };
         worker.postMessage(initMsg, [offscreen]);
       } catch {
@@ -930,7 +960,7 @@ const TestPlayScreen: React.FC<{
       fallbackSessionRef.current?.dispose();
       fallbackSessionRef.current = null;
     };
-  }, [launch, forceFallback, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
+  }, [launch, forceFallback, debugEnabled, debugForceWorker, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
   // Pure passive PointerEvents (zero non-passive touchstart/touchmove listeners to avoid Safari UIProcess sync stalls).
   // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
@@ -1255,7 +1285,7 @@ const TestPlayScreen: React.FC<{
       }}
     >
       <canvas
-        key={`${launch.id}-${forceFallback ? 'fb' : 'w'}`}
+        key={`${launch.id}-${forceFallback ? 'fb' : debugForceWorker ? 'wk' : 'w'}`}
         ref={canvasRef}
         style={{
           display: 'block',
@@ -1758,6 +1788,36 @@ const TestPlayScreen: React.FC<{
               pointerEvents: 'auto',
             }}
           >
+            <button
+              type="button"
+              data-tp-debug="1"
+              onClick={() => {
+                const profiler = profilerRef.current;
+                if (profiler && (profiler.touchFrames > 0 || profiler.idleFrames > 15)) {
+                  profiler.saveSnapshot(
+                    debugForceWorker ? 'WorkerWebGL2' : 'MainWebGL2',
+                    debugFlagsRef.current
+                  );
+                  setDebugSnapCount(profiler.snapshots.length);
+                  profiler.reset();
+                }
+                setForceFallback(false);
+                setDebugForceWorker((v) => !v);
+              }}
+              style={{
+                height: 36,
+                padding: '0 12px',
+                borderRadius: 8,
+                border: `1.5px solid ${debugForceWorker ? '#34d399' : 'rgba(255, 255, 255, 0.4)'}`,
+                backgroundColor: debugForceWorker ? 'rgba(16, 185, 129, 0.35)' : 'rgba(0, 0, 0, 0.82)',
+                color: debugForceWorker ? '#6ee7b7' : '#ffffff',
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {debugForceWorker ? '★ Worker ON' : 'Worker OFF'}
+            </button>
             <button
               type="button"
               data-tp-debug="1"

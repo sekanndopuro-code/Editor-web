@@ -15,6 +15,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
+      let allCached = true;
       try {
         const list =
           Array.isArray(PRECACHE_URLS) && PRECACHE_URLS.length > 0 ? PRECACHE_URLS : ['./'];
@@ -25,16 +26,20 @@ self.addEventListener('install', (event) => {
               const res = await fetch(req);
               if (res && res.status === 200 && res.type === 'basic') {
                 await cache.put(rel, res);
+              } else {
+                allCached = false;
               }
             } catch {
-              /* ignore individual offline install failures */
+              allCached = false;
             }
           })
         );
       } catch {
-        /* offline at install time: runtime caching will fill in */
+        allCached = false;
       }
-      await self.skipWaiting();
+      if (allCached) {
+        await self.skipWaiting();
+      }
     })()
   );
 });
@@ -64,7 +69,12 @@ self.addEventListener('fetch', (event) => {
         if (hit) return hit;
         const res = await fetch(req);
         if (res && res.status === 200 && res.type === 'basic') {
-          void cache.put(req, res.clone());
+          event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
+          return res;
+        }
+        if (res && res.status >= 500) {
+          const hit = await cache.match(req, { ignoreSearch: false });
+          if (hit) return hit;
         }
         return res;
       })()
@@ -78,7 +88,7 @@ self.addEventListener('fetch', (event) => {
       try {
         const res = await fetch(req);
         if (res && res.status === 200 && res.type === 'basic') {
-          void cache.put(req, res.clone());
+          event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
         }
         return res;
       } catch (err) {

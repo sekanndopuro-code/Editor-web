@@ -300,7 +300,7 @@ export class ChartData {
     if (Array.isArray(root.note)) {
       for (const e of root.note) {
         if (!isPlainObject(e)) continue;
-        if (e.sound !== undefined) {
+        if (e.sound !== undefined && e.x === undefined) {
           sounds.push(e);
         } else {
           const n = noteFromJSON(e);
@@ -425,28 +425,34 @@ export class ChartData {
     this.root.meta = meta;
   }
 
+  private primarySoundEntry(): Record<string, unknown> | undefined {
+    return this.soundEntries.find((s) => asInt(s.type) === 1) ?? this.soundEntries[0];
+  }
+
   get soundFile(): string {
-    const v = this.soundEntries[0]?.sound;
+    const v = this.primarySoundEntry()?.sound;
     return typeof v === 'string' ? v : '';
   }
 
   set soundFile(newValue: string) {
-    if (this.soundEntries.length === 0) {
+    const entry = this.primarySoundEntry();
+    if (!entry) {
       this.soundEntries = [{ beat: [0, 0, 1], sound: newValue, vol: 100, offset: 0, type: 1 }]; // ChartModel.swift :: soundFile default sound entry
     } else {
-      this.soundEntries[0].sound = newValue;
+      entry.sound = newValue;
     }
   }
 
   get offsetMs(): number {
-    return asInt(this.soundEntries[0]?.offset) ?? 0; // ChartModel.swift :: ChartData.offsetMs
+    return asInt(this.primarySoundEntry()?.offset) ?? 0; // ChartModel.swift :: ChartData.offsetMs
   }
 
   set offsetMs(newValue: number) {
-    if (this.soundEntries.length === 0) {
+    const entry = this.primarySoundEntry();
+    if (!entry) {
       this.soundEntries = [{ beat: [0, 0, 1], sound: '', vol: 100, offset: newValue, type: 1 }]; // ChartModel.swift :: offsetMs default sound entry
     } else {
-      this.soundEntries[0].offset = newValue;
+      entry.offset = newValue;
     }
   }
 

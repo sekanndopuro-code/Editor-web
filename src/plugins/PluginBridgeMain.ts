@@ -141,13 +141,13 @@ export class PluginBridgeMain {
     return noteTypeCode(n, this.pendingSlides);
   }
 
-  private touch(): void {
+  private touch(invalidatesSort = true): void {
     if (!this.undoPushed) {
       this.state.pushUndo();
       this.undoPushed = true;
     }
     this.chartDirty = true;
-    this.sortedCache = null;
+    if (invalidatesSort) this.sortedCache = null;
   }
 
   private addHolds(v: number[], den: number): number {
@@ -486,7 +486,7 @@ export class PluginBridgeMain {
       case 'setNoteW': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         this.state.chart.notes[i].w = this.clampInt(this.num(a, 1), 1, 255);
         return NULL_JSON;
       }
@@ -494,7 +494,7 @@ export class PluginBridgeMain {
       case 'addSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         const b = PluginBridgeMain.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         const segs = this.state.chart.notes[i].segs;
         let pos = segs.length;
@@ -507,7 +507,7 @@ export class PluginBridgeMain {
       case 'appendSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         const b = PluginBridgeMain.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         this.state.chart.notes[i].segs.push({ beat: b, x: 0 });
         this.pendingSlides.delete(this.state.chart.notes[i].id);
@@ -520,7 +520,7 @@ export class PluginBridgeMain {
         const j = this.intv(a, 1);
         const segs = this.state.chart.notes[i].segs;
         if (j < 0 || j >= segs.length) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         segs[j].x = this.clampInt(this.num(a, 2), -100_000, 100_000);
         return NULL_JSON;
       }
@@ -528,7 +528,7 @@ export class PluginBridgeMain {
       case 'delSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         const segs = this.state.chart.notes[i].segs;
         const wasSlide = segs.length > 0;
         const idxArg = a[1];
@@ -549,7 +549,7 @@ export class PluginBridgeMain {
         if (i === null) return NULL_JSON;
         const arr = a[1];
         if (!Array.isArray(arr)) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         const segs = [];
         for (let k = 0; k + 3 < arr.length; k += 4) {
           const m = typeof arr[k] === 'number' ? arr[k] : 0;
@@ -607,7 +607,7 @@ export class PluginBridgeMain {
       case 'addTime': {
         const b = PluginBridgeMain.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
         if (b.value < 0) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         const bpm = Math.max(10.0, Math.min(3000.0, this.num(a, 3)));
         const idx = this.state.chart.times.findIndex((t) => t.beat.equals(b));
         if (idx >= 0) this.state.chart.times[idx].bpm = bpm;
@@ -619,7 +619,7 @@ export class PluginBridgeMain {
       case 'delTime': {
         const idx = this.intv(a, 0);
         if (idx <= 0 || idx >= this.state.chart.times.length) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         this.state.chart.times.splice(idx, 1);
         return NULL_JSON;
       }
@@ -631,7 +631,7 @@ export class PluginBridgeMain {
         if (b.value < 0 || !Number.isFinite(value) || (kind !== 'scroll' && kind !== 'jump')) {
           return NULL_JSON;
         }
-        this.touch();
+        this.touch(false);
         const idx = this.state.chart.effects.findIndex((e) => e.beat.equals(b) && e.kind === kind);
         if (idx >= 0) this.state.chart.effects[idx].value = value;
         else this.state.chart.effects.push({ beat: b, kind, value, extra: {} });
@@ -642,7 +642,7 @@ export class PluginBridgeMain {
       case 'delEffect': {
         const idx = this.intv(a, 0);
         if (idx < 0 || idx >= this.state.chart.effects.length) return NULL_JSON;
-        this.touch();
+        this.touch(false);
         this.state.chart.effects.splice(idx, 1);
         return NULL_JSON;
       }

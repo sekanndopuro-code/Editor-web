@@ -98,6 +98,15 @@ export function resolveNoteIndex(
   if (cached !== undefined && cached < notes.length && notes[cached].id === u) {
     return cached;
   }
+  if (
+    cached === undefined &&
+    indexMap.size === notes.length &&
+    (notes.length === 0 ||
+      (indexMap.get(notes[0].id) === 0 &&
+        indexMap.get(notes[notes.length - 1].id) === notes.length - 1))
+  ) {
+    return null;
+  }
   indexMap.clear();
   for (let i = 0; i < notes.length; i++) {
     indexMap.set(notes[i].id, i);

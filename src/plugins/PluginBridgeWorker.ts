@@ -234,9 +234,9 @@ export class PluginBridgeWorker {
     return noteTypeCode(n, this.pendingSlides);
   }
 
-  private touch(): void {
+  private touch(invalidatesSort = true): void {
     this.dirty = true;
-    this.sortedCache = null;
+    if (invalidatesSort) this.sortedCache = null;
   }
 
   private getTimeMap(): TimeMap {
@@ -673,7 +673,7 @@ export class PluginBridgeWorker {
       case 'setNoteW': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return null;
-        this.touch();
+        this.touch(false);
         this.notes[i].w = this.clampInt(this.num(a, 1), 1, 255);
         return null;
       }
@@ -681,7 +681,7 @@ export class PluginBridgeWorker {
       case 'addSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return null;
-        this.touch();
+        this.touch(false);
         const b = PluginBridgeWorker.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         const segs = this.notes[i].segs;
         let pos = segs.length;
@@ -694,7 +694,7 @@ export class PluginBridgeWorker {
       case 'appendSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return null;
-        this.touch();
+        this.touch(false);
         const b = PluginBridgeWorker.makeBeat(this.num(a, 1), this.num(a, 2), this.num(a, 3));
         this.notes[i].segs.push({ beat: b, x: 0 });
         this.pendingSlides.delete(this.notes[i].id);
@@ -707,7 +707,7 @@ export class PluginBridgeWorker {
         const j = this.intv(a, 1);
         const segs = this.notes[i].segs;
         if (j < 0 || j >= segs.length) return null;
-        this.touch();
+        this.touch(false);
         segs[j].x = this.clampInt(this.num(a, 2), -100_000, 100_000);
         return null;
       }
@@ -715,7 +715,7 @@ export class PluginBridgeWorker {
       case 'delSeg': {
         const i = this.noteIndex(this.text(a, 0));
         if (i === null) return null;
-        this.touch();
+        this.touch(false);
         const segs = this.notes[i].segs;
         const wasSlide = segs.length > 0;
         const idxArg = a[1];
@@ -736,7 +736,7 @@ export class PluginBridgeWorker {
         if (i === null) return null;
         const arr = a[1];
         if (!Array.isArray(arr)) return null;
-        this.touch();
+        this.touch(false);
         const segs: WorkerSeg[] = [];
         for (let k = 0; k + 3 < arr.length; k += 4) {
           const m = typeof arr[k] === 'number' ? arr[k] : 0;
@@ -800,7 +800,7 @@ export class PluginBridgeWorker {
       case 'addTime': {
         const b = PluginBridgeWorker.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
         if (b.value < 0) return null;
-        this.touch();
+        this.touch(false);
         this.timeMapDirty = true;
         const bpm = Math.max(10.0, Math.min(3000.0, this.num(a, 3)));
         const idx = this.times.findIndex((t) => t.beat.equals(b));
@@ -813,7 +813,7 @@ export class PluginBridgeWorker {
       case 'delTime': {
         const idx = this.intv(a, 0);
         if (idx <= 0 || idx >= this.times.length) return null;
-        this.touch();
+        this.touch(false);
         this.timeMapDirty = true;
         this.times.splice(idx, 1);
         return null;
@@ -826,7 +826,7 @@ export class PluginBridgeWorker {
         if (b.value < 0 || !Number.isFinite(value) || (kind !== 'scroll' && kind !== 'jump')) {
           return null;
         }
-        this.touch();
+        this.touch(false);
         const idx = this.effects.findIndex((e) => e.beat.equals(b) && e.kind === kind);
         if (idx >= 0) this.effects[idx].value = value;
         else this.effects.push({ beat: b, kind, value, extra: {} });
@@ -837,7 +837,7 @@ export class PluginBridgeWorker {
       case 'delEffect': {
         const idx = this.intv(a, 0);
         if (idx < 0 || idx >= this.effects.length) return null;
-        this.touch();
+        this.touch(false);
         this.effects.splice(idx, 1);
         return null;
       }

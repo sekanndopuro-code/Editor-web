@@ -215,20 +215,24 @@ export const LuaEngine = {
 
     const handleSuspend = async (prompt: PluginPromptRequest) => {
       let value: string | null = null;
-      if (prompt.kind === 'decodeImage') {
-        const cacheKey = `${prompt.width}x${prompt.height}:${prompt.imageBase64.length}:${prompt.imageBase64.slice(0, 64)}`;
-        if (decodeCache.has(cacheKey) && prompt.imageBase64.length <= 2048) {
-          value = decodeCache.get(cacheKey) ?? null;
-        } else {
-          const bytes = base64ToBytes(prompt.imageBase64);
-          const gray = await decodeImageBytesToGray(bytes, prompt.width, prompt.height);
-          value = gray ? bytesToBase64(gray) : null;
-          if (prompt.imageBase64.length <= 2048) {
-            decodeCache.set(cacheKey, value);
+      try {
+        if (prompt.kind === 'decodeImage') {
+          const cacheKey = `${prompt.width}x${prompt.height}:${prompt.imageBase64.length}:${prompt.imageBase64.slice(0, 64)}`;
+          if (decodeCache.has(cacheKey) && prompt.imageBase64.length <= 2048) {
+            value = decodeCache.get(cacheKey) ?? null;
+          } else {
+            const bytes = base64ToBytes(prompt.imageBase64);
+            const gray = await decodeImageBytesToGray(bytes, prompt.width, prompt.height);
+            value = gray ? bytesToBase64(gray) : null;
+            if (prompt.imageBase64.length <= 2048) {
+              decodeCache.set(cacheKey, value);
+            }
           }
+        } else if (params.onPrompt) {
+          value = await params.onPrompt(prompt);
         }
-      } else if (params.onPrompt) {
-        value = await params.onPrompt(prompt);
+      } catch {
+        value = null;
       }
 
       if (settled) return;

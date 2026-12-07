@@ -363,16 +363,28 @@ export const EditorSessionStorage = {
       ? { fileName: params.bgFileName, data: toStandaloneBuffer(params.bgData) }
       : null;
 
-    return enqueueSessionWrite(epoch, () =>
-      runWriteTransaction((store, captureError) => {
+    return enqueueSessionWrite(epoch, async () => {
+      const fullRes = await runWriteTransaction((store, captureError) => {
         const r1 = store.put(chartRecord, KEY_CHART);
         r1.onerror = () => captureError(r1.error);
         const r2 = audioRecord ? store.put(audioRecord, KEY_AUDIO) : store.delete(KEY_AUDIO);
         r2.onerror = () => captureError(r2.error);
         const r3 = bgRecord ? store.put(bgRecord, KEY_BG) : store.delete(KEY_BG);
         r3.onerror = () => captureError(r3.error);
-      })
-    );
+      });
+      if (fullRes.ok) return fullRes;
+      // Full session write failed (e.g. QuotaExceededError on large audio):
+      // clear stale audio/bg and persist the new chart so old media never mixes with the new chart.
+      await runWriteTransaction((store, captureError) => {
+        const r1 = store.put(chartRecord, KEY_CHART);
+        r1.onerror = () => captureError(r1.error);
+        const r2 = store.delete(KEY_AUDIO);
+        r2.onerror = () => captureError(r2.error);
+        const r3 = store.delete(KEY_BG);
+        r3.onerror = () => captureError(r3.error);
+      });
+      return fullRes;
+    });
   },
 
   saveChart(params: {

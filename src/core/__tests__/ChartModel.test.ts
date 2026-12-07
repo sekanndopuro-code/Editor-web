@@ -160,4 +160,23 @@ describe('ChartData', () => {
     expect(reparsed.effects[0].value).toBe(-1e46);
     expect(reparsed.effects[1].value).toBe(1e32);
   });
+
+  it('keeps keyed playable notes with x in notes and prefers type===1 for soundFile/offsetMs', () => {
+    const chart = ChartData.parse(
+      JSON.stringify({
+        meta: { song: { title: 'Keyed' } },
+        time: [{ beat: [0, 0, 1], bpm: 120 }],
+        note: [
+          { beat: [0, 0, 1], sound: 'fx.wav', vol: 80, offset: 999 },
+          { beat: [0, 0, 1], sound: 'bgm.ogg', vol: 100, offset: 120, type: 1 },
+          { beat: [1, 0, 1], x: 100, w: 40, sound: 'hit.wav' },
+        ],
+      })
+    );
+    expect(chart.notes).toHaveLength(1);
+    expect(chart.notes[0].x).toBe(100);
+    expect(chart.notes[0].extra.sound).toBe('hit.wav');
+    expect(chart.soundFile).toBe('bgm.ogg');
+    expect(chart.offsetMs).toBe(120);
+  });
 });

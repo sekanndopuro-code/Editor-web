@@ -48,6 +48,8 @@ export function isStandalonePWA(): boolean {
 
 let maxViewportHeight = 0;
 let isDispatchingSyntheticResize = false;
+let activePointerCount = 0;
+let lastProgrammaticScrollAt = 0;
 
 function hasViewportDrift(): boolean {
   if (typeof window === 'undefined') return false;
@@ -75,7 +77,7 @@ function hasViewportDrift(): boolean {
 function forceStandaloneViewportReflow(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   if (!isStandalonePWA()) return;
-  if (isEditableElement(document.activeElement)) return;
+  if (isEditableElement(document.activeElement) || activePointerCount > 0) return;
 
   const root = document.getElementById('root');
   if (!root) return;
@@ -130,6 +132,7 @@ export function resetViewportScroll(force = false): void {
 
     const vv = window.visualViewport;
     if (force || (vv && (Math.abs(vv.offsetTop) > 0.5 || Math.abs(vv.offsetLeft) > 0.5))) {
+      lastProgrammaticScrollAt = performance.now();
       window.scrollTo(0, 1);
       window.scrollTo(0, 0);
     }
@@ -175,11 +178,16 @@ export function installViewportGuard(): () => void {
 
   const scheduleReset = () => {
     if (isDispatchingSyntheticResize) return;
+    if (performance.now() - lastProgrammaticScrollAt < 60) return;
     if (rafId !== 0) return;
     rafId = window.requestAnimationFrame(() => {
       rafId = 0;
       if (!isEditableElement(document.activeElement)) {
-        maxViewportHeight = Math.max(maxViewportHeight, window.innerHeight);
+        if (!wasEditing && !needsPostKeyboardHeal) {
+          maxViewportHeight = window.innerHeight;
+        } else {
+          maxViewportHeight = Math.max(maxViewportHeight, window.innerHeight);
+        }
         resetIfNotEditing(false);
       }
     });
@@ -251,9 +259,15 @@ export function installViewportGuard(): () => void {
   };
 
   const onOrientationChange = () => {
-    // Reset tracked max height for the new orientation
+    // Reset tracked max height for the new orientation (and re-sync after settle)
     maxViewportHeight = window.innerHeight;
+    needsPostKeyboardHeal = false;
     scheduleSettleResets(isStandalonePWA());
+    window.setTimeout(() => {
+      if (!isEditableElement(document.activeElement)) {
+        maxViewportHeight = window.innerHeight;
+      }
+    }, 150);
   };
 
   const onVisibilityChange = () => {
@@ -270,6 +284,13 @@ export function installViewportGuard(): () => void {
   window.addEventListener('resize', scheduleReset, { passive: true });
   window.addEventListener('scroll', scheduleReset, { passive: true });
   window.addEventListener('orientationchange', onOrientationChange);
+  const onPointerDownTrack = () => { activePointerCount++; };
+  const onPointerUpTrack = () => { activePointerCount = Math.max(0, activePointerCount - 1); };
+  const onPointerResetTrack = () => { activePointerCount = 0; };
+  window.addEventListener('pointerdown', onPointerDownTrack, true);
+  window.addEventListener('pointerup', onPointerUpTrack, true);
+  window.addEventListener('pointercancel', onPointerUpTrack, true);
+  window.addEventListener('blur', onPointerResetTrack);
   const onPassiveSettle = () => scheduleSettleResets(false);
   window.addEventListener('pageshow', onPassiveSettle);
   window.addEventListener('focus', onPassiveSettle);
@@ -289,6 +310,10 @@ export function installViewportGuard(): () => void {
     window.removeEventListener('resize', scheduleReset);
     window.removeEventListener('scroll', scheduleReset);
     window.removeEventListener('orientationchange', onOrientationChange);
+    window.removeEventListener('pointerdown', onPointerDownTrack, true);
+    window.removeEventListener('pointerup', onPointerUpTrack, true);
+    window.removeEventListener('pointercancel', onPointerUpTrack, true);
+    window.removeEventListener('blur', onPointerResetTrack);
     window.removeEventListener('pageshow', onPassiveSettle);
     window.removeEventListener('focus', onPassiveSettle);
     document.removeEventListener('visibilitychange', onVisibilityChange);

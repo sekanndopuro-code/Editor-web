@@ -19,6 +19,18 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
   const [msInput, setMsInput] = useState('');
   const [anchorInput, setAnchorInput] = useState('');
   const [useRounded, setUseRounded] = useState(false);
+  const [, setFrameTick] = useState(0);
+
+  useEffect(() => {
+    let lastAt = 0;
+    return state.subscribeFrame(() => {
+      if (!state.bpmDetectMode) return;
+      const now = performance.now();
+      if (state.isPlaying && now - lastAt < 80) return;
+      lastAt = now;
+      setFrameTick((t) => (t + 1) & 0x7fffffff);
+    });
+  }, [state]);
 
   // Compensate for DesignCanvas downscaling on phones while keeping the HUD sleek in 2 horizontal rows.
   const compact = state.compactLayout;
@@ -125,9 +137,9 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
       if (c === '．' || c === '。') return '.';
       return String.fromCharCode(c.charCodeAt(0) - 0xff10 + 0x30);
     });
-    const val = Number(normalized);
-    if (!Number.isFinite(val) || val < 0) {
-      state.showToast('0 以上の数値 (ms) を入力してください');
+    const val = normalized.length > 0 ? Number(normalized) : NaN;
+    if (!Number.isFinite(val) || val < 0 || val > 3_600_000) {
+      state.showToast('0〜3,600,000 の数値 (ms) を入力してください');
       return;
     }
     if (state.setFocusedBPMMarkerMs(val)) {
@@ -391,7 +403,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
           <button
             type="button"
             disabled={rawBpm === null}
-            onClick={() => state.commitSelectedBPMSegment(effectiveCommitBpm)}
+            onClick={() => state.commitSelectedBPMSegment({ useRounded })}
             style={{
               minHeight: btnMinH,
               padding: `${sz(4)}px ${sz(11)}px`,

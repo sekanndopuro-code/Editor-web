@@ -154,7 +154,8 @@ export const RightPanel: React.FC<{
   designHeight: number;
   compact: boolean;
   fontBoost: number;
-}> = ({ state, designHeight, compact, fontBoost }) => {
+  widthOverride?: number;
+}> = ({ state, designHeight, compact, fontBoost, widthOverride }) => {
   // EditorView.swift :: RightPanel
   const [labelAlpha, setLabelAlpha] = useState(1);
   const [labelFadeTransition, setLabelFadeTransition] = useState('none');
@@ -162,9 +163,10 @@ export const RightPanel: React.FC<{
 
   const editTopCount = state.touchUndoRedo ? 8 : 9;
   const edgeInset = RightPanelConstants.edgeInset(compact);
+  const panelWidth = widthOverride ?? state.rightPanelWidth;
   const rightPad = RightPanelConstants.rightPad(compact);
   const iconScale = RightPanelConstants.effectiveIconScale(
-    RightPanelConstants.contentWidth(state.rightPanelWidth, compact) / RightPanelConstants.width,
+    RightPanelConstants.contentWidth(panelWidth, compact) / RightPanelConstants.width,
     designHeight,
     state.editing,
     compact,
@@ -226,7 +228,7 @@ export const RightPanel: React.FC<{
       style={{
         position: 'relative',
         zIndex: 1, // EditorView.swift :: EditorView (LaneView .zIndex(-1) -> LaneView zIndex 0 below panels zIndex 1)
-        width: state.rightPanelWidth, // EditorView.swift :: RightPanel
+        width: panelWidth, // EditorView.swift :: RightPanel
         height: '100%',
         backgroundColor: 'rgba(0, 0, 0, 0.35)', // EditorView.swift :: RightPanel
         borderLeft: '1px solid rgba(255, 255, 255, 0.6)', // EditorView.swift :: RightPanel

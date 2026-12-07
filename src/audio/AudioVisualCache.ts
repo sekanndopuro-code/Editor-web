@@ -204,7 +204,8 @@ export class AudioVisualCache {
    */
   getTileImage(
     spec: SpectrogramData,
-    tileIndex: number
+    tileIndex: number,
+    minKeepCount = 0
   ): ImageBitmap | HTMLCanvasElement | null {
     const tile = spec.tiles[tileIndex];
     if (!tile) return null;
@@ -221,7 +222,7 @@ export class AudioVisualCache {
     tile.image = canvas;
     tile.imageParamsKey = wantedKey;
     tile.lastUsedSeq = ++this.tileUseSeq;
-    this.evictExcessTileImages(spec, tileIndex);
+    this.evictExcessTileImages(spec, tileIndex, minKeepCount);
     return canvas;
   }
 
@@ -235,6 +236,7 @@ export class AudioVisualCache {
     this.waveformRequested = false;
     this.waveformSeq += 1;
     this.workerRetryCount = 0;
+    this.workerDisabled = false;
     this.clearAllSpectrograms();
     this.resetWorker();
   }
@@ -350,14 +352,15 @@ export class AudioVisualCache {
     return MAX_CACHED_SPECTROGRAMS;
   }
 
-  private evictExcessTileImages(spec: SpectrogramData, keepIndex: number): void {
+  private evictExcessTileImages(spec: SpectrogramData, keepIndex: number, minKeepCount = 0): void {
+    const limit = Math.max(this.maxMaterializedTiles, minKeepCount);
     let materializedCount = 0;
     for (const tile of spec.tiles) {
       if (tile.image !== null) materializedCount += 1;
     }
-    if (materializedCount <= this.maxMaterializedTiles) return;
+    if (materializedCount <= limit) return;
 
-    while (materializedCount > this.maxMaterializedTiles) {
+    while (materializedCount > limit) {
       let oldestIdx = -1;
       let oldestSeq = Infinity;
       for (let i = 0; i < spec.tiles.length; i++) {

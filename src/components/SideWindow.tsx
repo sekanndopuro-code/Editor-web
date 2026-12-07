@@ -481,7 +481,7 @@ const BPMWindowContent: React.FC<{
         </button>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', width: '100%' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', width: '100%', touchAction: 'pan-y' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {state.chart.times.map((entry, idx) => (
             <SideListRow
@@ -569,6 +569,8 @@ const BPMWindowContent: React.FC<{
               const v = t.length > 0 ? Number(t) : NaN;
               if (b && Number.isFinite(v)) {
                 state.addOrReplaceBPM(b, v);
+                const nextIdx = state.chart.times.findIndex((t) => t.beat.equals(b));
+                if (nextIdx >= 0) setSelected(nextIdx);
               } else {
                 state.showToast('Beat か BPM の形式が不正です');
               }
@@ -609,7 +611,7 @@ const EffectWindowContent: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
       <SideTitle text="Effect list" fontBoost={fontBoost} />
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', width: '100%' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', width: '100%', touchAction: 'pan-y' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {effects.length === 0 && (
             <div

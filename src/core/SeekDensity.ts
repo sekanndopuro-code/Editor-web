@@ -25,8 +25,17 @@ export const SeekDensity = {
     return out;
   },
 
-  ratios(counts: number[]): number[] {
-    const capped = counts.map((c) => Math.min(c, this.levelCap));
+  ratios(counts: number[], spanSec?: number): number[] {
+    let cap = this.levelCap;
+    if (spanSec !== undefined && spanSec > 180 && counts.length > 0) {
+      let maxRaw = 0;
+      for (let i = 0; i < counts.length; i++) {
+        if (counts[i] > maxRaw) maxRaw = counts[i];
+      }
+      const secPerBin = spanSec / counts.length;
+      cap = Math.max(this.levelCap, Math.round(secPerBin * 12), Math.ceil(maxRaw * 0.85));
+    }
+    const capped = counts.map((c) => Math.min(c, cap));
     const peak = capped.reduce((m, v) => Math.max(m, v), 0);
     if (peak <= 0) return new Array<number>(counts.length).fill(0);
     return capped.map((v) => v / peak);

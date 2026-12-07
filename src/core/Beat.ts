@@ -131,6 +131,22 @@ export class Beat {
   }
 
   static compare(a: Beat, b: Beat): number {
+    if (
+      Math.abs(a.m) <= 50_000 &&
+      Math.abs(a.n) <= 50_000 &&
+      a.d > 0 &&
+      a.d <= 50_000 &&
+      Math.abs(b.m) <= 50_000 &&
+      Math.abs(b.n) <= 50_000 &&
+      b.d > 0 &&
+      b.d <= 50_000
+    ) {
+      const l = (a.m * a.d + a.n) * b.d;
+      const r = (b.m * b.d + b.n) * a.d;
+      if (l < r) return -1;
+      if (l > r) return 1;
+      return 0;
+    }
     const aNum = BigInt(a.m) * BigInt(a.d) + BigInt(a.n);
     const bNum = BigInt(b.m) * BigInt(b.d) + BigInt(b.n);
     const l = aNum * BigInt(b.d);

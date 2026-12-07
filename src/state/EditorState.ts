@@ -1251,7 +1251,7 @@ export class EditorState {
       this.densityRatios.length === 0
     ) {
       const counts = SeekDensity.counts(this.chart.notes, this.timeMap, this.totalSec, this.minSec);
-      this.densityRatios = SeekDensity.ratios(counts);
+      this.densityRatios = SeekDensity.ratios(counts, this.totalSec - this.minSec);
       this.densityTotal = this.totalSec;
       this.densityMin = this.minSec;
       this.densityDirty = false;
@@ -1750,7 +1750,8 @@ export class EditorState {
     // EditorState.swift :: EditorState.pushUndo()
     const snap = this.chart.cloneForSnapshot();
     this.undoStack.push(snap);
-    if (this.undoStack.length > 60) this.undoStack.shift(); // EditorState.swift :: pushUndo cap 60
+    const undoCap = this.chart.notes.length > 5000 ? 25 : 60;
+    while (this.undoStack.length > undoCap) this.undoStack.shift(); // EditorState.swift :: pushUndo cap 60 (scaled for 5k+ notes)
     this.prevRedoStack = this.redoStack;
     this.redoStack = [];
     this.undoCount = this.undoStack.length;
@@ -1905,7 +1906,26 @@ export class EditorState {
       return this.chart.notes.map((_, i) => i);
     }
     const margin = 0.05 + 40.0 / ppb;
-    return this.notesOverlapping(g.beatOf(g.H) - margin, g.beatOf(0) + margin);
+    const base = this.notesOverlapping(g.beatOf(g.H) - margin, g.beatOf(0) + margin);
+    // Keep actively dragged notes/segments visible even before NoteIndex is rebuilt on pointer release.
+    if (this.dragMode === 'moving' && this.moveTargets.length > 0) {
+      const seen = new Set(base);
+      const out = base.slice();
+      for (const t of this.moveTargets) {
+        if (t.index >= 0 && t.index < this.chart.notes.length && !seen.has(t.index)) {
+          seen.add(t.index);
+          out.push(t.index);
+        }
+      }
+      return out;
+    }
+    if (this.dragMode === 'segDrag' && this.segDragNoteID !== null) {
+      const idx = this.indexOfNote(this.segDragNoteID);
+      if (idx !== null && !base.includes(idx)) {
+        return [...base, idx];
+      }
+    }
+    return base;
   }
 
   // MARK: Save / Toast
@@ -4655,13 +4675,22 @@ export class EditorState {
     return true;
   }
 
-  commitSelectedBPMSegment(overrideBpm?: number): boolean {
+  commitSelectedBPMSegment(overrideBpmOrOpts?: number | { useRounded?: boolean }): boolean {
     const seg = this.bpmDetectActiveSegment();
     if (!seg) {
       this.showToast('測定ノーツを2つ以上置いてください');
       return false;
     }
-    const rawBpm = overrideBpm !== undefined ? overrideBpm : seg.bpm;
+    let rawBpm: number | null;
+    if (typeof overrideBpmOrOpts === 'number') {
+      rawBpm = overrideBpmOrOpts;
+    } else {
+      rawBpm = seg.bpm;
+      if (rawBpm !== null && overrideBpmOrOpts?.useRounded) {
+        const rounded = BPMDetectCalculator.roundedCandidate(rawBpm);
+        if (rounded) rawBpm = rounded.value;
+      }
+    }
     if (rawBpm === null || !Number.isFinite(rawBpm)) {
       this.showToast('この区間のBPMを計算できません (時刻差や拍数を確認してください)');
       return false;

@@ -211,8 +211,8 @@ export class SongPCM {
 
   readonly sampleRate: number;
   readonly frames: number;
-  readonly left: Float32Array;
-  readonly right: Float32Array;
+  left: Float32Array;
+  right: Float32Array;
   readonly info: string;
   audioBuffer: AudioBuffer;
   private bufferCtx: AudioContext | null;
@@ -253,6 +253,10 @@ export class SongPCM {
     buf.getChannelData(0).set(this.left);
     if (channels > 1) {
       buf.getChannelData(1).set(this.right);
+    }
+    if (this.audioBuffer !== null) {
+      this.left = buf.getChannelData(0);
+      this.right = channels > 1 ? buf.getChannelData(1) : this.left;
     }
     this.audioBuffer = buf;
     this.bufferCtx = ctx;

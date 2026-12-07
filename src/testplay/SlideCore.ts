@@ -650,6 +650,7 @@ export class SlideEngine {
   readonly notes: SlideNote[];
   score: SlideScore;
   head = 0;
+  private activeSlides: SlideNote[] = [];
   mirror = false;
   private _autoPlay = false;
 
@@ -696,6 +697,7 @@ export class SlideEngine {
             n.state = 0x1;
             n.skipped = false;
             n.cutP = this.chart.pNow(startAtMs);
+            this.activeSlides.push(n);
           }
         } else if (n.startMs < startAtMs) {
           n.state = 0x1;
@@ -703,7 +705,11 @@ export class SlideEngine {
         }
       }
     }
-    while (this.head < this.notes.length && this.notes[this.head].skipped) {
+    while (
+      this.head < this.notes.length &&
+      (this.notes[this.head].skipped ||
+        (this.notes[this.head].isSlide && (this.notes[this.head].state & 1) !== 0))
+    ) {
       this.head += 1;
     }
   }
@@ -754,6 +760,9 @@ export class SlideEngine {
     this.slots.fill(-1);
     this.idToSlot.clear();
     this.activeTouches = 0;
+    for (let i = 0; i < this.activeSlides.length; i++) {
+      if (this.activeSlides[i].slot >= 0) this.activeSlides[i].slot = -1;
+    }
     for (let i = this.head; i < this.notes.length; i++) {
       if (this.notes[i].slot >= 0) this.notes[i].slot = -1;
     }
@@ -793,6 +802,25 @@ export class SlideEngine {
 
   private headRegister(touchX: number, now: number): void {
     const nowI = this.now32(now);
+    for (let a = 0; a < this.activeSlides.length; a++) {
+      const n = this.activeSlides[a];
+      if ((n.flags & 0x401) !== 0 && (n.state & 1) !== 0) continue;
+      if ((n.state & 8) !== 0) continue;
+      const target = this.displayX(n.trajectoryX(nowI));
+      if (Math.abs(touchX - target) < n.threshold) {
+        const code = this.judgeHead(n, nowI);
+        this.emit(code, n, now);
+        let foundSlot = -1;
+        for (let s = 0; s < this.slots.length; s++) {
+          if (this.slots[s] === touchX) {
+            foundSlot = s;
+            break;
+          }
+        }
+        n.slot = foundSlot;
+        return;
+      }
+    }
     let i = this.head;
     while (i < this.notes.length) {
       const n = this.notes[i++];
@@ -823,11 +851,42 @@ export class SlideEngine {
     if (this._autoPlay) return;
     const nowI = this.now32(now);
     let active = 0;
+    for (let a = 0; a < this.activeSlides.length && active < 2; a++) {
+      const n = this.activeSlides[a];
+      if (now + 50.0 < n.endMs) active += 1;
+    }
     let j = this.head;
     while (j < this.notes.length && active < 2) {
       const n = this.notes[j++];
       if (n.startMs > now + 50.0) break;
       if (n.isSlide && now + 50.0 < n.endMs) active += 1;
+    }
+    const processSlide = (n: SlideNote) => {
+      if ((n.flags & 0x1) !== 0 || (n.state & 8) !== 0) return;
+      if (n.endMs < now && (n.state & 4) !== 0) {
+        this.emit(this.judgeRelease(n, nowI), n, now);
+        return;
+      }
+      const tx = this.displayX(n.trajectoryX(nowI));
+      let foundX = -1;
+      if (active < 2 && (n.state & 4) !== 0 && n.slot >= 0 && this.slots[n.slot] !== -1) {
+        foundX = this.slots[n.slot];
+      } else {
+        const [s, fx] = this.nearest(tx);
+        n.slot = s;
+        foundX = fx;
+      }
+      const sample = foundX < 0 ? 10000 - tx : foundX - tx;
+      const mean = Math.abs(n.pushSample(sample));
+      if (mean > n.threshold) {
+        if ((n.state & 4) !== 0) this.emit(this.judgeRelease(n, nowI), n, now);
+        n.resetSamples();
+        return;
+      }
+      this.emit(this.judgeTick(n, nowI), n, now);
+    };
+    for (let a = 0; a < this.activeSlides.length; a++) {
+      processSlide(this.activeSlides[a]);
     }
     let i = this.head;
     while (i < this.notes.length) {
@@ -835,28 +894,7 @@ export class SlideEngine {
       if (n.startMs > now) break;
       if ((n.flags & 0x1) !== 0) continue;
       if (n.isSlide) {
-        if ((n.state & 8) !== 0) continue;
-        if (n.endMs < now && (n.state & 4) !== 0) {
-          this.emit(this.judgeRelease(n, nowI), n, now);
-          continue;
-        }
-        const tx = this.displayX(n.trajectoryX(nowI));
-        let foundX = -1;
-        if (active < 2 && (n.state & 4) !== 0 && n.slot >= 0 && this.slots[n.slot] !== -1) {
-          foundX = this.slots[n.slot];
-        } else {
-          const [s, fx] = this.nearest(tx);
-          n.slot = s;
-          foundX = fx;
-        }
-        const sample = foundX < 0 ? 10000 - tx : foundX - tx;
-        const mean = Math.abs(n.pushSample(sample));
-        if (mean > n.threshold) {
-          if ((n.state & 4) !== 0) this.emit(this.judgeRelease(n, nowI), n, now);
-          n.resetSamples();
-          continue;
-        }
-        this.emit(this.judgeTick(n, nowI), n, now);
+        processSlide(n);
       } else if (n.isType4 && (n.state & 1) === 0) {
         if (nowI >= n.startMs) {
           const [, fx] = this.nearest(this.displayX(n.x));
@@ -998,9 +1036,18 @@ export class SlideEngine {
       }
       this.follow(now);
     }
+    for (let a = this.activeSlides.length - 1; a >= 0; a--) {
+      const s = this.activeSlides[a];
+      if ((s.state & 8) !== 0 || (s.endMs < now && (s.state & 4) === 0)) {
+        this.activeSlides.splice(a, 1);
+      }
+    }
     while (this.head < this.notes.length) {
       const n = this.notes[this.head];
-      if ((n.state & 1) !== 0 && (!n.isSlide || n.endMs < now)) {
+      if ((n.state & 1) !== 0) {
+        if (n.isSlide && (n.state & 8) === 0 && (n.endMs >= now || (n.state & 4) !== 0)) {
+          this.activeSlides.push(n);
+        }
         this.head += 1;
       } else {
         break;
@@ -1010,25 +1057,31 @@ export class SlideEngine {
 
   private updateAutoPlay(now: number): void {
     const nowI = this.now32(now);
+    const stepAutoSlide = (n: SlideNote) => {
+      if ((n.state & 8) !== 0) return;
+      if ((n.state & 1) === 0) {
+        this.emit(this.judgeHead(n, n.startMs), n, n.startMs);
+      }
+      while ((n.state & 8) === 0) {
+        const tickNow = (n.state & 4) !== 0 ? Math.min(nowI, n.nextTick) : nowI;
+        const code = this.judgeTick(n, tickNow);
+        this.emit(code, n, tickNow);
+        if (code === NO_CODE) break;
+      }
+      if ((n.state & 8) === 0 && n.endMs <= nowI) {
+        this.emit(this.judgeTick(n, nowI), n, now);
+      }
+    };
+    for (let a = 0; a < this.activeSlides.length; a++) {
+      stepAutoSlide(this.activeSlides[a]);
+    }
     let i = this.head;
     while (i < this.notes.length) {
       const n = this.notes[i];
       if (n.startMs > nowI) break;
       i += 1;
       if (n.isSlide) {
-        if ((n.state & 8) !== 0) continue;
-        if ((n.state & 1) === 0) {
-          this.emit(this.judgeHead(n, n.startMs), n, n.startMs);
-        }
-        while ((n.state & 8) === 0) {
-          const tickNow = (n.state & 4) !== 0 ? Math.min(nowI, n.nextTick) : nowI;
-          const code = this.judgeTick(n, tickNow);
-          this.emit(code, n, tickNow);
-          if (code === NO_CODE) break;
-        }
-        if ((n.state & 8) === 0 && n.endMs <= nowI) {
-          this.emit(this.judgeTick(n, nowI), n, now);
-        }
+        stepAutoSlide(n);
       } else if ((n.state & 1) === 0) {
         this.emit(this.judgeHead(n, n.startMs), n, n.startMs);
       }

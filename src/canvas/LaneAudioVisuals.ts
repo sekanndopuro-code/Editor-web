@@ -144,7 +144,7 @@ function drawSpectrogramSegments(
       const tileSpan = tile.t1 - tile.t0;
       if (!(tileSpan > 1e-9)) continue;
 
-      const img = cache.getTileImage(spec, ti);
+      const img = cache.getTileImage(spec, ti, lastTile - firstTile + 1);
       if (!img) continue;
 
       // Tile image top (row 0) = tile.t1, bottom (row H) = tile.t0

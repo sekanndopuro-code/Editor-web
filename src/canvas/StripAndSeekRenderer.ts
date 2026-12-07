@@ -241,6 +241,8 @@ export const StripRenderer = {
 
 export const SeekRenderer = {
   regionScale: 821.3 / 820.0, // Renderers.swift :: SeekRenderer.regionScale
+  touchTopPad: 12,
+  touchBottomPad: 22,
   showViewWindow: false, // Renderers.swift :: SeekRenderer.showViewWindow
   barColor: SwiftColors.seekBar, // Renderers.swift :: SeekRenderer.barColor
   barMaxW: 67.4, // Renderers.swift :: SeekRenderer.barMaxW
@@ -283,8 +285,10 @@ export const SeekRenderer = {
 
     const minSec = state.minSec;
     const span = Math.max(1.0, state.totalSec - minSec);
-    const regionH = H * this.regionScale;
-    const yOf = (sec: number) => regionH - ((sec - minSec) / span) * regionH;
+    const regionTop = this.touchTopPad;
+    const regionBottom = Math.max(regionTop + 1, H - this.touchBottomPad);
+    const regionH = regionBottom - regionTop;
+    const yOf = (sec: number) => regionBottom - ((sec - minSec) / span) * regionH;
     const x0 = ox + sideW;
     const right = W - 0.5; // Renderers.swift :: SeekRenderer.draw
     const underSide: { x: number; y: number; w: number; h: number }[] = [];
@@ -306,7 +310,7 @@ export const SeekRenderer = {
         const r = ratios[j];
         if (r <= 0) continue;
         const len = this.barMaxW * r;
-        const yy = (n - 1 - j) * pitch + pitch * this.barTopRatio;
+        const yy = regionTop + (n - 1 - j) * pitch + pitch * this.barTopRatio;
         const rx = right - len;
         const rh = pitch * this.barHeightRatio;
         ctx.fillRect(rx, yy, len, rh);

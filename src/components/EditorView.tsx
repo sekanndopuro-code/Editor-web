@@ -439,7 +439,9 @@ const StripView: React.FC<{
   designScale: number;
   compact: boolean;
   fontBoost: number;
-}> = ({ state, designHeight, designScale, compact, fontBoost }) => {
+  widthOverride?: number;
+}> = ({ state, designHeight, designScale, compact, fontBoost, widthOverride }) => {
+  const stripWidth = widthOverride ?? state.stripWidth;
   const dragRef = useRef<{ pointerId: number; startY: number; origin: number; scrollBeats: number } | null>(null);
   const stripElRef = useRef<HTMLDivElement | null>(null);
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
@@ -519,10 +521,15 @@ const StripView: React.FC<{
           dragRef.current = null;
         }
       }}
+      onLostPointerCapture={(e) => {
+        if (dragRef.current?.pointerId === e.pointerId) {
+          dragRef.current = null;
+        }
+      }}
       style={{
         position: 'relative',
         zIndex: 1, // EditorView.swift :: EditorView (above LaneView)
-        width: state.stripWidth,
+        width: stripWidth,
         height: designHeight,
         overflow: 'hidden',
         flexShrink: 0,
@@ -531,7 +538,7 @@ const StripView: React.FC<{
     >
       <FrameCanvas
         state={state}
-        width={state.stripWidth}
+        width={stripWidth}
         height={designHeight}
         designScale={designScale}
         paintKey={() => {
@@ -616,6 +623,7 @@ const SeekPanel: React.FC<{
   const [pressed, setPressed] = useState(false);
   const seekDivRef = useRef<HTMLDivElement | null>(null);
   const seekPointerIdRef = useRef<number | null>(null);
+  const playPointerIdRef = useRef<number | null>(null);
 
   const H = designHeight;
   const btnH = Math.min(H / 5, Math.max(60, H - 340)); // EditorView.swift :: SeekPanel
@@ -634,7 +642,9 @@ const SeekPanel: React.FC<{
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const localY = (clientY - rect.top) / designScale;
-    const f = 1.0 - localY / Math.max(1, H * SeekRenderer.regionScale); // EditorView.swift :: SeekView
+    const regionTop = SeekRenderer.touchTopPad;
+    const regionBottom = Math.max(regionTop + 1, H - SeekRenderer.touchBottomPad);
+    const f = 1.0 - (localY - regionTop) / (regionBottom - regionTop); // Aligned with SeekRenderer.yOf
     state.seek(f);
   };
 
@@ -683,6 +693,13 @@ const SeekPanel: React.FC<{
             }
           }}
           onPointerCancel={(e) => {
+            if (seekPointerIdRef.current === e.pointerId) {
+              seekPointerIdRef.current = null;
+              setSeeking(false);
+              state.seekEnd();
+            }
+          }}
+          onLostPointerCapture={(e) => {
             if (seekPointerIdRef.current === e.pointerId) {
               seekPointerIdRef.current = null;
               setSeeking(false);
@@ -745,15 +762,24 @@ const SeekPanel: React.FC<{
       <div
         onPointerDown={(e) => {
           if (seeking) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
           e.stopPropagation();
-          if (!pressed) {
+          if (playPointerIdRef.current === null) {
+            playPointerIdRef.current = e.pointerId;
             setPressed(true);
             state.togglePlay();
           }
-          e.currentTarget.setPointerCapture(e.pointerId);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore Safari pointer capture edge cases
+          }
         }}
         onPointerUp={(e) => {
-          setPressed(false);
+          if (playPointerIdRef.current === e.pointerId) {
+            playPointerIdRef.current = null;
+            setPressed(false);
+          }
           state.nudgeAudioFromGesture();
           try {
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -766,7 +792,18 @@ const SeekPanel: React.FC<{
         onClick={() => {
           state.nudgeAudioFromGesture();
         }}
-        onPointerCancel={() => setPressed(false)}
+        onPointerCancel={(e) => {
+          if (playPointerIdRef.current === e.pointerId) {
+            playPointerIdRef.current = null;
+            setPressed(false);
+          }
+        }}
+        onLostPointerCapture={(e) => {
+          if (playPointerIdRef.current === e.pointerId) {
+            playPointerIdRef.current = null;
+            setPressed(false);
+          }
+        }}
         style={{
           position: 'absolute',
           left: 0,
@@ -897,6 +934,12 @@ const LaneWidthSlider: React.FC<{
           state.widthSliderEnded();
         }
       }}
+      onLostPointerCapture={(e) => {
+        if (grabRef.current?.pointerId === e.pointerId) {
+          grabRef.current = null;
+          state.widthSliderEnded();
+        }
+      }}
       style={{
         position: 'absolute',
         left: 0,
@@ -996,6 +1039,46 @@ const LaneView: React.FC<{
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
   useSuppressSafariLoupe(hitSurfaceRef);
+
+  const resetAllLanePointers = () => {
+    if (pointerStateRef.current.session === 'tool') {
+      state.cancelLaneTouch();
+    }
+    state.holdCancel();
+    activePointersRef.current.clear();
+    pinchRef.current = null;
+    panBlockedRef.current = false;
+    pointerStateRef.current = {
+      pointerId: null,
+      session: 'idle',
+      startX: 0,
+      startY: 0,
+      scrollOrigin: null,
+    };
+    multiTapRef.current.maxCount = 0;
+    multiTapRef.current.eligible = false;
+    multiTapRef.current.origins.clear();
+  };
+
+  useEffect(() => {
+    if (state.testLaunch !== null) {
+      resetAllLanePointers();
+    }
+  }, [state.testLaunch]);
+
+  useEffect(() => {
+    const onBlurOrHide = () => {
+      if (document.hidden || !document.hasFocus()) {
+        resetAllLanePointers();
+      }
+    };
+    window.addEventListener('blur', resetAllLanePointers);
+    document.addEventListener('visibilitychange', onBlurOrHide);
+    return () => {
+      window.removeEventListener('blur', resetAllLanePointers);
+      document.removeEventListener('visibilitychange', onBlurOrHide);
+    };
+  }, [state]);
 
   const toLocalPt = (clientX: number, clientY: number) => {
     const el = laneRef.current;
@@ -1313,6 +1396,7 @@ const LaneView: React.FC<{
         }}
         onPointerUp={(e) => endActivePointer(e, false)}
         onPointerCancel={(e) => endActivePointer(e, true)}
+        onLostPointerCapture={(e) => endActivePointer(e, true)}
         style={{
           position: 'absolute',
           inset: 0,
@@ -1543,6 +1627,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   // Keyboard shortcuts: Space (play/pause), Cmd/Ctrl+Z (undo), Cmd/Ctrl+Shift+Z (redo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (state.testLaunch !== null) return;
       if (state.pluginDialog) {
         if (e.key === 'Escape' || (e.key === 'Enter' && state.pluginDialog.kind === 'message')) {
           e.preventDefault();
@@ -1600,11 +1685,25 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     }
   }, [state, compact]);
 
-  const stripW = state.stripWidth;
+  let stripW = state.stripWidth;
   const seekTotalW = SeekPanelConstants.totalWidth;
-  const advW = animAdvW;
-  const rightW = state.rightPanelWidth;
-  const laneW = Math.max(10, designW - stripW - seekTotalW - advW - rightW);
+  let advW = animAdvW;
+  let rightW = state.rightPanelWidth;
+  const minLaneW = 10;
+  const maxPanelsW = Math.max(0, designW - seekTotalW - minLaneW);
+  const totalPanelsW = stripW + advW + rightW;
+  if (totalPanelsW > maxPanelsW) {
+    let excess = totalPanelsW - maxPanelsW;
+    const cutAdv = Math.min(advW, excess);
+    advW -= cutAdv;
+    excess -= cutAdv;
+    if (excess > 0 && stripW + rightW > 0) {
+      const ratio = Math.max(0, (stripW + rightW - excess) / (stripW + rightW));
+      stripW = Math.floor(stripW * ratio);
+      rightW = Math.floor(rightW * ratio);
+    }
+  }
+  const laneW = Math.max(minLaneW, designW - stripW - seekTotalW - advW - rightW);
 
   const maxPopupRoomW = Math.max(200, designW - rightW - RightPanelConstants.sideGap - 12);
   const reviewPopupWidth = Math.min(compact ? 320 : 264, maxPopupRoomW);
@@ -1630,7 +1729,8 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         room = designH - RightPanelConstants.popupBottomInset - 4;
         break;
       case 'more': {
-        base = MORE_ROW_HEIGHT * MORE_ROW_COUNT + MORE_PAD * 2;
+        const moreRows = state.bpmDetectMode ? 3 : MORE_ROW_COUNT;
+        base = MORE_ROW_HEIGHT * moreRows + MORE_PAD * 2;
         room = designH - 8;
         const maxWidthScale = Math.max(1, maxPopupRoomW / morePopupWidth);
         return Math.max(1, Math.min(want, room / base, maxWidthScale));
@@ -1651,6 +1751,19 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   };
 
   const moreMenuTop = (scale: number): number => {
+    if (state.bpmDetectMode) {
+      const iconScale = RightPanelConstants.effectiveIconScale(
+        RightPanelConstants.contentWidth(rightW, compact) / RightPanelConstants.width,
+        designH,
+        false,
+        compact
+      );
+      const pitch = RightPanelConstants.pitch(designH, false, compact, iconScale);
+      const centerY = RightPanelConstants.edgeInset(compact) + pitch * 3.5;
+      const top = centerY - MORE_TOP_ABOVE_BUTTON;
+      const menuH = (MORE_ROW_HEIGHT * 3 + MORE_PAD * 2) * scale;
+      return Math.max(4, Math.min(top, designH - menuH - 4));
+    }
     const editTopCount = state.touchUndoRedo ? 8 : 9;
     const iconScale = RightPanelConstants.effectiveIconScale(
       RightPanelConstants.contentWidth(rightW, compact) / RightPanelConstants.width,
@@ -1842,6 +1955,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
             designScale={s}
             compact={compact}
             fontBoost={fontBoost}
+            widthOverride={stripW}
           />
           <SeekPanel state={state} designHeight={designH} designScale={s} />
           <AdvPanel state={state} width={advW} designHeight={designH} />
@@ -1858,6 +1972,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
             designHeight={designH}
             compact={compact}
             fontBoost={fontBoost}
+            widthOverride={rightW}
           />
         </div>
 

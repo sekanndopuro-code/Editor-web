@@ -1090,9 +1090,18 @@ export class EditorState {
     return this._tool;
   }
 
+  private flushActiveDragAndWidth(): void {
+    if (this.dragMode === 'moving') this.finishMove();
+    if (this.dragMode === 'segDrag') this.finishSegDrag();
+    this.resetDragState();
+    this.touchPreSelection = null;
+    this.widthSliderEnded();
+  }
+
   set tool(next: EditTool) {
     const prev = this._tool;
     if (next === prev) return;
+    this.flushActiveDragAndWidth();
     if (prev === 'plugin' && next !== 'plugin') this.stopInteractivePlugin(); // EditorState.swift :: tool didSet
     this._tool = next;
     this.ghost = null;
@@ -1333,6 +1342,7 @@ export class EditorState {
 
   play(): void {
     if (this.isPlaying) return; // EditorState.swift :: EditorState.play()
+    this.flushActiveDragAndWidth();
     this.popup = 'none';
     unlockAudioContext();
     KeySound.shared.prepare();
@@ -1599,7 +1609,7 @@ export class EditorState {
       return;
     }
     this.zoomLevel = Math.min(EditorState.zoomCount - 1, Math.floor(this.zoomLevel) + 1);
-    this.emitFrame();
+    this.emitUI();
   }
 
   zoomOut(): void {
@@ -1610,7 +1620,7 @@ export class EditorState {
       return;
     }
     this.zoomLevel = Math.max(0, Math.ceil(this.zoomLevel) - 1);
-    this.emitFrame();
+    this.emitUI();
   }
 
   pinchZoom(startVisibleBeats: number, scale: number): void {
@@ -1621,8 +1631,13 @@ export class EditorState {
       this.emitUI();
       return;
     }
+    const prevLabel = this.zoomLabel;
     this.zoomLevel = EditorState.levelForVisibleBeats(startVisibleBeats / scale);
-    this.emitFrame();
+    if (this.zoomLabel !== prevLabel) {
+      this.emitUI();
+    } else {
+      this.emitFrame();
+    }
   }
 
   setSpeed(v: number): void {
@@ -1727,13 +1742,23 @@ export class EditorState {
 
   leaveEdit(): void {
     // EditorState+FX.swift :: EditorState.leaveEdit()
+    this.flushActiveDragAndWidth();
     this.stopPlugin();
     this.stopInteractivePlugin();
     this.advOpen = false;
     this.editing = false;
     this._tool = 'unselected';
     this.slideDraft = null;
+    this.resetDragState();
+    this.moveTargets = [];
+    this.segDragNoteID = null;
+    this.segDragOrig = null;
+    this.segDragUndoPushed = false;
+    this.widthTargets = [];
+    this.widthUndoPushed = false;
+    this.touchPreSelection = null;
     this.selectedIDs = new Set();
+    this.orderIDs = [];
     this.lassoPoints = [];
     this.rangeStart = null;
     this.rangeEnd = null;
@@ -1789,6 +1814,11 @@ export class EditorState {
       return;
     }
     if (this.guardPluginEditing()) return;
+    if (this.slideDraft !== null && this.slideDraftIndex() === null) {
+      this.slideDraft = null;
+      this.emitUI();
+      return;
+    }
     const s = this.undoStack.pop();
     if (!s) return;
     this.prevRedoStack = null;
@@ -1800,6 +1830,10 @@ export class EditorState {
     this.undoCount = this.undoStack.length;
     this.redoCount = this.redoStack.length;
     this.chartChanged();
+    if (this.slideDraft !== null && this.slideDraftIndex() === null) {
+      this.slideDraft = null;
+      this.emitUI();
+    }
   }
 
   redo(): void {

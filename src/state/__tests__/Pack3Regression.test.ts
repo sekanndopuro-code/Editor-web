@@ -9,13 +9,13 @@ describe('Pack 3 spatial query & audio recovery regression checks', () => {
     for (let i = 0; i < 15000; i++) {
       if (i % 5 === 0) {
         rawNotes.push({
-          beat: [i, 0, 4],
+          beat: [Math.floor(i / 4), i % 4, 4],
           x: 100,
           w: 40,
           seg: [{ beat: [1, 0, 2], x: 40 }],
         });
       } else {
-        rawNotes.push({ beat: [i, 0, 4], x: 140, w: 32 });
+        rawNotes.push({ beat: [Math.floor(i / 4), i % 4, 4], x: 140, w: 32 });
       }
     }
     const chart = ChartData.parse(

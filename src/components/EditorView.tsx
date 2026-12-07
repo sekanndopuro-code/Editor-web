@@ -1093,6 +1093,9 @@ const LaneView: React.FC<{
   };
 
   const endActivePointer = (e: React.PointerEvent<HTMLDivElement>, isCancel = false) => {
+    if (!activePointersRef.current.has(e.pointerId) && pointerStateRef.current.pointerId !== e.pointerId) {
+      return;
+    }
     const mt = multiTapRef.current;
     if (isCancel) {
       mt.eligible = false;

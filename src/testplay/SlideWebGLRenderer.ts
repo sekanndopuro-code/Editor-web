@@ -447,5 +447,10 @@ export class SlideWebGLRenderer {
     this.bgTex = null;
     this.atlasImageRef = null;
     this.bgImageRef = null;
+    try {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Ignore loseContext errors
+    }
   }
 }

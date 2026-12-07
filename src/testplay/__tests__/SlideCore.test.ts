@@ -93,4 +93,46 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     expect(shouldCoalesceHitFX(120, 1.0, 120 + HIT_FX_COALESCE_X + 1, 1.0)).toBe(false);
     expect(shouldCoalesceHitFX(120, 1.0, 120, 1.0 + HIT_FX_COALESCE_SEC)).toBe(false);
   });
+
+  it('emits final slide tick when nextTick coincides with endMs', () => {
+    const chart = new EditorState().chart;
+    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 120 }];
+    // 200ms slide: startMs=1000, endMs=1200 -> ticks at 1100 and 1200
+    chart.notes = [
+      {
+        id: 10,
+        beat: new Beat(2, 0, 1),
+        x: 128,
+        w: 50,
+        type: 0,
+        segs: [{ beat: new Beat(0, 2, 5), x: 0 }],
+        extra: {},
+      },
+    ];
+    const playable = buildPlayableSlideChart(chart)!;
+    const eng = new SlideEngine(playable.slide, 2, null);
+    eng.setAutoPlay(true);
+    let ticks = 0;
+    eng.onJudge = (ev) => {
+      if (ev.kind === 'tick') ticks += 1;
+    };
+    for (let ms = 900; ms <= 1300; ms += 10) {
+      eng.update(ms);
+    }
+    expect(ticks).toBe(2);
+    expect(eng.notes[0].state & 8).toBe(8);
+    expect(eng.notes[0].state & 4).toBe(0);
+  });
+
+  it('flags hasNonMonotonePStart when negative scroll/jump reverses note order', () => {
+    const chart = new EditorState().chart;
+    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 120 }];
+    chart.effects = [{ beat: new Beat(2, 0, 1), kind: 'scroll', value: -1, extra: {} }];
+    chart.notes = [
+      { id: 1, beat: new Beat(1, 0, 1), x: 100, w: 50, type: 0, segs: [], extra: {} },
+      { id: 2, beat: new Beat(4, 0, 1), x: 140, w: 50, type: 0, segs: [], extra: {} },
+    ];
+    const playable = buildPlayableSlideChart(chart)!;
+    expect(playable.slide.hasNonMonotonePStart).toBe(true);
+  });
 });

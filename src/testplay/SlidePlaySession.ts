@@ -287,7 +287,8 @@ export class SlidePlaySession {
     y: number,
     width: number,
     nowMs: number,
-    wallSec: number
+    wallSec: number,
+    runFollow = true
   ): void {
     this.lastWallSec = wallSec;
     if (this.touchEffect) {
@@ -319,7 +320,7 @@ export class SlidePlaySession {
     if (phase === 0) {
       this.engine.touchBegan(id, x, nowMs);
     } else if (phase === 1) {
-      this.engine.touchMoved(id, x, nowMs);
+      this.engine.touchMoved(id, x, nowMs, runFollow);
     } else {
       this.engine.touchEnded(id, x, nowMs);
     }
@@ -447,7 +448,11 @@ export class SlidePlaySession {
     while (i < notes.length) {
       const note = notes[i];
       const dist = note.pStart - pNow;
-      if (!(note.startMs <= nowMs + 170 || dist <= spawn)) break;
+      if (!(note.startMs <= nowMs + 170 || dist <= spawn)) {
+        if (!this.engine.chart.hasNonMonotonePStart) break;
+        i += 1;
+        continue;
+      }
       i += 1;
       if (note.skipped) {
         if (i - 1 === this.drawHead) this.drawHead += 1;

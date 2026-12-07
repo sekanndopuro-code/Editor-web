@@ -70,7 +70,8 @@ export type TestPlayWorkerOutMsg =
   | { type: 'ready' }
   | { type: 'initError'; message: string }
   | { type: 'hitSound' }
-  | { type: 'finished'; summary: SlideFinishSummary };
+  | { type: 'finished'; summary: SlideFinishSummary }
+  | { type: 'disposed' };
 
 const ATLAS_FRAMES: Record<string, AtlasFrame> = Object.fromEntries(
   Object.entries(atlasMeta.frames).map(([k, [x, y, w, h]]) => [k, { x, y, w, h }])
@@ -297,7 +298,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
       const moves = msg.moves;
       for (let i = 0; i < moves.length; i++) {
         const m = moves[i];
-        session?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wallSec);
+        session?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wallSec, i === moves.length - 1);
       }
       if (rafId === 0) requestFrame();
       break;
@@ -315,6 +316,11 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
 
     case 'dispose':
       cleanup();
+      try {
+        (self as unknown as { postMessage(m: TestPlayWorkerOutMsg): void }).postMessage({ type: 'disposed' });
+      } catch {
+        // ignore
+      }
       break;
   }
 };

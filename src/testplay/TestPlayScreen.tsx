@@ -168,6 +168,7 @@ const TestPlayScreen: React.FC<{
   const loadingRef = useRef(loading);
   loadingRef.current = loading;
   const pausedRef = useRef(paused);
+  const activeIdsRef = useRef<Map<number, string>>(new Map());
   pausedRef.current = paused;
   const pauseMenuHiddenRef = useRef(pauseMenuHidden);
   pauseMenuHiddenRef.current = pauseMenuHidden;
@@ -374,6 +375,7 @@ const TestPlayScreen: React.FC<{
     runningRef.current = false;
     launch.audio?.halt();
     KeySound.shared.cancelScheduled();
+    activeIdsRef.current.clear();
     postToWorker({ type: 'releaseTouches' });
     fallbackSessionRef.current?.releaseTouches();
     syncWorkerClock(false, curSec);
@@ -779,13 +781,31 @@ const TestPlayScreen: React.FC<{
       KeySound.shared.cancelScheduled();
 
       if (workerRef.current) {
-        try {
-          workerRef.current.postMessage({ type: 'dispose' } satisfies TestPlayWorkerInMsg);
-        } catch {
-          // ignore
-        }
-        workerRef.current.terminate();
+        const w = workerRef.current;
         workerRef.current = null;
+        let terminated = false;
+        const finishTerm = () => {
+          if (terminated) return;
+          terminated = true;
+          try {
+            w.terminate();
+          } catch {
+            // ignore
+          }
+        };
+        const timer = window.setTimeout(finishTerm, 150);
+        w.onmessage = (ev: MessageEvent<TestPlayWorkerOutMsg>) => {
+          if (ev.data?.type === 'disposed') {
+            window.clearTimeout(timer);
+            finishTerm();
+          }
+        };
+        try {
+          w.postMessage({ type: 'dispose' } satisfies TestPlayWorkerInMsg);
+        } catch {
+          window.clearTimeout(timer);
+          finishTerm();
+        }
       }
       if (fallbackRafRef.current !== 0) {
         cancelAnimationFrame(fallbackRafRef.current);
@@ -805,7 +825,8 @@ const TestPlayScreen: React.FC<{
     if (!target) return;
 
     const safari = isSafariWebKit();
-    const activeIds = new Map<number, string>(); // pointerId -> pointerType
+    const activeIds = activeIdsRef.current; // pointerId -> pointerType
+    activeIds.clear();
 
     const clampCoord = (v: number, max: number): number => (v < 0 ? 0 : v > max ? max : v);
 
@@ -892,7 +913,7 @@ const TestPlayScreen: React.FC<{
           const fb = fallbackSessionRef.current;
           for (let i = 0; i < moves.length; i++) {
             const m = moves[i];
-            fb?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall);
+            fb?.handlePointer(1, m.id, m.x, m.y, m.width, m.nowMs, wall, i === moves.length - 1);
           }
         }
         return;
@@ -908,6 +929,7 @@ const TestPlayScreen: React.FC<{
 
     const onPointerEnd = (e: PointerEvent) => {
       if (!activeIds.delete(e.pointerId)) return;
+      if (pausedRef.current) return;
       const rect = canvasRectRef.current;
       dispatchImmediate(
         2,

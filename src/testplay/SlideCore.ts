@@ -272,6 +272,7 @@ export class SlideChart {
   readonly carriers: SlideCarrier[];
   readonly baseRate: number;
   readonly lengthMs: number;
+  readonly hasNonMonotonePStart: boolean;
 
   static create(raw: SlideRawChart): SlideChart | null {
     if (raw.times.length === 0) return null;
@@ -483,8 +484,12 @@ export class SlideChart {
 
     // Precompute P_start / P_end / segP
     const basePlaneScale = 1080.0 / 632.5;
+    let nonMonoPStart = false;
+    let prevPStart = -Infinity;
     for (const n of this.notes) {
       n.pStart = this.pStatic(n.startMs);
+      if (n.pStart < prevPStart - 1e-6) nonMonoPStart = true;
+      prevPStart = n.pStart;
       n.pEnd = this.pStatic(n.endMs);
       let prev = n.pStart;
       const ps: number[] = [];
@@ -516,6 +521,7 @@ export class SlideChart {
       n.judgedSeg = judged;
       n.hasDecor = decor;
     }
+    this.hasNonMonotonePStart = nonMonoPStart;
   }
 
   pStatic(t: number): number {
@@ -958,10 +964,12 @@ export class SlideEngine {
     if (!n.isSlide) return NO_CODE;
     if ((n.state & 1) === 0) n.state |= 1;
     if ((n.state & 8) !== 0) return NO_CODE;
-    if (n.endMs <= now) n.state = (n.state & ~4) | 8;
+    const ended = n.endMs <= now;
+    const wasHolding = (n.state & 4) !== 0;
+    if (ended) n.state = (n.state & ~4) | 8;
     let nt: number;
-    if ((n.state & 4) === 0) {
-      n.state |= 4;
+    if (!wasHolding) {
+      if (!ended) n.state |= 4;
       nt = Math.max(n.startMs, now) + 100;
       n.nextTick = nt;
     } else {

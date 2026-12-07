@@ -96,8 +96,8 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
 
   it('emits final slide tick when nextTick coincides with endMs', () => {
     const chart = new EditorState().chart;
-    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 120 }];
-    // 200ms slide: startMs=1000, endMs=1200 -> ticks at 1100 and 1200
+    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 150 }]; // 400ms/beat
+    // Exact 200ms slide (1/2 beat = 144/288): startMs=800, endMs=1000 -> ticks at 900 and 1000
     chart.notes = [
       {
         id: 10,
@@ -105,7 +105,7 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
         x: 128,
         w: 50,
         type: 0,
-        segs: [{ beat: new Beat(0, 2, 5), x: 0 }],
+        segs: [{ beat: new Beat(0, 1, 2), x: 0 }],
         extra: {},
       },
     ];
@@ -116,7 +116,7 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     eng.onJudge = (ev) => {
       if (ev.kind === 'tick') ticks += 1;
     };
-    for (let ms = 900; ms <= 1300; ms += 10) {
+    for (let ms = 750; ms <= 1100; ms += 10) {
       eng.update(ms);
     }
     expect(ticks).toBe(2);

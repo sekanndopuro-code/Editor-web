@@ -260,7 +260,8 @@ const TestPlayScreen: React.FC<{
       if (audio.launchSeq !== lastAudioLaunchSeqRef.current) {
         lastAudioLaunchSeqRef.current = audio.launchSeq;
         KeySound.shared.cancelScheduled();
-        autoKeyDoneRef.current = audio.anchorChartSec - 0.000001;
+        const curChart = audio.chartTimeAtCtx(audio.currentAudioTime);
+        autoKeyDoneRef.current = Math.max(audio.anchorChartSec - 0.000001, curChart);
       }
       const nowCtx = audio.currentAudioTime;
       const horizon = audio.chartTimeAtCtx(nowCtx + AUTO_SE_LOOKAHEAD_SEC);

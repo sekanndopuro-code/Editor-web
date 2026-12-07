@@ -1457,7 +1457,8 @@ export class EditorState {
       if (eng.launchSeq !== this.lastAudioLaunchSeq) {
         this.lastAudioLaunchSeq = eng.launchSeq;
         KeySound.shared.cancelScheduled();
-        this.keyDone = eng.anchorChartSec - 0.000001;
+        const curChart = eng.chartTimeAtCtx(eng.currentAudioTime);
+        this.keyDone = Math.max(eng.anchorChartSec - 0.000001, curChart);
       }
       const nowCtx = eng.currentAudioTime;
       const horizon = eng.chartTimeAtCtx(nowCtx + EditorState.keyLookahead);
@@ -3220,7 +3221,16 @@ export class EditorState {
     const ids = new Set(this.selectedIDs);
     let found = 0;
     let added = 0;
-    for (const n of this.chart.notes) {
+    const ppb = g.ppb;
+    const candidates =
+      Number.isFinite(ppb) && ppb > 0
+        ? this.notesOverlapping(
+            g.beatOf(maxY) - (64.0 / ppb + 0.05),
+            g.beatOf(minY) + (64.0 / ppb + 0.05)
+          )
+        : this.chart.notes.map((_, idx) => idx);
+    for (const idx of candidates) {
+      const n = this.chart.notes[idx];
       const yHead =
         g.py(n.beat.value) - (isSlideNote(n) ? 0 : NoteHeightConstants.lift(isWipeNote(n), g.noteScale));
       let hit = inside({ x: g.px(n.x), y: yHead });
@@ -3271,6 +3281,15 @@ export class EditorState {
     this.pushUndo();
     this.chart.notes.push(n);
     this.chartChanged();
+  }
+
+  private tapCandidateIndices(p: Point2D, g: LaneGeo, extraPx = 0): number[] | null {
+    const ppb = g.ppb;
+    if (!Number.isFinite(ppb) || ppb <= 0) return null;
+    const b = g.beatOf(p.y);
+    const compactExtra = this.compactLayout ? 16.0 : 0;
+    const m = (32.0 + BAR_LIFT + compactExtra + (g.noteScale - 1) * 20.0 + extraPx) / ppb;
+    return this.notesOverlapping(b - m, b + m);
   }
 
   hitNote(p: Point2D, g: LaneGeo): number | null {
@@ -3391,7 +3410,8 @@ export class EditorState {
 
   selectNotes(lo: Beat, hi: Beat): void {
     const ids = new Set<NoteID>();
-    for (const n of this.chart.notes) {
+    for (const i of this.notesOverlapping(lo.value - 1e-9, hi.value + 1e-9)) {
+      const n = this.chart.notes[i];
       if (!n.beat.lessThan(lo) && !n.beat.greaterThan(hi)) ids.add(n.id);
     }
     this.selectedIDs = ids;
@@ -3669,7 +3689,10 @@ export class EditorState {
       this.deselectModifySlide();
       return;
     }
-    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+    const list = this.tapCandidateIndices(p, g);
+    const count = list ? list.length : this.chart.notes.length;
+    for (let k = count - 1; k >= 0; k--) {
+      const i = list ? list[k] : k;
       const n = this.chart.notes[i];
       if (isSlideNote(n) && n.id !== this.modifySlideID && this.noteHit(n, p, g)) {
         this.selectModifySlide(n.id);
@@ -3716,7 +3739,10 @@ export class EditorState {
   }
 
   private hitOtherSlide(p: Point2D, g: LaneGeo, excludeID: NoteID | null): NoteID | null {
-    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+    const list = this.tapCandidateIndices(p, g);
+    const count = list ? list.length : this.chart.notes.length;
+    for (let k = count - 1; k >= 0; k--) {
+      const i = list ? list[k] : k;
       const n = this.chart.notes[i];
       if (isSlideNote(n) && n.id !== excludeID && this.noteHit(n, p, g)) {
         return n.id;
@@ -3822,7 +3848,10 @@ export class EditorState {
     const reach = this.compactLayout ? 38 : 26; // EditorState+Tools.swift :: hitSegAny reach 26pt
     let best: [number, number] | null = null;
     let bestScore = Infinity;
-    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+    const list = this.tapCandidateIndices(p, g, reach);
+    const count = list ? list.length : this.chart.notes.length;
+    for (let k = count - 1; k >= 0; k--) {
+      const i = list ? list[k] : k;
       const n = this.chart.notes[i];
       if (!isSlideNote(n)) continue;
       const bonus = n.id === this.modifySlideID ? 3 : 0; // EditorState+Tools.swift :: hitSegAny bonus 3
@@ -4211,7 +4240,10 @@ export class EditorState {
   orderTap(p: Point2D, g: LaneGeo): void {
     // EditorState+Plugins.swift :: orderTap(at:g:)
     let hitAny = false;
-    for (let i = this.chart.notes.length - 1; i >= 0; i--) {
+    const list = this.tapCandidateIndices(p, g);
+    const count = list ? list.length : this.chart.notes.length;
+    for (let k = count - 1; k >= 0; k--) {
+      const i = list ? list[k] : k;
       const n = this.chart.notes[i];
       if (!isSlideNote(n) || !this.noteHit(n, p, g)) continue;
       hitAny = true;

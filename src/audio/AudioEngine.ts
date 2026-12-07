@@ -665,11 +665,17 @@ export class GameAudio {
     if (!this.playing || !this.waitingAudioResume || !this.pendingStart) {
       const st = this.ctx.state as string;
       if (st === 'interrupted') {
+        const wasPlaying = this.playing;
+        const resumeChartTime = wasPlaying ? this.chartTime(performance.now() / 1000.0) : 0;
+        const resumeOffset = this.lastOffsetTotal;
         // Recreating inside a touchend/click gesture reliably resets a wedged iOS audio session.
         const fresh = recreateSharedAudioContext();
         this.bindContext(fresh);
         unlockAudioContext();
         this.prewarmSongBuffer(fresh);
+        if (wasPlaying) {
+          this.begin(resumeChartTime, resumeOffset);
+        }
       } else if (st !== 'running' || !isAudioContextClockReady(this.ctx)) {
         unlockAudioContext();
       }
@@ -1118,7 +1124,18 @@ export class GameAudio {
         this.clockRecovered = true;
         const chartTime = this.anchorChartTime;
         const offsetTotal = this.lastOffsetTotal;
+        const prevGen = this.playGen;
+        this.playGen += 1;
         const gen = this.playGen;
+        if (this.stretcherActive && this.worker) {
+          try {
+            this.worker.postMessage({ type: 'halt', gen: prevGen } satisfies RubberBandWorkerInMessage);
+          } catch {
+            // Ignore worker post errors during recovery
+          }
+          this.stretcherActive = false;
+          this.waitingFirstChunk = false;
+        }
         for (const src of this.activeSources) {
           try {
             src.onended = null;

@@ -1763,8 +1763,8 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
       );
       const pitch = RightPanelConstants.pitch(designH, false, compact, iconScale);
       const centerY = RightPanelConstants.edgeInset(compact) + pitch * 3.5;
-      const top = centerY - MORE_TOP_ABOVE_BUTTON;
       const menuH = (MORE_ROW_HEIGHT * 3 + MORE_PAD * 2) * scale;
+      const top = centerY - menuH / 2;
       return Math.max(4, Math.min(top, designH - menuH - 4));
     }
     const editTopCount = state.touchUndoRedo ? 8 : 9;

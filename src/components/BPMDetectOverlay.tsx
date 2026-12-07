@@ -34,7 +34,8 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
 
   // Compensate for DesignCanvas downscaling on phones while keeping the HUD sleek in 2 horizontal rows.
   const compact = state.compactLayout;
-  const k = compact ? Math.min(1.75, Math.max(1.35, 0.78 / Math.max(0.38, designScale))) : 1;
+  const baseK = compact ? Math.min(1.75, Math.max(1.35, 0.78 / Math.max(0.38, designScale))) : 1;
+  const k = baseK * 1.1;
   const sz = (v: number) => Math.round(v * k * 10) / 10;
   const btnMinH = compact ? Math.round(28 * k) : undefined;
 

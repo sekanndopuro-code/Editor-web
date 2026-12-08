@@ -83,4 +83,57 @@ describe('Edit state regression checks', () => {
     state.widthSliderBegan();
     expect(state.undoCount).toBe(1);
   });
+
+  it('undo/redo restores partially-deleted selectedIDs and orderIDs without re-selecting manually deselected notes', () => {
+    const state = makeState();
+    state.editing = true;
+    // Add a third slide note so we have 3 notes on the chart
+    state.loadChartJSON(
+      JSON.stringify({
+        meta: { version: 'Test', song: { title: 'Test', artist: 'A' } },
+        time: [{ beat: [0, 0, 1], bpm: 120 }],
+        note: [
+          { beat: [1, 0, 1], x: 64, w: 48, seg: [{ beat: [1, 0, 1], x: 20 }] },
+          { beat: [2, 0, 1], x: 128, w: 48, seg: [{ beat: [1, 0, 1], x: 20 }] },
+          { beat: [3, 0, 1], x: 192, w: 48, seg: [{ beat: [1, 0, 1], x: -20 }] },
+        ],
+      }),
+      'test.mc'
+    );
+    const [n1, n2, n3] = state.chart.notes;
+    state.selectedIDs = new Set([n1.id, n2.id, n3.id]);
+    state.orderIDs = [n2.id, n1.id, n3.id];
+
+    // Simulate join plugin deleting n2 & n3 while leaving n1 selected
+    state.pushUndo();
+    state.chart.notes = [n1];
+    state.selectedIDs = new Set([n1.id]);
+    state.chartChanged();
+    expect(Array.from(state.selectedIDs)).toEqual([n1.id]);
+    expect(state.orderIDs).toEqual([n1.id]);
+
+    // Undo restores n2 & n3 along with their selection and original orderIDs
+    state.undo();
+    expect(state.selectedIDs).toEqual(new Set([n1.id, n2.id, n3.id]));
+    expect(state.orderIDs).toEqual([n2.id, n1.id, n3.id]);
+
+    // Redo prunes back to n1 only
+    state.redo();
+    expect(state.selectedIDs).toEqual(new Set([n1.id]));
+    expect(state.orderIDs).toEqual([n1.id]);
+
+    // Undo again restores all 3
+    state.undo();
+    expect(state.selectedIDs).toEqual(new Set([n1.id, n2.id, n3.id]));
+    expect(state.orderIDs).toEqual([n2.id, n1.id, n3.id]);
+
+    // Manually deselecting n1 before an unrelated edit + undo must not re-select n1
+    state.selectedIDs = new Set([n1.id]);
+    state.pushUndo();
+    state.chart.notes = [...state.chart.notes, { ...n1, segs: [], x: 100, id: 99999 }];
+    state.chartChanged();
+    state.selectedIDs = new Set([n3.id]);
+    state.undo();
+    expect(state.selectedIDs).toEqual(new Set([n3.id]));
+  });
 });

@@ -210,6 +210,8 @@ interface Snapshot {
   notes: Note[];
   times: TimePoint[];
   effects: EffectPoint[];
+  selectedIDs: Set<NoteID>;
+  orderIDs: NoteID[];
 } // EditorState.swift :: EditorState.Snapshot
 
 const BAR_LIFT = 8; // Renderers.swift :: LaneRenderer.barLift
@@ -454,6 +456,7 @@ export class EditorState {
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
   private prevRedoStack: Snapshot[] | null = null;
+  private stashedSelectedIDs = new Set<NoteID>();
 
   // Subscribers for React UI + Canvas frames
   private uiListeners = new Set<() => void>();
@@ -1751,6 +1754,7 @@ export class EditorState {
     this._tool = 'unselected';
     this.slideDraft = null;
     this.selectedIDs = new Set();
+    this.stashedSelectedIDs.clear();
     this.orderIDs = [];
     this.lassoPoints = [];
     this.rangeStart = null;
@@ -1764,9 +1768,21 @@ export class EditorState {
 
   // MARK: Undo / Redo (EditorState.swift)
 
+  private captureSnapshot(): Snapshot {
+    const base = this.chart.cloneForSnapshot();
+    return {
+      notes: base.notes,
+      times: base.times,
+      effects: base.effects,
+      selectedIDs: new Set(this.selectedIDs),
+      orderIDs: [...this.orderIDs],
+    };
+  }
+
   pushUndo(): void {
     // EditorState.swift :: EditorState.pushUndo()
-    const snap = this.chart.cloneForSnapshot();
+    this.stashedSelectedIDs.clear();
+    const snap = this.captureSnapshot();
     this.undoStack.push(snap);
     const undoCap = this.chart.notes.length > 5000 ? 25 : 60;
     while (this.undoStack.length > undoCap) this.undoStack.shift(); // EditorState.swift :: pushUndo cap 60 (scaled for 5k+ notes)
@@ -1816,13 +1832,19 @@ export class EditorState {
     if (!s) return;
     this.prevRedoStack = null;
     this.modifySegIndex = null;
-    this.redoStack.push(this.chart.cloneForSnapshot());
+    const beforeNoteIDs = new Set(this.chart.notes.map((n) => n.id));
+    this.redoStack.push(this.captureSnapshot());
     this.chart.notes = s.notes;
     this.chart.times = s.times;
     this.chart.effects = s.effects;
     this.undoCount = this.undoStack.length;
     this.redoCount = this.redoStack.length;
-    this.chartChanged();
+    this.chartChanged({
+      preserveInStash: true,
+      snapshotSelectedIDs: s.selectedIDs,
+      snapshotOrderIDs: s.orderIDs,
+      beforeNoteIDs,
+    });
     if (this.slideDraft !== null && this.slideDraftIndex() === null) {
       this.slideDraft = null;
       this.emitUI();
@@ -1844,21 +1866,32 @@ export class EditorState {
     if (!s) return;
     this.prevRedoStack = null;
     this.modifySegIndex = null;
-    this.undoStack.push(this.chart.cloneForSnapshot());
+    const beforeNoteIDs = new Set(this.chart.notes.map((n) => n.id));
+    this.undoStack.push(this.captureSnapshot());
     this.chart.notes = s.notes;
     this.chart.times = s.times;
     this.chart.effects = s.effects;
     this.undoCount = this.undoStack.length;
     this.redoCount = this.redoStack.length;
-    this.chartChanged();
+    this.chartChanged({
+      preserveInStash: true,
+      snapshotSelectedIDs: s.selectedIDs,
+      snapshotOrderIDs: s.orderIDs,
+      beforeNoteIDs,
+    });
   }
 
-  chartChanged(): void {
+  chartChanged(pruneOpts?: {
+    preserveInStash?: boolean;
+    snapshotSelectedIDs?: Set<NoteID>;
+    snapshotOrderIDs?: NoteID[];
+    beforeNoteIDs?: Set<NoteID>;
+  }): void {
     // EditorState.swift :: EditorState.chartChanged()
     this.prevRedoStack = null;
     this.chart.bumpNotesRevision();
     this.fxRevision += 1;
-    this.pruneSelection();
+    this.pruneSelection(pruneOpts);
     this.timeMap = new TimeMap(this.chart.times);
     this.keyDirty = true;
     this.recomputeTotal();
@@ -1866,8 +1899,18 @@ export class EditorState {
     this.emitUI();
   }
 
-  private pruneSelection(): void {
+  private pruneSelection(opts?: {
+    preserveInStash?: boolean;
+    snapshotSelectedIDs?: Set<NoteID>;
+    snapshotOrderIDs?: NoteID[];
+    beforeNoteIDs?: Set<NoteID>;
+  }): void {
     // EditorState.swift :: EditorState.pruneSelection()
+    const preserveInStash = opts?.preserveInStash ?? false;
+    const snapshotSelectedIDs = opts?.snapshotSelectedIDs;
+    const snapshotOrderIDs = opts?.snapshotOrderIDs;
+    const beforeNoteIDs = opts?.beforeNoteIDs ?? new Set<NoteID>();
+
     if (this.modifySlideID !== null && this.indexOfNote(this.modifySlideID) === null) {
       this.modifySlideID = null;
     }
@@ -1877,14 +1920,85 @@ export class EditorState {
         this.modifySegIndex = null;
       }
     }
-    if (this.selectedIDs.size === 0 && this.orderIDs.length === 0) return;
+
+    let existingCache: Set<NoteID> | null = null;
+    const existingIDs = (): Set<NoteID> => {
+      if (existingCache === null) {
+        existingCache = new Set(this.chart.notes.map((n) => n.id));
+      }
+      return existingCache;
+    };
+
+    if (preserveInStash && this.stashedSelectedIDs.size > 0) {
+      const existing = existingIDs();
+      for (const id of Array.from(this.stashedSelectedIDs)) {
+        if (existing.has(id)) {
+          this.selectedIDs.add(id);
+          this.stashedSelectedIDs.delete(id);
+        }
+      }
+    } else if (!preserveInStash && this.stashedSelectedIDs.size > 0) {
+      this.stashedSelectedIDs.clear();
+    }
+
     if (this.selectedIDs.size > 0) {
       const alive = this.aliveSubset(this.selectedIDs);
-      if (alive) this.selectedIDs = alive;
+      if (alive) {
+        if (preserveInStash) {
+          for (const id of this.selectedIDs) {
+            if (!alive.has(id)) this.stashedSelectedIDs.add(id);
+          }
+        }
+        this.selectedIDs = alive;
+      }
     }
+
+    if (preserveInStash && snapshotSelectedIDs && snapshotSelectedIDs.size > 0) {
+      const existing = existingIDs();
+      if (this.selectedIDs.size === 0) {
+        const restored = new Set<NoteID>();
+        for (const id of snapshotSelectedIDs) {
+          if (existing.has(id)) {
+            restored.add(id);
+            this.stashedSelectedIDs.delete(id);
+          }
+        }
+        if (restored.size > 0) this.selectedIDs = restored;
+      } else {
+        for (const id of snapshotSelectedIDs) {
+          if (existing.has(id) && !beforeNoteIDs.has(id)) {
+            this.selectedIDs.add(id);
+            this.stashedSelectedIDs.delete(id);
+          }
+        }
+      }
+    }
+
     if (this.orderIDs.length > 0) {
       const alive = this.aliveSubset(new Set(this.orderIDs));
       if (alive) this.orderIDs = this.orderIDs.filter((id) => alive.has(id));
+    }
+
+    if (preserveInStash && snapshotOrderIDs && snapshotOrderIDs.length > 0) {
+      const existing = existingIDs();
+      const hasReappearedOrder = snapshotOrderIDs.some((id) => existing.has(id) && !beforeNoteIDs.has(id));
+      if (this.orderIDs.length === 0 || hasReappearedOrder) {
+        const merged: NoteID[] = [];
+        const seen = new Set<NoteID>();
+        for (const id of snapshotOrderIDs) {
+          if (existing.has(id) && !seen.has(id)) {
+            seen.add(id);
+            merged.push(id);
+          }
+        }
+        for (const id of this.orderIDs) {
+          if (existing.has(id) && !seen.has(id)) {
+            seen.add(id);
+            merged.push(id);
+          }
+        }
+        this.orderIDs = merged;
+      }
     }
   }
 

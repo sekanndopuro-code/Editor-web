@@ -964,12 +964,10 @@ export class SlideEngine {
     if (!n.isSlide) return NO_CODE;
     if ((n.state & 1) === 0) n.state |= 1;
     if ((n.state & 8) !== 0) return NO_CODE;
-    const ended = n.endMs <= now;
-    const wasHolding = (n.state & 4) !== 0;
-    if (ended) n.state = (n.state & ~4) | 8;
+    if (n.endMs <= now) n.state = (n.state & ~4) | 8;
     let nt: number;
-    if (!wasHolding) {
-      if (!ended) n.state |= 4;
+    if ((n.state & 4) === 0) {
+      n.state |= 4;
       nt = Math.max(n.startMs, now) + 100;
       n.nextTick = nt;
     } else {

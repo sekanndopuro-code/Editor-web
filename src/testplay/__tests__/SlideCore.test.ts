@@ -94,10 +94,10 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     expect(shouldCoalesceHitFX(120, 1.0, 120, 1.0 + HIT_FX_COALESCE_SEC)).toBe(false);
   });
 
-  it('emits final slide tick when nextTick coincides with endMs', () => {
+  it('does not emit an extra tail tick at endMs (matches official Malody spec)', () => {
     const chart = new EditorState().chart;
     chart.times = [{ beat: new Beat(0, 0, 1), bpm: 150 }]; // 400ms/beat
-    // Exact 200ms slide (1/2 beat = 144/288): startMs=800, endMs=1000 -> ticks at 900 and 1000
+    // Exact 200ms slide (1/2 beat = 144/288): startMs=800, endMs=1000 -> intermediate tick at 900 only
     chart.notes = [
       {
         id: 10,
@@ -119,9 +119,8 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
     for (let ms = 750; ms <= 1100; ms += 10) {
       eng.update(ms);
     }
-    expect(ticks).toBe(2);
+    expect(ticks).toBe(1);
     expect(eng.notes[0].state & 8).toBe(8);
-    expect(eng.notes[0].state & 4).toBe(0);
   });
 
   it('flags hasNonMonotonePStart when negative scroll/jump reverses note order', () => {

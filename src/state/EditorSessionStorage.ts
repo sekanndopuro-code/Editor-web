@@ -37,6 +37,64 @@ const STORE_NAME = 'session';
 const KEY_CHART = 'chart';
 const KEY_AUDIO = 'audio';
 const KEY_BG = 'bg';
+const PENDING_CHART_BACKUP_KEY = 'malody_slide_editor_pending_chart_v1';
+
+function writePendingChartBackup(record: StoredSessionChart): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PENDING_CHART_BACKUP_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore quota or storage restriction errors and fall back to IndexedDB.
+  }
+}
+
+function clearPendingChartBackup(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(PENDING_CHART_BACKUP_KEY);
+  } catch {
+    // Ignore storage restriction errors.
+  }
+}
+
+function readPendingChartBackup(): StoredSessionChart | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(PENDING_CHART_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSessionChart> | null;
+    if (!parsed || typeof parsed.mcText !== 'string') return null;
+    return {
+      mcText: parsed.mcText,
+      mcName: typeof parsed.mcName === 'string' ? parsed.mcName : 'chart.mc',
+      oggFileName: typeof parsed.oggFileName === 'string' ? parsed.oggFileName : '',
+      bgFileName: typeof parsed.bgFileName === 'string' ? parsed.bgFileName : '',
+      updatedAt: typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingChartBackupIfNotNewer(savedUpdatedAt: number): void {
+  const backup = readPendingChartBackup();
+  if (backup && backup.updatedAt <= savedUpdatedAt) {
+    clearPendingChartBackup();
+  }
+}
+
+function mergePendingBackup(idbChart: StoredSessionChart | null): {
+  chart: StoredSessionChart | null;
+  usedBackup: boolean;
+} {
+  const backup = readPendingChartBackup();
+  if (!backup) return { chart: idbChart, usedBackup: false };
+  if (!idbChart || backup.updatedAt > idbChart.updatedAt) {
+    return { chart: backup, usedBackup: true };
+  }
+  clearPendingChartBackup();
+  return { chart: idbChart, usedBackup: false };
+}
 
 export function isQuotaExceededError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -187,7 +245,10 @@ function enqueueSessionWrite(
 export const EditorSessionStorage = {
   async loadSession(): Promise<LoadedEditorSession | null> {
     const { db } = await openDB();
-    if (!db) return null;
+    if (!db) {
+      const backup = readPendingChartBackup();
+      return backup ? { chart: backup, audio: null, bg: null } : null;
+    }
     return new Promise((resolve) => {
       let settled = false;
       const finish = (value: LoadedEditorSession | null) => {
@@ -207,21 +268,29 @@ export const EditorSessionStorage = {
         const audioReq = store.get(KEY_AUDIO);
         const bgReq = store.get(KEY_BG);
         tx.oncomplete = () => {
-          const chart = chartReq.result as StoredSessionChart | undefined;
-          if (!chart || typeof chart.mcText !== 'string') {
+          const rawChart = chartReq.result as StoredSessionChart | undefined;
+          const idbChart: StoredSessionChart | null =
+            rawChart && typeof rawChart.mcText === 'string'
+              ? {
+                  mcText: rawChart.mcText,
+                  mcName: typeof rawChart.mcName === 'string' ? rawChart.mcName : 'chart.mc',
+                  oggFileName: typeof rawChart.oggFileName === 'string' ? rawChart.oggFileName : '',
+                  bgFileName: typeof rawChart.bgFileName === 'string' ? rawChart.bgFileName : '',
+                  updatedAt: typeof rawChart.updatedAt === 'number' ? rawChart.updatedAt : Date.now(),
+                }
+              : null;
+          const { chart, usedBackup } = mergePendingBackup(idbChart);
+          if (!chart) {
             finish(null);
             return;
+          }
+          if (usedBackup) {
+            void EditorSessionStorage.saveChart(chart);
           }
           const rawAudio = audioReq.result as StoredSessionMedia | undefined;
           const rawBg = bgReq.result as StoredSessionMedia | undefined;
           finish({
-            chart: {
-              mcText: chart.mcText,
-              mcName: typeof chart.mcName === 'string' ? chart.mcName : 'chart.mc',
-              oggFileName: typeof chart.oggFileName === 'string' ? chart.oggFileName : '',
-              bgFileName: typeof chart.bgFileName === 'string' ? chart.bgFileName : '',
-              updatedAt: typeof chart.updatedAt === 'number' ? chart.updatedAt : Date.now(),
-            },
+            chart,
             audio:
               rawAudio && rawAudio.data instanceof ArrayBuffer
                 ? {
@@ -248,7 +317,7 @@ export const EditorSessionStorage = {
 
   async loadChartOnly(): Promise<StoredSessionChart | null> {
     const { db } = await openDB();
-    if (!db) return null;
+    if (!db) return readPendingChartBackup();
     return new Promise((resolve) => {
       let settled = false;
       const finish = (value: StoredSessionChart | null) => {
@@ -266,18 +335,22 @@ export const EditorSessionStorage = {
         const store = tx.objectStore(STORE_NAME);
         const chartReq = store.get(KEY_CHART);
         tx.oncomplete = () => {
-          const chart = chartReq.result as StoredSessionChart | undefined;
-          if (!chart || typeof chart.mcText !== 'string') {
-            finish(null);
-            return;
+          const rawChart = chartReq.result as StoredSessionChart | undefined;
+          const idbChart: StoredSessionChart | null =
+            rawChart && typeof rawChart.mcText === 'string'
+              ? {
+                  mcText: rawChart.mcText,
+                  mcName: typeof rawChart.mcName === 'string' ? rawChart.mcName : 'chart.mc',
+                  oggFileName: typeof rawChart.oggFileName === 'string' ? rawChart.oggFileName : '',
+                  bgFileName: typeof rawChart.bgFileName === 'string' ? rawChart.bgFileName : '',
+                  updatedAt: typeof rawChart.updatedAt === 'number' ? rawChart.updatedAt : Date.now(),
+                }
+              : null;
+          const { chart, usedBackup } = mergePendingBackup(idbChart);
+          if (chart && usedBackup) {
+            void EditorSessionStorage.saveChart(chart);
           }
-          finish({
-            mcText: chart.mcText,
-            mcName: typeof chart.mcName === 'string' ? chart.mcName : 'chart.mc',
-            oggFileName: typeof chart.oggFileName === 'string' ? chart.oggFileName : '',
-            bgFileName: typeof chart.bgFileName === 'string' ? chart.bgFileName : '',
-            updatedAt: typeof chart.updatedAt === 'number' ? chart.updatedAt : Date.now(),
-          });
+          finish(chart);
         };
         tx.onerror = () => finish(null);
         tx.onabort = () => finish(null);
@@ -347,6 +420,7 @@ export const EditorSessionStorage = {
     bgData: Uint8Array | null;
     bgFileName: string;
   }): Promise<SessionSaveResult> {
+    clearPendingChartBackup();
     currentEpoch += 1;
     const epoch = currentEpoch;
     const chartRecord: StoredSessionChart = {
@@ -387,11 +461,28 @@ export const EditorSessionStorage = {
     });
   },
 
+  saveChartSyncBackup(params: {
+    mcText: string;
+    mcName: string;
+    oggFileName: string;
+    bgFileName: string;
+    updatedAt?: number;
+  }): void {
+    writePendingChartBackup({
+      mcText: params.mcText,
+      mcName: params.mcName,
+      oggFileName: params.oggFileName,
+      bgFileName: params.bgFileName,
+      updatedAt: typeof params.updatedAt === 'number' ? params.updatedAt : Date.now(),
+    });
+  },
+
   saveChart(params: {
     mcText: string;
     mcName: string;
     oggFileName: string;
     bgFileName: string;
+    updatedAt?: number;
   }): Promise<SessionSaveResult> {
     const epoch = currentEpoch;
     const chartRecord: StoredSessionChart = {
@@ -399,14 +490,18 @@ export const EditorSessionStorage = {
       mcName: params.mcName,
       oggFileName: params.oggFileName,
       bgFileName: params.bgFileName,
-      updatedAt: Date.now(),
+      updatedAt: typeof params.updatedAt === 'number' ? params.updatedAt : Date.now(),
     };
-    return enqueueSessionWrite(epoch, () =>
-      runWriteTransaction((store, captureError) => {
+    return enqueueSessionWrite(epoch, async () => {
+      const res = await runWriteTransaction((store, captureError) => {
         const r = store.put(chartRecord, KEY_CHART);
         r.onerror = () => captureError(r.error);
-      })
-    );
+      });
+      if (res.ok) {
+        clearPendingChartBackupIfNotNewer(chartRecord.updatedAt);
+      }
+      return res;
+    });
   },
 
   saveAudio(data: Uint8Array | null, fileName: string): Promise<SessionSaveResult> {
@@ -436,6 +531,7 @@ export const EditorSessionStorage = {
   },
 
   clearSession(): Promise<void> {
+    clearPendingChartBackup();
     currentEpoch += 1;
     const next = writeQueue.then(clearStore, clearStore);
     writeQueue = next.then(

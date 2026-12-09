@@ -2089,6 +2089,34 @@ export class EditorState {
     this.reportSessionSaveError(res.message);
   }
 
+  private inFlightSavePayload: {
+    mcText: string;
+    mcName: string;
+    oggFileName: string;
+    bgFileName: string;
+    updatedAt: number;
+  } | null = null;
+
+  private startChartSave(serialized: string, syncBackup: boolean): void {
+    const payload = {
+      mcText: serialized,
+      mcName: this.mcName,
+      oggFileName: this.oggFileName,
+      bgFileName: this.bgFileName,
+      updatedAt: Date.now(),
+    };
+    if (syncBackup) {
+      EditorSessionStorage.saveChartSyncBackup(payload);
+    }
+    this.inFlightSavePayload = payload;
+    void EditorSessionStorage.saveChart(payload).then((res) => {
+      if (this.inFlightSavePayload === payload) {
+        this.inFlightSavePayload = null;
+      }
+      this.handleSessionSaveResult(res);
+    });
+  }
+
   scheduleSave(): void {
     // EditorState.swift :: EditorState.scheduleSave()
     this.saveStatus = '未保存…';
@@ -2104,21 +2132,17 @@ export class EditorState {
         this.reportSessionSaveError(`譜面の書き出しに失敗しました: ${String(e)}`);
         return;
       }
-      void EditorSessionStorage.saveChart({
-        mcText: serialized,
-        mcName: this.mcName,
-        oggFileName: this.oggFileName,
-        bgFileName: this.bgFileName,
-      }).then((res) => this.handleSessionSaveResult(res));
+      this.startChartSave(serialized, false);
     }, 1200); // EditorState.swift :: scheduleSave deadline 1.2s
   }
 
-  saveNow(): void {
+  saveNow(syncBackup = false): void {
     // EditorState.swift :: EditorState.saveNow()
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    this.inFlightSavePayload = null;
     if (!this.sessionPersistenceEnabled) return;
     let serialized: string;
     try {
@@ -2128,17 +2152,17 @@ export class EditorState {
       return;
     }
     this.emitUI();
-    void EditorSessionStorage.saveChart({
-      mcText: serialized,
-      mcName: this.mcName,
-      oggFileName: this.oggFileName,
-      bgFileName: this.bgFileName,
-    }).then((res) => this.handleSessionSaveResult(res));
+    this.startChartSave(serialized, syncBackup);
   }
 
   flushPendingSave(): void {
-    if (this.saveTimer !== null && this.sessionPersistenceEnabled) {
-      this.saveNow();
+    if (!this.sessionPersistenceEnabled) return;
+    if (this.saveTimer !== null) {
+      this.saveNow(true);
+      return;
+    }
+    if (this.inFlightSavePayload !== null) {
+      EditorSessionStorage.saveChartSyncBackup(this.inFlightSavePayload);
     }
   }
 

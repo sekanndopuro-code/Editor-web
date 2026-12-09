@@ -107,7 +107,7 @@ function drawFXHud(ctx: CanvasRenderingContext2D, g: LaneGeo, f: FXWarp): void {
   ctx.restore();
 }
 
-function drawFXNotes(
+export function drawFXNotes(
   ctx: CanvasRenderingContext2D,
   g: LaneGeo,
   f: FXWarp,
@@ -163,17 +163,21 @@ function drawFXNotes(
     ys.push(yOf(headP));
     ts.push(headT);
     let maxT = headT;
+    let minP = headP;
 
     for (const s of n.segs) {
       const t = f.time.secAtBeat(sb + s.beat.value);
+      const p = f.map.p(t);
       xs.push(g.px(n.x + s.x));
-      ys.push(yOf(f.map.p(t)));
+      ys.push(yOf(p));
       ts.push(t);
       if (t > maxT) maxT = t;
+      if (p < minP) minP = p;
     }
 
     if (maxT <= keep - 1e-4) continue; // RenderersFX.swift :: drawFXNotes
-    if (headT > now + 1e-4 && headP - f.pNow > topDist) continue; // RenderersFX.swift :: drawFXNotes
+    // Use minP across all vertices so slides folding back into view via negative scroll/jump are not culled.
+    if (headT > now + 1e-4 && minP - f.pNow > topDist) continue; // RenderersFX.swift :: drawFXNotes
     const gated = maxT > negFrom;
     const hw = ((n.w / 255.0) * g.trackW) / 2.0;
 

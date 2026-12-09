@@ -97,7 +97,7 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
         time: [{ beat: [0, 0, 1], bpm: 60 }],
         effect: [
           { beat: [0, 0, 1], scroll: 1 },
-          { beat: [11, 0, 1], jump: -10 },
+          { beat: [11, 0, 1], jump: -10000 },
         ],
         note: [
           {

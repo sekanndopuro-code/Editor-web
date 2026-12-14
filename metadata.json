@@ -1,0 +1,5 @@
+{
+  "name": "Slide Chart Editor",
+  "description": "Unofficial independent Slide chart editor compatible with .mc / .mcz chart formats.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,89 @@
+name: Deploy to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Build Rubber Band Library WASM (v4.0.0, GPL-2.0-or-later)
+        run: bash scripts/build-rubberband-wasm.sh
+      - name: Verify license files sync
+        run: |
+          diff -u LICENSE public/LICENSE.txt
+          diff -u THIRD_PARTY_LICENSES.txt public/THIRD_PARTY_LICENSES.txt
+      - name: Typecheck
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Build (relative paths so it works under /<repo>/)
+        run: npx vite build --base=./
+      - name: Package GPL/LGPL Corresponding Source
+        run: |
+          mkdir -p corresponding-source
+          cp LICENSE THIRD_PARTY_LICENSES.txt package.json package-lock.json corresponding-source/
+          cp scripts/build-rubberband-wasm.sh corresponding-source/
+          cp .cache/rubberband/rubberband-4.0.0.tar.bz2 corresponding-source/rubberband-4.0.0.tar.bz2
+          cp -r node_modules/heic-to corresponding-source/heic-to
+          cp -r node_modules/codec-parser corresponding-source/codec-parser
+          curl -fsSL "https://github.com/strukturag/libheif/archive/refs/tags/v1.23.7.tar.gz" -o corresponding-source/libheif-1.23.7.tar.gz
+          curl -fsSL "https://github.com/strukturag/libde265/archive/refs/tags/v1.0.16.tar.gz" -o corresponding-source/libde265-1.0.16.tar.gz
+          tar -czf editor-web-corresponding-source.tar.gz corresponding-source
+          ls -lh editor-web-corresponding-source.tar.gz
+      - name: Upload Corresponding Source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-web-corresponding-source
+          path: editor-web-corresponding-source.tar.gz
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download Corresponding Source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: editor-web-corresponding-source
+      - name: Publish Corresponding Source Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete corresponding-source --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create corresponding-source editor-web-corresponding-source.tar.gz \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Corresponding Source (GPL/LGPL dependencies)" \
+            --notes "Complete corresponding source archive for bundled GPL/LGPL WebAssembly dependencies (Rubber Band Library v4.0.0, heic-to, libheif v1.23.7, libde265 v1.0.16, codec-parser)."
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

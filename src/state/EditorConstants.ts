@@ -11,48 +11,48 @@ export function rgba255(r: number, g: number, b: number, a = 1): string {
 }
 
 export const SwiftColors = {
-  // Warm accent palette (orange/amber primary, yellow wipe fixed, rose selection)
-  laneCyan: rgba255(245.0, 158.0, 11.0, 1),
-  tapOuter: rgba01(0.992, 0.729, 0.455, 1),
-  tapMid: rgba01(0.918, 0.345, 0.047, 1),
-  tapCore: rgba01(1.000, 0.969, 0.929, 1),
-  tapGlow: rgba01(0.976, 0.451, 0.086, 0.22),
+  // Clean green accent palette (distinct from red selection & fixed yellow wipe)
+  laneCyan: rgba255(16.0, 185.0, 129.0, 1),
+  tapOuter: rgba01(0.431, 0.906, 0.718, 1),
+  tapMid: rgba01(0.020, 0.588, 0.412, 1),
+  tapCore: rgba01(0.925, 0.992, 0.961, 1),
+  tapGlow: rgba01(0.063, 0.725, 0.506, 0.20),
   wipeOuter: rgba01(0.969, 0.992, 0.290, 1),
   wipeMid: rgba01(0.580, 0.588, 0.290, 1),
   wipeCore: rgba01(1.000, 0.988, 0.773, 1),
   wipeGlow: rgba01(0.950, 0.950, 0.250, 0.22),
-  dotOuter: rgba255(255.0, 247.0, 237.0, 0.88),
-  dotRing: rgba255(251.0, 146.0, 60.0, 0.65),
-  dotCenter: rgba255(255.0, 251.0, 235.0, 0.95),
-  ribbonFill: rgba01(1.00, 0.93, 0.84, 0.38),
+  dotOuter: rgba255(236.0, 253.0, 245.0, 0.88),
+  dotRing: rgba255(52.0, 211.0, 153.0, 0.65),
+  dotCenter: rgba255(240.0, 253.0, 250.0, 0.95),
+  ribbonFill: rgba01(0.86, 0.98, 0.93, 0.36),
 
-  selTapOuter: rgba01(0.992, 0.643, 0.686, 1),
-  selTapMid: rgba01(0.745, 0.071, 0.235, 1),
+  selTapOuter: rgba01(1.000, 0.620, 0.660, 1),
+  selTapMid: rgba01(0.760, 0.080, 0.220, 1),
   selTapCore: rgba01(1.000, 0.894, 0.902, 1),
   selTapGlow: rgba01(0.957, 0.247, 0.369, 0.24),
-  selWipeOuter: rgba01(1.000, 0.420, 0.420, 1),
+  selWipeOuter: rgba01(1.000, 0.400, 0.400, 1),
   selWipeMid: rgba01(0.620, 0.220, 0.220, 1),
   selWipeCore: rgba01(1.000, 0.840, 0.840, 1),
   selWipeGlow: rgba01(0.957, 0.247, 0.369, 0.24),
   selDotOuter: rgba01(1.000, 0.920, 0.920, 0.88),
-  selDotRing: rgba01(0.957, 0.247, 0.369, 0.68),
+  selDotRing: rgba01(0.957, 0.247, 0.369, 0.72),
   selDotCenter: rgba01(1.000, 0.940, 0.940, 0.95),
   selRibbon: rgba01(0.984, 0.443, 0.522, 0.42),
 
   timePanel: rgba255(24.0, 24.0, 27.0, 0.72),
-  panelBlue: rgba255(249.0, 115.0, 22.0, 1),
+  panelBlue: rgba255(16.0, 185.0, 129.0, 1),
 
   // EditorView :: FXButton / ZoomButton / PlayToggleButton
   zoomButtonFill: rgba255(28.0, 28.0, 32.0, 0.86),
   playHexFill: rgba255(30.0, 30.0, 34.0, 0.90),
-  playHexPressed: rgba255(249.0, 115.0, 22.0, 0.88),
+  playHexPressed: rgba255(16.0, 185.0, 129.0, 0.86),
   playGlyphTint: rgba01(0.96, 0.96, 0.96, 1),
 
   // StripRenderer / SeekRenderer
   stripFace: 'rgba(18, 18, 20, 0.66)',
   seekBevel: rgba255(23.0, 22.0, 20.0, 1),
-  seekBar: rgba255(238.0, 102.0, 100.0, 1),
-  seekCap: rgba255(251.0, 176.0, 57.0, 1),
+  seekBar: rgba255(52.0, 211.0, 153.0, 0.85),
+  seekCap: rgba255(16.0, 185.0, 129.0, 1),
 } as const;
 
 export const DesignScreen = {

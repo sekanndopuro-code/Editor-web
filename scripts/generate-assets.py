@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 import struct
 import wave
 from pathlib import Path
@@ -306,61 +307,57 @@ def draw_word_gradient(
 
 
 def make_bar0() -> Image.Image:
-    # Crisp dark lane border with warm amber edge (zero blur)
+    # Minimal dark lane border with crisp emerald edge (zero blur)
     w, h = 62, 1080
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     for x in range(w):
         t = max(0.0, min(1.0, (x - 10) / (w - 14)))
-        a = int(round(195 * (t ** 1.5)))
+        a = int(round(190 * (t ** 1.5)))
         d.line([(x, 0), (x, h - 1)], fill=(14, 14, 16, a))
 
-    d.line([(52, 0), (52, h - 1)], fill=(255, 255, 255, 42), width=1)
-    d.line([(57, 0), (57, h - 1)], fill=(245, 158, 11, 235), width=3)
-    d.line([(60, 0), (60, h - 1)], fill=(255, 247, 237, 210), width=1)
+    d.line([(53, 0), (53, h - 1)], fill=(255, 255, 255, 36), width=1)
+    d.line([(57, 0), (57, h - 1)], fill=(16, 185, 129, 230), width=3)
+    d.line([(60, 0), (60, h - 1)], fill=(236, 253, 245, 200), width=1)
     for y in range(45, h, 135):
-        d.line([(45, y), (54, y)], fill=(255, 255, 255, 72), width=2)
+        d.line([(46, y), (54, y)], fill=(255, 255, 255, 64), width=2)
     return img
 
 
 def make_judge() -> Image.Image:
-    # Sharp minimal judgment line (zero blur)
+    # Sharp minimal judgment line (zero blur, zero gradient)
     w, h = 182, 46
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.line([(0, 20), (w - 1, 20)], fill=(249, 115, 22, 175), width=1)
+    d.line([(0, 20), (w - 1, 20)], fill=(16, 185, 129, 170), width=1)
     d.line([(0, 23), (w - 1, 23)], fill=(255, 255, 255, 250), width=3)
-    d.line([(0, 26), (w - 1, 26)], fill=(249, 115, 22, 175), width=1)
+    d.line([(0, 26), (w - 1, 26)], fill=(16, 185, 129, 170), width=1)
     return img
 
 
 def make_note0_tap() -> Image.Image:
     # 243x56, 3-slice stretch center [80..166] MUST be horizontally uniform
-    # Flat warm orange bar with crisp white outline (zero blur)
+    # Flat clean emerald bar with crisp white outline (zero blur, zero gradient)
     w, h, ss = 243, 56, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Outer crisp white border
     d.rounded_rectangle(
         [10 * ss, 11 * ss, (w - 10) * ss, (h - 11) * ss],
         radius=17 * ss,
-        fill=(255, 247, 237, 255),
+        fill=(255, 255, 255, 255),
     )
-    # Main flat warm orange body
     d.rounded_rectangle(
         [13 * ss, 14 * ss, (w - 13) * ss, (h - 14) * ss],
         radius=14 * ss,
-        fill=(249, 115, 22, 255),
+        fill=(16, 185, 129, 255),
     )
-    # Clean horizontal white center stripe (uniform across center slice)
     d.rounded_rectangle(
         [36 * ss, 25 * ss, (w - 36) * ss, (h - 25) * ss],
         radius=3 * ss,
-        fill=(255, 255, 255, 245),
+        fill=(255, 255, 255, 240),
     )
-    # Rizline-style crisp end dots (outside center slice)
     for cx in (26, w - 26):
         d.ellipse(
             [(cx - 4) * ss, (28 - 4) * ss, (cx + 4) * ss, (28 + 4) * ss],
@@ -371,13 +368,12 @@ def make_note0_tap() -> Image.Image:
 
 def make_note1_wipe() -> Image.Image:
     # 46x46, 3-slice center [21..25] MUST be horizontally uniform
-    # Fixed clear yellow wipe note with sharp outline (zero blur)
+    # Fixed clear yellow wipe note (zero blur, zero gradient)
     w, h, ss = 46, 46, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Crisp dark-gold outer edge for high contrast, then bright yellow body
     d.rounded_rectangle(
         [3 * ss, 11 * ss, (w - 3) * ss, (h - 11) * ss],
         radius=11 * ss,
@@ -410,36 +406,32 @@ def make_note1_wipe() -> Image.Image:
 
 def make_note3_slide_head() -> Image.Image:
     # 205x56, 3-slice center [89..128] MUST be horizontally uniform
-    # Flat crisp white + warm orange rim with Rizline-style ringed end caps (zero blur)
+    # Crisp flat white + emerald rim with ringed end caps (zero blur)
     w, h, ss = 205, 56, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Outer warm orange frame
     d.rounded_rectangle(
         [10 * ss, 11 * ss, (w - 10) * ss, (h - 11) * ss],
         radius=17 * ss,
-        fill=(249, 115, 22, 255),
+        fill=(16, 185, 129, 255),
     )
-    # Clean warm-white interior
     d.rounded_rectangle(
         [13.5 * ss, 14.5 * ss, (w - 13.5) * ss, (h - 14.5) * ss],
         radius=13.5 * ss,
-        fill=(255, 247, 237, 255),
+        fill=(255, 255, 255, 255),
     )
-    # Crisp orange inner bar (uniform across center slice)
     d.rounded_rectangle(
         [44 * ss, 24 * ss, (w - 44) * ss, (h - 24) * ss],
         radius=4 * ss,
-        fill=(234, 88, 12, 255),
+        fill=(5, 150, 105, 255),
     )
-    # Rizline-style crisp circular rings on left/right caps
     for cx in (28, w - 28):
         d.ellipse(
             [(cx - 9) * ss, 19 * ss, (cx + 9) * ss, 37 * ss],
             fill=(255, 255, 255, 255),
-            outline=(234, 88, 12, 255),
+            outline=(5, 150, 105, 255),
             width=int(round(3.2 * ss)),
         )
     return img.resize((w, h), Image.Resampling.LANCZOS)
@@ -454,39 +446,32 @@ def make_hp0() -> Image.Image:
     d.rounded_rectangle(
         [45 * ss, 7 * ss, 526 * ss, 47 * ss],
         radius=20 * ss,
-        fill=(18, 18, 20, 215),
-        outline=(244, 244, 245, 165),
+        fill=(18, 18, 20, 210),
+        outline=(244, 244, 245, 150),
         width=2 * ss,
     )
-    for i in range(1, 10):
-        tx = int(round((51 + i * (469 / 10.0)) * ss))
-        d.line([(tx, 12 * ss), (tx, 42 * ss)], fill=(255, 255, 255, 36), width=ss)
     d.ellipse(
         [14 * ss, 15 * ss, 38 * ss, 39 * ss],
-        fill=(18, 18, 20, 220),
-        outline=(249, 115, 22, 245),
+        fill=(18, 18, 20, 215),
+        outline=(52, 211, 153, 240),
         width=int(round(2.5 * ss)),
     )
-    d.ellipse([21.5 * ss, 22.5 * ss, 30.5 * ss, 31.5 * ss], fill=(255, 247, 237, 255))
+    d.ellipse([21.5 * ss, 22.5 * ss, 30.5 * ss, 31.5 * ss], fill=(255, 255, 255, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_hp1() -> Image.Image:
+    # Flat solid emerald HP bar (zero gradient)
     w, h, ss = 469, 28, 4
     sw, sh = w * ss, h * ss
-    grad = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(grad)
-    c_left: RGBA = (234, 88, 12, 255)
-    c_right: RGBA = (251, 191, 36, 255)
-    for x in range(sw):
-        t = x / max(1, sw - 1)
-        gd.line([(x, 0), (x, sh - 1)], fill=lerp_rgba(c_left, c_right, t))
-
-    mask = Image.new("L", (sw, sh), 0)
-    md = ImageDraw.Draw(mask)
-    md.rounded_rectangle([2 * ss, 2 * ss, (w - 2) * ss, (h - 2) * ss], radius=12 * ss, fill=255)
-    grad.putalpha(mask)
-    return grad.resize((w, h), Image.Resampling.LANCZOS)
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(
+        [2 * ss, 2 * ss, (w - 2) * ss, (h - 2) * ss],
+        radius=12 * ss,
+        fill=(52, 211, 153, 255),
+    )
+    return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_pause() -> Image.Image:
@@ -497,8 +482,8 @@ def make_pause() -> Image.Image:
     d.rounded_rectangle(
         [14 * ss, 12 * ss, 106 * ss, 88 * ss],
         radius=16 * ss,
-        fill=(18, 18, 20, 195),
-        outline=(244, 244, 245, 175),
+        fill=(18, 18, 20, 190),
+        outline=(244, 244, 245, 165),
         width=2 * ss,
     )
     d.rounded_rectangle([44 * ss, 31 * ss, 54 * ss, 69 * ss], radius=3 * ss, fill=(255, 255, 255, 250))
@@ -522,7 +507,7 @@ def make_num(idx: int) -> Image.Image:
 
 
 def make_combo(idx: int) -> Image.Image:
-    # Crisp flat combo digits (zero blur/glow)
+    # Crisp flat white combo digits (zero blur/glow)
     ch = str(idx)
     w, h, ss = 136, 159, 4
     sw, sh = w * ss, h * ss
@@ -533,13 +518,13 @@ def make_combo(idx: int) -> Image.Image:
 
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=22.0 * ss, color=(18, 18, 20, 120))
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=15.5 * ss, color=(255, 255, 255, 255))
+    draw_glyph(d, ch, gx, gy, gw, gh, stroke=21.0 * ss, color=(18, 18, 20, 115))
+    draw_glyph(d, ch, gx, gy, gw, gh, stroke=15.0 * ss, color=(255, 255, 255, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_light_pulse(frame_idx: int) -> Image.Image:
-    # light0..15 (400x400): Rizline-inspired crisp geometric rings + clean dots (zero blur)
+    # light0..15 (400x400): pure 2D 1:1 Rizline-style crisp rings + clean dots (zero blur)
     w, h, ss = 400, 400, 3
     sw, sh = w * ss, h * ss
     cx, cy = sw * 0.5, sh * 0.5
@@ -548,7 +533,7 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
 
     if frame_idx == 0:
         r0 = 24 * ss
-        d.ellipse([cx - r0, cy - r0, cx + r0, cy + r0], outline=(255, 247, 237, 210), width=int(5 * ss))
+        d.ellipse([cx - r0, cy - r0, cx + r0, cy + r0], outline=(255, 255, 255, 200), width=int(4 * ss))
         return img.resize((w, h), Image.Resampling.LANCZOS)
 
     t = (frame_idx - 1) / 14.0
@@ -558,79 +543,50 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
     if alpha <= 0.01:
         return img.resize((w, h), Image.Resampling.LANCZOS)
 
-    # 1) Primary crisp warm-orange ring (thick -> thin as it expands)
-    r_main = lerp(30.0, 152.0, ease) * ss
-    w_main = max(2, int(round(lerp(15.0, 3.0, ease) * ss)))
-    a_main = int(round(235 * alpha))
+    # 1) Primary crisp emerald ring
+    r_main = lerp(34.0, 152.0, ease) * ss
+    w_main = max(2, int(round(lerp(13.0, 2.8, ease) * ss)))
+    a_main = int(round(230 * alpha))
     d.ellipse(
         [cx - r_main, cy - r_main, cx + r_main, cy + r_main],
-        outline=(251, 146, 60, a_main),
+        outline=(52, 211, 153, a_main),
         width=w_main,
     )
 
-    # 2) Secondary ultra-thin crisp white outer ring (Rizline-style hairline)
-    r_thin = lerp(22.0, 178.0, ease_thin) * ss
-    w_thin = max(1, int(round(lerp(3.2, 1.4, ease_thin) * ss)))
-    a_thin = int(round(190 * alpha))
+    # 2) Secondary ultra-thin crisp white ring
+    r_thin = lerp(24.0, 178.0, ease_thin) * ss
+    w_thin = max(1, int(round(lerp(2.8, 1.3, ease_thin) * ss)))
+    a_thin = int(round(180 * alpha))
     d.ellipse(
         [cx - r_thin, cy - r_thin, cx + r_thin, cy + r_thin],
-        outline=(255, 247, 237, a_thin),
+        outline=(255, 255, 255, a_thin),
         width=w_thin,
     )
 
-    # 3) Clean geometric dots orbiting/expanding crisply around the ring
+    # 3) Clean geometric dots expanding in 2D space
     dot_specs = [
-        (0.35, 1.02, 11.5, (251, 146, 60)),
-        (1.48, 0.90, 7.5, (253, 224, 71)),
-        (2.35, 1.12, 13.0, (249, 115, 22)),
-        (3.55, 0.96, 8.5, (255, 247, 237)),
-        (4.45, 1.08, 10.5, (251, 146, 60)),
-        (5.52, 0.88, 6.5, (253, 224, 71)),
+        (0.40, 1.02, 10.5, (52, 211, 153)),
+        (1.62, 0.92, 7.5, (255, 255, 255)),
+        (2.55, 1.10, 12.0, (16, 185, 129)),
+        (3.85, 0.96, 8.0, (255, 255, 255)),
+        (5.15, 1.06, 9.5, (52, 211, 153)),
     ]
     for ang, r_mult, r_dot0, rgb in dot_specs:
-        dist = lerp(34.0, 168.0 * r_mult, ease) * ss
+        dist = lerp(36.0, 168.0 * r_mult, ease) * ss
         r_dot = lerp(r_dot0, r_dot0 * 0.25, t) * ss
         if r_dot < 1.2:
             continue
         px = cx + dist * math.cos(ang)
         py = cy + dist * math.sin(ang)
-        a_dot = int(round(225 * alpha))
+        a_dot = int(round(220 * alpha))
         d.ellipse([px - r_dot, py - r_dot, px + r_dot, py + r_dot], fill=(rgb[0], rgb[1], rgb[2], a_dot))
 
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_light2_flare(frame_idx: int) -> Image.Image:
-    # light2_0..12 (300x300): clean flat plane ripple ring (zero blur/laser haze)
-    w, h, ss = 300, 300, 3
-    sw, sh = w * ss, h * ss
-    cx, cy = sw * 0.5, sh * 0.5
-    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    t = frame_idx / 12.0
-    ease = 1.0 - (1.0 - t) ** 2.4
-    alpha = max(0.0, (1.0 - t) ** 1.2)
-    if alpha <= 0.01:
-        return img.resize((w, h), Image.Resampling.LANCZOS)
-
-    r_ring = lerp(24.0, 126.0, ease) * ss
-    w_ring = max(2, int(round(lerp(9.0, 2.0, ease) * ss)))
-    d.ellipse(
-        [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
-        outline=(253, 186, 116, int(round(205 * alpha))),
-        width=w_ring,
-    )
-
-    if t < 0.35:
-        kt = 1.0 - t / 0.35
-        r_core = lerp(18.0, 4.0, t / 0.35) * ss
-        d.ellipse(
-            [cx - r_core, cy - r_core, cx + r_core, cy + r_core],
-            fill=(255, 247, 237, int(round(210 * kt))),
-        )
-
-    return img.resize((w, h), Image.Resampling.LANCZOS)
+    # Unused 3D plane flare kept minimal transparent so hit FX stay pure 2D 1:1
+    return Image.new("RGBA", (8, 8), (0, 0, 0, 0))
 
 
 def make_app_icon_1024() -> Image.Image:
@@ -818,8 +774,8 @@ def build_all_skins() -> Dict[str, Image.Image]:
         (344, 110),
         "PERFECT",
         top_col=(255, 255, 255, 255),
-        bot_col=(253, 224, 71, 255),
-        glow_rgb=(251, 191, 36),
+        bot_col=(255, 255, 255, 255),
+        glow_rgb=(255, 255, 255),
         glow_intensity=0.0,
         char_w=34,
         char_h=56,
@@ -829,9 +785,9 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score1"] = draw_word_gradient(
         (344, 110),
         "GREAT",
-        top_col=(255, 237, 213, 255),
-        bot_col=(249, 115, 22, 255),
-        glow_rgb=(249, 115, 22),
+        top_col=(52, 211, 153, 255),
+        bot_col=(52, 211, 153, 255),
+        glow_rgb=(52, 211, 153),
         glow_intensity=0.0,
         char_w=42,
         char_h=56,
@@ -841,7 +797,7 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score2"] = draw_word_gradient(
         (344, 110),
         "GOOD",
-        top_col=(244, 244, 245, 245),
+        top_col=(161, 161, 170, 245),
         bot_col=(161, 161, 170, 245),
         glow_rgb=(161, 161, 170),
         glow_intensity=0.0,
@@ -853,9 +809,9 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score3"] = draw_word_gradient(
         (344, 110),
         "MISS",
-        top_col=(254, 205, 211, 240),
-        bot_col=(244, 63, 94, 240),
-        glow_rgb=(244, 63, 94),
+        top_col=(251, 113, 133, 245),
+        bot_col=(251, 113, 133, 245),
+        glow_rgb=(251, 113, 133),
         glow_intensity=0.0,
         char_w=44,
         char_h=54,
@@ -866,30 +822,30 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["fast"] = draw_word_gradient(
         (160, 44),
         "FAST",
-        top_col=(224, 242, 254, 255),
-        bot_col=(125, 211, 252, 255),
-        glow_rgb=(125, 211, 252),
+        top_col=(147, 197, 253, 255),
+        bot_col=(147, 197, 253, 255),
+        glow_rgb=(147, 197, 253),
         glow_intensity=0.0,
         char_w=20,
         char_h=22,
         gap=7,
         stroke=3.6,
         pill_bg=(18, 18, 20, 210),
-        pill_border=(125, 211, 252, 210),
+        pill_border=(147, 197, 253, 180),
     )
     skins["late"] = draw_word_gradient(
         (160, 44),
         "LATE",
-        top_col=(255, 237, 213, 255),
-        bot_col=(251, 146, 60, 255),
-        glow_rgb=(251, 146, 60),
+        top_col=(252, 165, 165, 255),
+        bot_col=(252, 165, 165, 255),
+        glow_rgb=(252, 165, 165),
         glow_intensity=0.0,
         char_w=20,
         char_h=22,
         gap=7,
         stroke=3.6,
         pill_bg=(18, 18, 20, 210),
-        pill_border=(251, 146, 60, 210),
+        pill_border=(252, 165, 165, 180),
     )
 
     for i in range(16):
@@ -933,7 +889,8 @@ def pack_atlas(skins: Dict[str, Image.Image], max_width: int = 2048, pad: int = 
 def main() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     skins = build_all_skins()
-    sounds = synth_hitsounds()
+    with_sounds = '--with-sounds' in sys.argv[1:]
+    sounds = synth_hitsounds() if with_sounds else {}
 
     ios_skins_dir = repo_root / "Resources" / "Skins"
     ios_sounds_dir = repo_root / "Resources" / "Sounds"
@@ -963,11 +920,12 @@ def main() -> None:
         atlas_img.save(web_atlas_path, format="WEBP", lossless=True, method=6)
         web_meta_path.write_text(json.dumps(atlas_meta, separators=(",", ":")), encoding="utf-8")
 
-        web_sounds_dir.mkdir(parents=True, exist_ok=True)
-        for old in web_sounds_dir.glob("*.wav"):
-            old.unlink()
-        for s_name, (l_ch, r_ch) in sounds.items():
-            write_wav_16(web_sounds_dir / f"{s_name}.wav", l_ch, r_ch)
+        if with_sounds:
+            web_sounds_dir.mkdir(parents=True, exist_ok=True)
+            for old in web_sounds_dir.glob("*.wav"):
+                old.unlink()
+            for s_name, (l_ch, r_ch) in sounds.items():
+                write_wav_16(web_sounds_dir / f"{s_name}.wav", l_ch, r_ch)
         print(
             f"[Web] Generated {len(skins)}-sprite atlas ({atlas_img.size[0]}x{atlas_img.size[1]}) "
             f"and {len(sounds)} sounds in {repo_root}"

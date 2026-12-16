@@ -159,7 +159,7 @@ export const GridSettingsDialog: React.FC<{
                 height={BAR_H - 1}
                 rx={3}
                 ry={3}
-                fill="rgba(249, 115, 22, 0.72)"
+                fill="rgba(16, 185, 129, 0.72)"
                 clipPath="url(#gridBarClipMask)"
               />
               <rect

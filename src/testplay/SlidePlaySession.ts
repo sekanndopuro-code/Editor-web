@@ -642,36 +642,11 @@ export class SlidePlaySession {
     }
     this.renderer.drawTextured(this.planeTexBuf, proj3D, false, false);
 
-    // 3) Hit light light2 (3D plane, Screen blend, behind HUD)
+    // 3) Collect active hit FX (rendered purely in 2D ortho space below to avoid perspective squash)
     const allFX = this.allFX;
     allFX.length = 0;
     for (let f = 0; f < this.fxLive.length; f++) allFX.push(this.fxLive[f]);
     for (const hfx of this.holdFX.values()) allFX.push(hfx);
-    if (atlas && allFX.length > 0) {
-      const wLight2 = SlideHitLight.size2.w;
-      const hLight2 = SlideHitLight.size2.h;
-      const lyJudge = SlidePlane.planeHeight;
-      for (let f = 0; f < allFX.length; f++) {
-        const fx = allFX[f];
-        const age = Math.max(0, (wallSec - fx.born) * 1000);
-        let f2 = Math.floor(age / SlideHitLight.frameMs2);
-        if (fx.loop) f2 %= SlideHitLight.count2;
-        if (f2 >= SlideHitLight.count2) continue;
-        const frame = atlas.frames[`light2_${f2}`];
-        if (!frame) continue;
-        const lx = fx.x * toLX;
-        this.light2Buf.pushAtlasSprite(
-          frame,
-          atlas.width,
-          atlas.height,
-          lx - wLight2 * 0.5,
-          lyJudge - hLight2 * 0.5,
-          lx + wLight2 * 0.5,
-          lyJudge + hLight2 * 0.5
-        );
-      }
-      this.renderer.drawTextured(this.light2Buf, proj3D, false, true);
-    }
 
     // 4) 2D HUD (Pause button, HP bar, Score #6ECAEE, Combo #FFFFFF, Acc #C24954)
     if (atlas) {

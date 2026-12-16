@@ -1,10 +1,10 @@
-// ReviewNotice.swift :: ReviewNoticeShape + ReviewNoticeLayer
+// Clean capsule review status notice
 import React, { useEffect, useRef, useState } from 'react';
 import { DesignScreen, panelLabelFontCss } from '../state/EditorConstants';
 
-const FADE_IN_MS = 80; // ReviewNotice.swift :: ReviewNoticeLayer.fadeIn (0.08s)
-const HOLD_MS = 400; // ReviewNotice.swift :: ReviewNoticeLayer.hold (0.4s)
-const FADE_OUT_MS = 220; // ReviewNotice.swift :: ReviewNoticeLayer.fadeOut (0.22s)
+const FADE_IN_MS = 80;
+const HOLD_MS = 400;
+const FADE_OUT_MS = 220;
 
 export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = ({ tick, compact }) => {
   const [opacity, setOpacity] = useState(0);
@@ -32,52 +32,43 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
   }, [tick]);
 
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
-  const W = 168; // ReviewNotice.swift :: ReviewNoticeLayer (width: 168)
-  const H = 34; // ReviewNotice.swift :: ReviewNoticeLayer (height: 34)
-  const cham = 6; // ReviewNotice.swift :: ReviewNoticeShape.cham
-  const step = 3.5; // ReviewNotice.swift :: ReviewNoticeShape.step
-  const upper = 17; // ReviewNotice.swift :: ReviewNoticeShape.upper
 
   return (
     <div
       style={{
         position: 'absolute',
-        top: 22, // ReviewNotice.swift :: ReviewNoticeLayer (padding .top 22)
+        top: 22,
         left: '50%',
         transform: 'translateX(-50%)',
-        width: W,
-        height: H,
+        padding: '7px 16px',
+        borderRadius: 999,
+        backgroundColor: 'rgba(15, 23, 42, 0.92)',
+        border: '1px solid rgba(52, 211, 153, 0.45)',
+        boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
         opacity,
         transition: `opacity ${durationMs}ms ${easing}`,
         pointerEvents: 'none',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'center',
+        gap: 7,
+        whiteSpace: 'nowrap',
       }}
     >
-      <svg
-        width={W}
-        height={H}
-        viewBox={`0 0 ${W} ${H}`}
-        style={{ position: 'absolute', inset: 0, display: 'block' }}
-      >
-        <polygon
-          points={`0,0 ${W - cham},0 ${W},${cham} ${W},${H} ${step},${H} ${step},${upper + step} 0,${upper}`} // ReviewNotice.swift :: ReviewNoticeShape
-          fill="rgba(0, 0, 0, 0.5)" // ReviewNotice.swift :: ReviewNoticeLayer
-          stroke="rgba(255, 255, 255, 0.3)" // ReviewNotice.swift :: ReviewNoticeLayer
-          strokeWidth={1} // ReviewNotice.swift :: ReviewNoticeLayer
-        />
+      <svg width={15} height={15} viewBox="0 0 16 16" fill="none" style={{ display: 'block', flexShrink: 0 }}>
+        <circle cx={8} cy={8} r={7} stroke="#34D399" strokeWidth={1.6} />
+        <path d="M 4.8 8.2 L 7.0 10.4 L 11.4 5.8" stroke="#34D399" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <span
         style={{
-          position: 'relative',
-          font: panelLabelFontCss(16, fontBoost), // ReviewNotice.swift :: ReviewNoticeLayer (font 16)
-          color: '#ffffff',
+          font: panelLabelFontCss(14, fontBoost),
+          fontWeight: 600,
+          color: '#f8fafc',
           lineHeight: 1,
         }}
       >
-        0 issue found
+        0 issues found
       </span>
     </div>
   );
 };
+

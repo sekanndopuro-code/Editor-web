@@ -121,7 +121,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     title: 'ノーツサウンドの種類',
     noteText:
       'ノーツサウンドは、再生中にノーツが再生ラインに触れる瞬間と、テストプレイで叩いた瞬間に鳴ります。0% で消せます。',
-    searchKeywords: ['ノーツ', '音色', 'hit', 'sample', '効果音'],
+    searchKeywords: ['ノーツ', '音色', 'click', 'tick', 'wood', 'soft', '効果音'],
   },
   {
     id: 'sharpStretch',
@@ -312,7 +312,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     category: 'ui',
     title: 'はみ出しノーツの確認・修正',
     noteText:
-      '描画は譜面データに忠実なので、データの端が x: 0〜255 の外にあるノーツは、そのまま外へ描かれます (Malody から持ってきた譜面や、プラグインが置いたノーツに多い)。「枠に収める」は、幅は変えずに中心を内側へ寄せて収めます。Undo で戻せます。',
+      '描画は譜面データに忠実なので、データの端が x: 0〜255 の外にあるノーツは、そのまま外へ描かれます (外部ツールで作られた譜面や、プラグインが置いたノーツに多い)。「枠に収める」は、幅は変えずに中心を内側へ寄せて収めます。Undo で戻せます。',
     searchKeywords: ['はみ出し', '数える', '枠に収める', '修正', 'overflow'],
   },
   {

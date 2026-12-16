@@ -2339,7 +2339,7 @@ function makeGlobals(printFn) {
 }
 
 // ============================================================
-// Editor API (Malody V プラグイン向け) と Swift から呼ぶ入口 LuaHost
+// Editor API (Lua プラグイン向け) と Swift から呼ぶ入口 LuaHost
 //   エディタ本体への操作は native(name, ...args) で Swift に橋渡しする
 // ============================================================
 function gcdN(a, b) {
@@ -2413,7 +2413,7 @@ function makeEditor() {
   const def = (name, fn) => {
     Ed.set(name, function (self, ...a) { return [fn(...a)]; });
   };
-  // ノーツは 1, 2, 3… の番号で渡す (本物の Malody もノーツ ID は数値。'm-' .. note .. 'grip' のように、文字列と連結できる)
+  // ノーツは 1, 2, 3… の番号で渡す (標準プラグイン API 互換の数値 ID。'm-' .. note .. 'grip' のように文字列と連結できる)
   const idToHandle = new Map();     // エディタ内部の ID (UUID 文字列) -> ノーツ番号
   const handleToId = new Map();
   let nextHandle = 1;
@@ -2523,7 +2523,7 @@ function makeEditor() {
   def('SetNoteBeat', (n, beat) => { native('setNoteBeat', nid(n, 1, 'SetNoteBeat'), ...beatArr(beat, 2, 'SetNoteBeat')); });
   def('SetNoteX', (n, x) => { native('setNoteX', nid(n, 1, 'SetNoteX'), num(x, 2, 'SetNoteX')); });
   def('SetNoteWidth', (n, w) => { native('setNoteW', nid(n, 1, 'SetNoteWidth'), num(w, 2, 'SetNoteWidth')); });
-  // AddNoteSlideBody: beat の順になる位置に挿入して、その位置 (0 始まり) を返す (本物の Malody と同じ)。同じ beat なら、あとから足したほうが後ろ
+  // AddNoteSlideBody: beat の順になる位置に挿入して、その位置 (0 始まり) を返す。同じ beat なら、あとから足したほうが後ろ
   def('AddNoteSlideBody', (n, beat) => native('addSeg', nid(n, 1, 'AddNoteSlideBody'), ...beatArr(beat, 2, 'AddNoteSlideBody')));
   // このエディタ独自: 並べ替えず、足した順のまま末尾に足す (beat が行ったり来たりする「バグスライド」を作るとき用)
   def('AppendNoteSlideBody', (n, beat) => native('appendSeg', nid(n, 1, 'AppendNoteSlideBody'), ...beatArr(beat, 2, 'AppendNoteSlideBody')));
@@ -2563,7 +2563,7 @@ function makeEditor() {
   // ----- 画面表示・入力 -----
   def('ShowMessage', (s) => { native('message', tostr(s)); });
   def('ShowTip', (s) => { native('tip', tostr(s)); });
-  // GetUserInput(題, 初期値, コールバック): Malody V のプラグインは、答えを function(値) ... end で受け取る書き方が多い (wipe2hold など)。
+  // GetUserInput(題, 初期値, コールバック): プラグイン側で答えを function(値) ... end で受け取る書き方 (wipe2hold など) に対応。
   //   OK を押したときだけコールバックを呼ぶ (キャンセルでは呼ばない)。コールバックを渡さず、戻り値で受け取る書き方もそのまま使える。
   //   コールバックは 3 番目 (題, 初期値, コールバック) が基本。初期値を省いた (題, コールバック) も受け付ける
   def('GetUserInput', (title, dflt, cb) => {

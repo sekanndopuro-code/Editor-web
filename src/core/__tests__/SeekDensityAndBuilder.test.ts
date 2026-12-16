@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Beat } from '../Beat';
 import { ChartData, TimeMap, nextNoteID, type Note } from '../ChartModel';
-import { PlayChartError, buildMalodyChart } from '../MalodyChartBuilder';
+import { PlayChartError, buildPlayChart } from '../PlayChartBuilder';
 import { SeekDensity } from '../SeekDensity';
 
 describe('SeekDensity', () => {
@@ -34,7 +34,7 @@ describe('SeekDensity', () => {
   });
 });
 
-describe('buildMalodyChart', () => {
+describe('buildPlayChart', () => {
   it('builds tap, wipe, and monotonic slide paths with offset and effects', () => {
     const chart = ChartData.parse(
       JSON.stringify({
@@ -61,7 +61,7 @@ describe('buildMalodyChart', () => {
       })
     );
 
-    const built = buildMalodyChart(chart);
+    const built = buildPlayChart(chart);
     expect(built.title).toBe('Playable');
     expect(built.offset).toBeCloseTo(0.15, 9);
     expect(built.notes).toHaveLength(3);
@@ -82,6 +82,6 @@ describe('buildMalodyChart', () => {
       notes: [],
       soundEntries: [],
     });
-    expect(() => buildMalodyChart(chart)).toThrow(PlayChartError);
+    expect(() => buildPlayChart(chart)).toThrow(PlayChartError);
   });
 });

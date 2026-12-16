@@ -174,8 +174,13 @@ function drawNotes(
       }
       const cy = g.py(curB);
       if (cy > -24 && cy < H + 24) {
-        dotXs.push(g.px(curX));
-        dotYs.push(cy); // Renderers.swift :: LaneRenderer.drawNotes (seg dots stay normal color)
+        if (isSel) {
+          selDotXs.push(g.px(curX));
+          selDotYs.push(cy);
+        } else {
+          dotXs.push(g.px(curX));
+          dotYs.push(cy);
+        }
       }
       prevB = curB;
       prevX = curX;

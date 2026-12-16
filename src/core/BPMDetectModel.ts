@@ -379,7 +379,7 @@ export interface BPMDetectStoreData {
   snapFirstMarker: boolean;
 }
 
-const STORAGE_PREFIX = 'malody_slide_editor.bpmDetect.v1.';
+const STORAGE_PREFIX = 'slide_chart_editor.bpmDetect.v1.';
 
 function fnv1aHex(input: string): string {
   let h = 0x811c9dc5;

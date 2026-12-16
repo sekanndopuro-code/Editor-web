@@ -1,19 +1,14 @@
-// GridSettingsDialog.swift :: GridSettingsDialog / GridDialogFrameShape / GridBarShape
+// Clean rounded GridSettingsDialog modal
 import React, { useRef, useState } from 'react';
 import { DesignScreen, panelLabelFontCss, panelMenuFontCss } from '../state/EditorConstants';
 import type { EditorState } from '../state/EditorState';
 
-const MIN_LINES = 1; // GridSettingsDialog.swift :: GridSettingsDialog.minLines
-const MAX_LINES = 64; // GridSettingsDialog.swift :: GridSettingsDialog.maxLines
-const DESIGN_W = 801.25; // GridSettingsDialog.swift :: GridSettingsDialog.designW
-const DESIGN_H = 356.25; // GridSettingsDialog.swift :: GridSettingsDialog.designH
-const LABEL_W = 166.5; // GridSettingsDialog.swift :: GridSettingsDialog.labelW
-const LABEL_GAP = 20.5; // GridSettingsDialog.swift :: GridSettingsDialog.labelGap
-const BAR_W = 584; // GridSettingsDialog.swift :: GridSettingsDialog.barW
-const BAR_H = 35; // GridSettingsDialog.swift :: GridSettingsDialog.barH
-const BOX_SIZE = 36.5; // GridSettingsDialog.swift :: GridSettingsDialog.boxSize
-const BUTTON_W = 192.75; // GridSettingsDialog.swift :: GridSettingsDialog.buttonW
-const BUTTON_H = 50.75; // GridSettingsDialog.swift :: GridSettingsDialog.buttonH
+const MIN_LINES = 1;
+const MAX_LINES = 64;
+const PRESETS = [4, 8, 12, 16, 24, 32, 64] as const;
+const CARD_W = 540;
+const CARD_H = 336;
+const ACCENT_CYAN = '#22D3EE';
 
 export const GridSettingsDialog: React.FC<{
   state: EditorState;
@@ -23,235 +18,243 @@ export const GridSettingsDialog: React.FC<{
 }> = ({ state, designWidth, designHeight, compact }) => {
   const [lines, setLines] = useState<number>(state.gridLines);
   const [align, setAlign] = useState<boolean>(state.gridAlign);
-  const barRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
-  const dialogScale = Math.min(1, (designWidth - 24) / DESIGN_W, (designHeight - 24) / DESIGN_H); // GridSettingsDialog.swift :: body (scale)
+  const dialogScale = Math.min(1, (designWidth - 24) / CARD_W, (designHeight - 24) / CARD_H);
 
   const clamped = Math.min(Math.max(lines, MIN_LINES), MAX_LINES);
   const frac = (clamped - MIN_LINES) / (MAX_LINES - MIN_LINES);
-  const fillW = BAR_W * frac;
 
-  const updateBarFromClientX = (clientX: number) => {
-    const el = barRef.current;
+  const updateFromClientX = (clientX: number) => {
+    const el = trackRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const localX = ((clientX - rect.left) / Math.max(rect.width, 1)) * BAR_W;
-    const f = Math.min(Math.max(localX / BAR_W, 0), 1);
-    const span = MAX_LINES - MIN_LINES;
-    setLines(MIN_LINES + Math.round(f * span)); // GridSettingsDialog.swift :: bar drag
+    const f = Math.min(Math.max((clientX - rect.left) / Math.max(rect.width, 1), 0), 1);
+    setLines(MIN_LINES + Math.round(f * (MAX_LINES - MIN_LINES)));
+  };
+
+  const close = () => {
+    state.showGridDialog = false;
+    state.emitUI();
   };
 
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
+      onClick={close}
       style={{
         position: 'absolute',
         inset: 0,
+        zIndex: 50,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.25)',
-        backdropFilter: 'blur(18px)', // GridSettingsDialog.swift :: BackdropBlur
-        WebkitBackdropFilter: 'blur(18px)',
+        backgroundColor: 'rgba(2, 6, 23, 0.52)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
       }}
     >
       <div
+        onClick={(e) => e.stopPropagation()}
         style={{
-          position: 'relative',
-          width: DESIGN_W,
-          height: DESIGN_H,
+          width: CARD_W,
+          padding: '24px 28px',
+          boxSizing: 'border-box',
+          borderRadius: 16,
+          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+          border: '1px solid rgba(148, 163, 184, 0.30)',
+          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.55)',
           transform: `scale(${dialogScale})`,
           transformOrigin: 'center center',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 18,
+          color: '#f8fafc',
         }}
       >
-        {/* GridDialogFrameShape (GridSettingsDialog.swift :: GridDialogFrameShape) */}
-        <svg
-          width={DESIGN_W}
-          height={DESIGN_H}
-          viewBox={`0 0 ${DESIGN_W} ${DESIGN_H}`}
-          style={{ position: 'absolute', inset: 0, display: 'block' }}
-        >
-          <polygon
-            points={`0,0 ${DESIGN_W - 12.5},0 ${DESIGN_W},12.5 ${DESIGN_W},${DESIGN_H} 7.5,${DESIGN_H} 7.5,99.75 0,92.25`} // GridSettingsDialog.swift :: GridDialogFrameShape
-            fill="rgba(0, 0, 0, 0.5)" // GridSettingsDialog.swift :: dialog
-            stroke="rgba(255, 255, 255, 0.3)" // GridSettingsDialog.swift :: dialog
-            strokeWidth={1.5} // GridSettingsDialog.swift :: dialog
-          />
-        </svg>
-
-        {/* Grid lines row (y: 46.25) */}
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 46.25, // GridSettingsDialog.swift :: dialog
-            height: BAR_H,
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: LABEL_W,
-              textAlign: 'right',
-              color: '#ffffff',
-              font: panelLabelFontCss(19, fontBoost), // GridSettingsDialog.swift :: linesRow
-              lineHeight: 1,
-            }}
-          >
-            Grid lines
-          </div>
-          <div
-            ref={barRef}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              draggingRef.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              updateBarFromClientX(e.clientX);
-            }}
-            onPointerMove={(e) => {
-              if (!draggingRef.current) return;
-              updateBarFromClientX(e.clientX);
-            }}
-            onPointerUp={(e) => {
-              draggingRef.current = false;
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId);
-              }
-            }}
-            onPointerCancel={() => {
-              draggingRef.current = false;
-            }}
-            style={{
-              position: 'relative',
-              marginLeft: LABEL_GAP,
-              width: BAR_W,
-              height: BAR_H,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              touchAction: 'none',
-            }}
-          >
-            <svg
-              width={BAR_W}
-              height={BAR_H}
-              viewBox={`0 0 ${BAR_W} ${BAR_H}`}
-              style={{ position: 'absolute', inset: 0, display: 'block' }}
-            >
-              <defs>
-                <clipPath id="gridBarClipMask">
-                  <rect x={0} y={0} width={fillW} height={BAR_H} />
-                </clipPath>
-              </defs>
-              <polygon
-                points={`0,0 ${BAR_W - 13.5},0 ${BAR_W},13.5 ${BAR_W},${BAR_H} 8,${BAR_H} 8,26.5 0,18`} // GridSettingsDialog.swift :: GridBarShape
-                fill="rgba(255, 255, 255, 0.5)" // GridSettingsDialog.swift :: bar
-                clipPath="url(#gridBarClipMask)"
-              />
-              <polygon
-                points={`0,0 ${BAR_W - 13.5},0 ${BAR_W},13.5 ${BAR_W},${BAR_H} 8,${BAR_H} 8,26.5 0,18`} // GridSettingsDialog.swift :: GridBarShape
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.6)" // GridSettingsDialog.swift :: bar
-                strokeWidth={0.8} // GridSettingsDialog.swift :: bar
-              />
-            </svg>
+        {/* Header + value + steppers */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ font: panelLabelFontCss(20, fontBoost), fontWeight: 700, color: '#f8fafc' }}>
+            Grid Settings
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ font: panelLabelFontCss(15, fontBoost), color: 'rgba(203, 213, 225, 0.8)' }}>
+              Grid lines
+            </span>
+            <StepperBtn
+              label="−"
+              onClick={() => setLines((v) => Math.max(MIN_LINES, v - 1))}
+            />
             <span
               style={{
-                position: 'relative',
-                color: '#ffffff',
-                font: panelMenuFontCss(23, fontBoost), // GridSettingsDialog.swift :: bar
-                lineHeight: 1,
-                pointerEvents: 'none',
+                minWidth: 38,
+                textAlign: 'center',
+                font: panelMenuFontCss(22, fontBoost),
+                color: ACCENT_CYAN,
               }}
             >
               {lines}
             </span>
+            <StepperBtn
+              label="+"
+              onClick={() => setLines((v) => Math.min(MAX_LINES, v + 1))}
+            />
           </div>
         </div>
 
-        {/* Grid align row (y: 117.75) */}
+        {/* Full-width interactive track */}
         <div
-          onClick={() => setAlign((v) => !v)}
+          ref={trackRef}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            draggingRef.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateFromClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (!draggingRef.current) return;
+            updateFromClientX(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            draggingRef.current = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          }}
+          onPointerCancel={() => {
+            draggingRef.current = false;
+          }}
           style={{
-            position: 'absolute',
-            left: 0,
-            top: 117.75, // GridSettingsDialog.swift :: dialog
-            width: LABEL_W + LABEL_GAP + BOX_SIZE + 8, // GridSettingsDialog.swift :: alignRow
-            height: 44, // GridSettingsDialog.swift :: alignRow
+            position: 'relative',
+            height: 28,
             display: 'flex',
             alignItems: 'center',
             cursor: 'pointer',
+            touchAction: 'none',
           }}
         >
-          <div
-            style={{
-              width: LABEL_W,
-              textAlign: 'right',
-              color: '#ffffff',
-              font: panelLabelFontCss(19, fontBoost), // GridSettingsDialog.swift :: alignRow
-              lineHeight: 1,
-            }}
-          >
-            Grid align
-          </div>
           <div
             style={{
               position: 'relative',
-              marginLeft: LABEL_GAP,
-              width: BOX_SIZE,
-              height: BOX_SIZE,
-              border: '2.4px solid #ffffff', // GridSettingsDialog.swift :: checkbox
-              boxSizing: 'border-box',
+              width: '100%',
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: 'rgba(30, 41, 59, 0.95)',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              overflow: 'hidden',
             }}
           >
-            {align && (
-              <svg
-                width={BOX_SIZE}
-                height={BOX_SIZE}
-                viewBox={`0 0 ${BOX_SIZE} ${BOX_SIZE}`}
-                style={{ position: 'absolute', inset: -2.4, display: 'block' }}
-              >
-                <polyline
-                  points="8.2,19.5 14.2,25.5 28.5,11.5" // GridSettingsDialog.swift :: checkbox
-                  fill="none"
-                  stroke="#ffffff"
-                  strokeWidth={3.2} // GridSettingsDialog.swift :: checkbox
-                  strokeLinecap="butt"
-                  strokeLinejoin="miter"
-                />
-              </svg>
-            )}
+            <div
+              style={{
+                width: `${(frac * 100).toFixed(2)}%`,
+                height: '100%',
+                borderRadius: 4,
+                backgroundColor: ACCENT_CYAN,
+              }}
+            />
           </div>
-        </div>
-
-        {/* 戻る / 完了 buttons (x: 197.5, y: 267, spacing: 21.5) */}
-        <div
-          style={{
-            position: 'absolute',
-            left: 197.5, // GridSettingsDialog.swift :: dialog
-            top: 267, // GridSettingsDialog.swift :: dialog
-            display: 'flex',
-            gap: 21.5, // GridSettingsDialog.swift :: dialog
-          }}
-        >
-          <GridActionButton
-            title="戻る"
-            onClick={() => {
-              state.showGridDialog = false;
-              state.emitUI();
+          <div
+            style={{
+              position: 'absolute',
+              left: `${(frac * 100).toFixed(2)}%`,
+              top: '50%',
+              width: 20,
+              height: 20,
+              borderRadius: 10,
+              transform: 'translate(-50%, -50%)',
+              backgroundColor: '#f8fafc',
+              border: `2.5px solid ${ACCENT_CYAN}`,
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.45)',
+              pointerEvents: 'none',
             }}
           />
+        </div>
+
+        {/* Quick presets */}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+          {PRESETS.map((p) => {
+            const active = lines === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setLines(p)}
+                style={{
+                  flex: 1,
+                  height: 34,
+                  borderRadius: 8,
+                  backgroundColor: active ? 'rgba(34, 211, 238, 0.20)' : 'rgba(30, 41, 59, 0.72)',
+                  border: active ? `1.2px solid ${ACCENT_CYAN}` : '1px solid rgba(148, 163, 184, 0.25)',
+                  color: active ? ACCENT_CYAN : '#e2e8f0',
+                  font: panelMenuFontCss(15, fontBoost),
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                {p}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Grid align switch row */}
+        <button
+          type="button"
+          onClick={() => setAlign((v) => !v)}
+          style={{
+            height: 46,
+            padding: '0 14px',
+            borderRadius: 10,
+            backgroundColor: 'rgba(30, 41, 59, 0.62)',
+            border: '1px solid rgba(148, 163, 184, 0.22)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            cursor: 'pointer',
+            color: '#f8fafc',
+          }}
+        >
+          <span style={{ font: panelLabelFontCss(17, fontBoost), color: '#f8fafc' }}>
+            Grid align
+          </span>
+          <span
+            style={{
+              width: 44,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: align ? ACCENT_CYAN : 'rgba(71, 85, 105, 0.75)',
+              padding: 2,
+              boxSizing: 'border-box',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: align ? 'flex-end' : 'flex-start',
+              transition: 'background-color 0.14s ease',
+            }}
+          >
+            <span
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: 10,
+                backgroundColor: '#ffffff',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.35)',
+              }}
+            />
+          </span>
+        </button>
+
+        {/* Cancel / Apply actions */}
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 2 }}>
+          <GridActionButton title="Cancel" onClick={close} />
           <GridActionButton
-            title="完了"
+            title="Apply"
+            primary
             onClick={() => {
               state.gridLines = lines;
               state.gridAlign = align;
-              state.showGridDialog = false;
-              state.emitUI();
+              close();
             }}
           />
         </div>
@@ -260,7 +263,36 @@ export const GridSettingsDialog: React.FC<{
   );
 };
 
-const GridActionButton: React.FC<{ title: string; onClick: () => void }> = ({ title, onClick }) => {
+const StepperBtn: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    style={{
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      backgroundColor: 'rgba(30, 41, 59, 0.85)',
+      border: '1px solid rgba(148, 163, 184, 0.32)',
+      color: '#f8fafc',
+      fontSize: 18,
+      fontWeight: 600,
+      lineHeight: 1,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      cursor: 'pointer',
+      padding: 0,
+    }}
+  >
+    {label}
+  </button>
+);
+
+const GridActionButton: React.FC<{ title: string; primary?: boolean; onClick: () => void }> = ({
+  title,
+  primary = false,
+  onClick,
+}) => {
   const [pressed, setPressed] = useState(false);
   return (
     <button
@@ -271,23 +303,25 @@ const GridActionButton: React.FC<{ title: string; onClick: () => void }> = ({ ti
       onPointerLeave={() => setPressed(false)}
       onPointerCancel={() => setPressed(false)}
       style={{
-        width: BUTTON_W, // GridSettingsDialog.swift :: buttonW
-        height: BUTTON_H, // GridSettingsDialog.swift :: buttonH
-        backgroundColor: 'rgba(0, 0, 0, 0.25)', // GridSettingsDialog.swift :: dialogButton
-        border: '1.75px solid #ffffff', // GridSettingsDialog.swift :: dialogButton
-        color: '#ffffff',
+        minWidth: 112,
+        height: 42,
+        padding: '0 20px',
+        borderRadius: 10,
+        backgroundColor: primary ? 'rgba(34, 211, 238, 0.22)' : 'rgba(30, 41, 59, 0.78)',
+        border: primary ? `1.5px solid ${ACCENT_CYAN}` : '1px solid rgba(148, 163, 184, 0.30)',
+        color: primary ? ACCENT_CYAN : '#e2e8f0',
         fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-        fontSize: 22, // GridSettingsDialog.swift :: dialogButton
-        fontWeight: 300, // GridSettingsDialog.swift :: dialogButton
+        fontSize: 16,
+        fontWeight: 600,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // GridSettingsDialog.swift :: GridDialogButtonStyle
-        padding: 0,
+        opacity: pressed ? 0.65 : 1,
       }}
     >
       {title}
     </button>
   );
 };
+

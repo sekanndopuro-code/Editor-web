@@ -50,7 +50,7 @@ export function normalizeNumberInput(s: string): string {
 export type BeatTriple = [number, number, number];
 
 /**
- * Malody の beat 表記 [整数部, 分子, 分母] (= 整数部 + 分子/分母)。0拍始まり。
+ * .mc 形式の beat 表記 [整数部, 分子, 分母] (= 整数部 + 分子/分母)。0拍始まり。
  */
 export class Beat {
   readonly m: number;

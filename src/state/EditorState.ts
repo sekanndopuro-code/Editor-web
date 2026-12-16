@@ -52,7 +52,7 @@ import {
   type SpectrogramMode,
   type SpectrogramOptions,
 } from '../audio/SpectrogramDSP';
-import { DEFAULT_NOTE_SOUND, KeySound, isNoteSoundId, type NoteSoundId } from '../audio/KeySound';
+import { DEFAULT_NOTE_SOUND, KeySound, isNoteSoundId, normalizeNoteSoundId, type NoteSoundId } from '../audio/KeySound';
 import { LuaEngine, type RunningPluginHandle } from '../plugins/LuaEngine';
 import { base64ToBytes } from '../plugins/PluginImageTools';
 import type { PluginSession } from '../plugins/PluginSession';
@@ -476,7 +476,7 @@ export class EditorState {
     this.recomputeTotal();
     this.loadPersistedSettings();
     try {
-      window.localStorage.removeItem('malody_slide_editor.lastChart');
+      window.localStorage.removeItem('slide_chart_editor.lastChart');
     } catch {
       // Ignore storage access errors
     }
@@ -542,8 +542,8 @@ export class EditorState {
     const noteVol = EditorState.readStoredNumber('editor.noteVolume');
     if (noteVol !== null) this._noteVolume = Math.min(Math.max(noteVol, 0), 1);
 
-    const noteSound = EditorState.readStoredString('editor.noteSound');
-    if (isNoteSoundId(noteSound)) this._noteSound = noteSound;
+    const noteSound = normalizeNoteSoundId(EditorState.readStoredString('editor.noteSound'));
+    if (noteSound) this._noteSound = noteSound;
 
     const noteH = EditorState.readStoredNumber('editor.noteHeightScale');
     if (noteH !== null) this._noteHeightScale = NoteHeightConstants.clamp(noteH);
@@ -2323,7 +2323,7 @@ export class EditorState {
     }
     this.sessionPersistenceEnabled = false;
     try {
-      localStorage.removeItem('malody_slide_editor.lastChart');
+      localStorage.removeItem('slide_chart_editor.lastChart');
     } catch {
       // Ignore storage errors
     }

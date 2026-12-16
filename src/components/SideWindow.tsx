@@ -45,46 +45,10 @@ function sideWindowHitExtra(scale: number, compact: boolean): number {
 }
 
 function sideWindowFormSpacing(hitExtra: number): number {
-  // SideWindow.swift :: SideWindow.formSpacing(hitExtra:)
-  return Math.max(12, hitExtra * 2); // SideWindow.swift :: SideWindow.formSpacing (12pt)
+  return Math.max(12, hitExtra * 2);
 }
 
-const SideWindowShapeSvg: React.FC<{ width: number; height: number }> = ({ width, height }) => {
-  // SideWindow.swift :: SideWindowShape + SideWindow.body
-  const cham = 12; // SideWindow.swift :: SideWindowShape.cham
-  const points = [
-    `0,0`,
-    `${width - cham},0`,
-    `${width},${cham}`,
-    `${width},${height - cham}`,
-    `${width - cham},${height}`,
-    `7.5,${height}`, // SideWindow.swift :: SideWindowShape (r.minX + 7.5)
-    `7.5,99.75`, // SideWindow.swift :: SideWindowShape (r.minX + 7.5, r.minY + 99.75)
-    `0,92.25`, // SideWindow.swift :: SideWindowShape (r.minX, r.minY + 92.25)
-  ].join(' ');
-
-  return (
-    <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        display: 'block',
-        overflow: 'visible',
-        pointerEvents: 'none',
-      }}
-    >
-      <polygon
-        points={points}
-        fill="rgba(0, 0, 0, 0.72)" // SideWindow.swift :: SideWindow.body (Color.black.opacity(0.72))
-        stroke="rgba(255, 255, 255, 0.35)" // SideWindow.swift :: SideWindow.body (Color.white.opacity(0.35))
-        strokeWidth={1} // SideWindow.swift :: SideWindow.body (lineWidth: 1)
-      />
-    </svg>
-  );
-};
+const SIDE_ACCENT_CYAN = '#22D3EE';
 
 const SideTitle: React.FC<{ text: string; fontBoost: number }> = ({ text, fontBoost }) => (
   // SideWindow.swift :: SideTitle
@@ -125,9 +89,10 @@ const SideListRow: React.FC<{
       paddingRight: 0,
       paddingLeft: 16.5, // SideWindow.swift :: SideListRow
       border: 'none',
-      backgroundColor: selected ? 'rgba(255, 255, 255, 0.41)' : 'transparent', // SideWindow.swift :: SideListRow
-      color: selected ? '#ffffff' : SwiftColors.panelBlue, // SideWindow.swift :: SideListRow
-      font: panelLabelFontCss(15, fontBoost), // SideWindow.swift :: SideListRow (PanelFont.label(15))
+      borderRadius: 8,
+      backgroundColor: selected ? 'rgba(34, 211, 238, 0.16)' : 'transparent',
+      color: selected ? '#f8fafc' : SIDE_ACCENT_CYAN,
+      font: panelLabelFontCss(15, fontBoost),
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'flex-start',
@@ -147,7 +112,6 @@ const SideFormRow: React.FC<{
   fontBoost: number;
   children: React.ReactNode;
 }> = ({ label, fontBoost, children }) => (
-  // SideWindow.swift :: SideFormRow
   <div
     style={{
       display: 'flex',
@@ -158,9 +122,9 @@ const SideFormRow: React.FC<{
   >
     <div
       style={{
-        width: 70, // SideWindow.swift :: SideFormRow
-        font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideFormRow (PanelFont.label(22))
-        color: '#ffffff',
+        width: 70,
+        font: panelLabelFontCss(22, fontBoost),
+        color: '#f8fafc',
         textAlign: 'left',
         lineHeight: 1.2,
         flexShrink: 0,
@@ -181,7 +145,6 @@ const SideField: React.FC<{
   hitExtra: number;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }> = ({ value, onChange, placeholder, fontBoost, hitExtra, inputMode }) => {
-  // SideWindow.swift :: SideField
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   return (
@@ -192,11 +155,13 @@ const SideField: React.FC<{
       }}
       style={{
         position: 'relative',
-        width: 170, // SideWindow.swift :: SideField
-        height: 44, // SideWindow.swift :: SideField
-        paddingLeft: 6, // SideWindow.swift :: SideField
-        paddingRight: 6, // SideWindow.swift :: SideField
-        border: '2px solid #ffffff', // SideWindow.swift :: SideField (lineWidth: 2)
+        width: 170,
+        height: 44,
+        paddingLeft: 8,
+        paddingRight: 8,
+        borderRadius: 8,
+        backgroundColor: 'rgba(30, 41, 59, 0.68)',
+        border: '1.5px solid rgba(148, 163, 184, 0.45)',
         boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
@@ -237,9 +202,9 @@ const SideField: React.FC<{
           padding: 0,
           margin: 0,
           textAlign: 'center',
-          font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideField (PanelFont.label(22))
-          color: '#ffffff',
-          caretColor: '#ffffff',
+          font: panelLabelFontCss(22, fontBoost),
+          color: '#f8fafc',
+          caretColor: SIDE_ACCENT_CYAN,
         }}
       />
       {value.length === 0 && (
@@ -250,8 +215,8 @@ const SideField: React.FC<{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            font: panelLabelFontCss(18, fontBoost), // SideWindow.swift :: SideField (PanelFont.label(18))
-            color: 'rgba(255, 255, 255, 0.3)', // SideWindow.swift :: SideField
+            font: panelLabelFontCss(18, fontBoost),
+            color: 'rgba(203, 213, 225, 0.38)',
             pointerEvents: 'none',
           }}
         >
@@ -269,7 +234,6 @@ const SideButton: React.FC<{
   fullWidth?: boolean;
   onClick: () => void;
 }> = ({ title, fontBoost, hitExtra, fullWidth = false, onClick }) => {
-  // SideWindow.swift :: SideButton + SidePressStyle
   const [pressed, setPressed] = useState(false);
 
   return (
@@ -287,15 +251,16 @@ const SideButton: React.FC<{
         position: 'relative',
         flex: fullWidth ? 'none' : 1,
         width: fullWidth ? '100%' : undefined,
-        minHeight: 44, // SideWindow.swift :: SideButton
-        paddingTop: 6, // SideWindow.swift :: SideButton
-        paddingBottom: 6, // SideWindow.swift :: SideButton
-        paddingLeft: 0,
-        paddingRight: 0,
-        border: '2px solid #ffffff', // SideWindow.swift :: SideButton (lineWidth: 2)
-        background: 'transparent',
-        color: '#ffffff',
-        font: panelLabelFontCss(26, fontBoost), // SideWindow.swift :: SideButton (PanelFont.label(26))
+        minHeight: 44,
+        paddingTop: 6,
+        paddingBottom: 6,
+        paddingLeft: 8,
+        paddingRight: 8,
+        borderRadius: 8,
+        border: '1.5px solid rgba(148, 163, 184, 0.42)',
+        backgroundColor: 'rgba(30, 41, 59, 0.72)',
+        color: '#f8fafc',
+        font: panelLabelFontCss(24, fontBoost),
         lineHeight: 1.1,
         textAlign: 'center',
         display: 'flex',
@@ -303,7 +268,7 @@ const SideButton: React.FC<{
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.62 : 1,
         flexShrink: 0,
       }}
     >
@@ -329,7 +294,6 @@ const SideSmallButton: React.FC<{
   hitExtra: number;
   onClick: () => void;
 }> = ({ title, fontBoost, hitExtra, onClick }) => {
-  // SideWindow.swift :: SideSmallButton + SidePressStyle
   const [pressed, setPressed] = useState(false);
 
   return (
@@ -345,15 +309,16 @@ const SideSmallButton: React.FC<{
       onPointerCancel={() => setPressed(false)}
       style={{
         position: 'relative',
-        height: 44, // SideWindow.swift :: SideSmallButton
-        paddingLeft: 10, // SideWindow.swift :: SideSmallButton
-        paddingRight: 10, // SideWindow.swift :: SideSmallButton
+        height: 44,
+        paddingLeft: 12,
+        paddingRight: 12,
         paddingTop: 0,
         paddingBottom: 0,
-        border: '1.5px solid rgba(255, 255, 255, 0.7)', // SideWindow.swift :: SideSmallButton
-        background: 'transparent',
-        color: '#ffffff',
-        font: panelLabelFontCss(16, fontBoost), // SideWindow.swift :: SideSmallButton (PanelFont.label(16))
+        borderRadius: 8,
+        border: '1px solid rgba(148, 163, 184, 0.35)',
+        backgroundColor: 'rgba(30, 41, 59, 0.72)',
+        color: '#e2e8f0',
+        font: panelLabelFontCss(16, fontBoost),
         lineHeight: 1.1,
         whiteSpace: 'nowrap',
         display: 'flex',
@@ -361,7 +326,7 @@ const SideSmallButton: React.FC<{
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.62 : 1,
         flexShrink: 0,
       }}
     >
@@ -388,9 +353,8 @@ const SideChoice: React.FC<{
   hitExtra: number;
   onClick: () => void;
 }> = ({ title, selected, fontBoost, hitExtra, onClick }) => {
-  // SideWindow.swift :: SideChoice + SidePressStyle
   const [pressed, setPressed] = useState(false);
-  const fg = selected ? SwiftColors.panelBlue : '#ffffff'; // SideWindow.swift :: SideChoice
+  const fg = selected ? SIDE_ACCENT_CYAN : '#f8fafc';
 
   return (
     <button
@@ -406,19 +370,20 @@ const SideChoice: React.FC<{
       style={{
         position: 'relative',
         flex: 1,
-        height: 44, // SideWindow.swift :: SideChoice
-        padding: 0,
-        border: `2px solid ${fg}`, // SideWindow.swift :: SideChoice (lineWidth: 2)
-        background: 'transparent',
+        height: 44,
+        padding: '0 6px',
+        borderRadius: 8,
+        border: selected ? `1.5px solid ${SIDE_ACCENT_CYAN}` : '1.5px solid rgba(148, 163, 184, 0.38)',
+        backgroundColor: selected ? 'rgba(34, 211, 238, 0.16)' : 'rgba(30, 41, 59, 0.64)',
         color: fg,
-        font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideChoice (PanelFont.label(22))
+        font: panelLabelFontCss(21, fontBoost),
         lineHeight: 1.1,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.62 : 1,
       }}
     >
       {hitExtra > 0 && (
@@ -2563,7 +2528,6 @@ export const SidePanelLayer: React.FC<{
       {renderedKind !== null && (
         <div
           onClick={() => {
-            // SideWindow.swift :: SideWindow (dismiss keyboard when tapping empty space inside window)
             if (document.activeElement instanceof HTMLElement) {
               document.activeElement.blur();
             }
@@ -2574,18 +2538,55 @@ export const SidePanelLayer: React.FC<{
             right: 0,
             width,
             height,
-            paddingLeft: isSettingPanel ? 24 : SIDE_WINDOW_LEADING_PAD, // SideWindow.swift :: SideWindow.leadingPad
-            paddingRight: isSettingPanel ? 24 : SIDE_WINDOW_TRAILING_PAD, // SideWindow.swift :: SideWindow.trailingPad
+            paddingLeft: isSettingPanel ? 24 : SIDE_WINDOW_LEADING_PAD,
+            paddingRight: isSettingPanel ? 24 : SIDE_WINDOW_TRAILING_PAD,
             boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',
+            borderTopLeftRadius: 18,
+            borderBottomLeftRadius: 18,
+            backgroundColor: 'rgba(13, 19, 31, 0.95)',
+            borderLeft: '1px solid rgba(148, 163, 184, 0.28)',
+            borderTop: '1px solid rgba(148, 163, 184, 0.28)',
+            borderBottom: '1px solid rgba(148, 163, 184, 0.28)',
+            boxShadow: '-8px 0 28px rgba(0, 0, 0, 0.48)',
+            overflow: 'hidden',
             transform: slidIn ? 'translateX(0px)' : `translateX(${width}px)`,
             transition: slidIn
-              ? `transform ${SIDE_WINDOW_OPEN_DURATION_S}s ease-out` // SideWindow.swift :: SideWindow.openAnimation
-              : `transform ${SIDE_WINDOW_CLOSE_DURATION_S}s ease-in`, // SideWindow.swift :: SideWindow.closeAnimation
+              ? `transform ${SIDE_WINDOW_OPEN_DURATION_S}s ease-out`
+              : `transform ${SIDE_WINDOW_CLOSE_DURATION_S}s ease-in`,
           }}
         >
-          <SideWindowShapeSvg width={width} height={height} />
+          <button
+            type="button"
+            aria-label="Close panel"
+            onClick={(e) => {
+              e.stopPropagation();
+              state.closeSidePanel();
+            }}
+            style={{
+              position: 'absolute',
+              top: 12,
+              right: 14,
+              zIndex: 10,
+              width: 32,
+              height: 32,
+              borderRadius: '50%',
+              backgroundColor: 'rgba(30, 41, 59, 0.85)',
+              border: '1px solid rgba(148, 163, 184, 0.35)',
+              color: '#cbd5e1',
+              fontSize: 18,
+              fontWeight: 600,
+              lineHeight: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            ×
+          </button>
           <div
             style={{
               position: 'relative',

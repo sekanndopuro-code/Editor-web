@@ -7,7 +7,7 @@ export interface StoredPluginFile {
   data: ArrayBuffer;
 }
 
-const DB_NAME = 'malody_slide_editor_plugins';
+const DB_NAME = 'slide_chart_editor_plugins';
 const DB_VERSION = 1;
 const STORE_NAME = 'files';
 

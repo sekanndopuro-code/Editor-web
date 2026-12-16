@@ -1,5 +1,5 @@
 // Converts in-memory ChartData into a playable SlideChart for TestPlay.
-// Ported from Sources/TestPlay/MalodyChartBuilder.swift.
+// Ported from Sources/TestPlay/PlayChartBuilder.swift.
 import { Beat } from '../core/Beat';
 import { ChartData } from '../core/ChartModel';
 import { makeSlideBeat, SlideChart, type SlideRawChart } from './SlideCore';

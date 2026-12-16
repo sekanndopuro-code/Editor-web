@@ -137,6 +137,7 @@ export class SlidePlaySession {
   private holdFX = new Map<number, HitFX>();
   private judgeGrade = -1;
   private judgeBorn = 0;
+  private judgeSubKind: 'fast' | 'late' | null = null;
   private drawHead = 0;
   private finishTriggered = false;
   private lastWallSec = 0;
@@ -205,6 +206,7 @@ export class SlidePlaySession {
       if (ev.kind === 'head') {
         this.judgeGrade = SlideJudgeText.frame(ev.grade);
         this.judgeBorn = wall;
+        this.judgeSubKind = (ev.grade === 4 || ev.grade === 8) ? (ev.early ? 'fast' : 'late') : null;
         if (ev.grade !== 1) {
           this.spawnHitFX(ev.x, wall);
         }
@@ -241,6 +243,7 @@ export class SlidePlaySession {
     this.touchRings.length = 0;
     this.activeTouchPts.clear();
     this.judgeGrade = -1;
+    this.judgeSubKind = null;
     this.drawHead = 0;
     this.finishTriggered = false;
     this.lastScoreKey = -1;
@@ -609,6 +612,31 @@ export class SlidePlaySession {
             1,
             alpha
           );
+          if (this.judgeSubKind) {
+            const subFrame = atlas.frames[this.judgeSubKind];
+            if (subFrame) {
+              const jwSub = 190 * pop;
+              const jhSub = 52 * pop;
+              const jySub = jy - jh * 0.62;
+              this.planeTexBuf.pushAtlasSprite(
+                subFrame,
+                atlas.width,
+                atlas.height,
+                jx - jwSub * 0.5,
+                jySub - jhSub * 0.5,
+                jx + jwSub * 0.5,
+                jySub + jhSub * 0.5,
+                0,
+                0,
+                1,
+                1,
+                1,
+                1,
+                1,
+                alpha
+              );
+            }
+          }
         }
       }
     }

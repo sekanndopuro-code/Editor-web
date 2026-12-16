@@ -1,33 +1,47 @@
-// KeySound.swift + KeySoundData.swift
+// KeySound.swift
 // ノーツサウンドは Safari ネイティブ展開できる 16-bit PCM WAV 4種類をオンデマンド読込します。
 import { getSharedAudioContext, SongPCM, unlockAudioContext } from './AudioEngine';
-import hitWavUrl from './sounds/hit.wav?url';
-import hit1WavUrl from './sounds/hit-1.wav?url';
-import hit2WavUrl from './sounds/hit-2.wav?url';
-import sampleNormalWavUrl from './sounds/sample-normal.wav?url';
+import clickWavUrl from './sounds/click.wav?url';
+import tickWavUrl from './sounds/tick.wav?url';
+import woodWavUrl from './sounds/wood.wav?url';
+import softWavUrl from './sounds/soft.wav?url';
 
-export type NoteSoundId = 'hit' | 'hit-1' | 'hit-2' | 'sample-normal';
+export type NoteSoundId = 'click' | 'tick' | 'wood' | 'soft';
 
 /** 設定画面に出す選択肢 (表示順) */
 export const NOTE_SOUND_OPTIONS: readonly { id: NoteSoundId; label: string }[] = [
-  { id: 'hit', label: 'hit' },
-  { id: 'hit-1', label: 'hit-1' },
-  { id: 'hit-2', label: 'hit-2' },
-  { id: 'sample-normal', label: 'sample-normal' },
+  { id: 'click', label: 'Click' },
+  { id: 'tick', label: 'Tick' },
+  { id: 'wood', label: 'Wood' },
+  { id: 'soft', label: 'Soft' },
 ];
 
-/** 以前の内蔵音 (hit-1 の低音質版) の代わりになる初期値 */
-export const DEFAULT_NOTE_SOUND: NoteSoundId = 'hit-1';
+export const DEFAULT_NOTE_SOUND: NoteSoundId = 'tick';
 
 const HIT_SOUND_URLS: Record<NoteSoundId, string> = {
-  hit: hitWavUrl,
-  'hit-1': hit1WavUrl,
-  'hit-2': hit2WavUrl,
-  'sample-normal': sampleNormalWavUrl,
+  click: clickWavUrl,
+  tick: tickWavUrl,
+  wood: woodWavUrl,
+  soft: softWavUrl,
+};
+
+const LEGACY_SOUND_MAP: Record<string, NoteSoundId> = {
+  hit: 'click',
+  'hit-1': 'tick',
+  'hit-2': 'wood',
+  'sample-normal': 'soft',
 };
 
 export function isNoteSoundId(v: unknown): v is NoteSoundId {
   return NOTE_SOUND_OPTIONS.some((o) => o.id === v);
+}
+
+export function normalizeNoteSoundId(v: unknown): NoteSoundId | null {
+  if (isNoteSoundId(v)) return v;
+  if (typeof v === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_SOUND_MAP, v)) {
+    return LEGACY_SOUND_MAP[v];
+  }
+  return null;
 }
 
 /**

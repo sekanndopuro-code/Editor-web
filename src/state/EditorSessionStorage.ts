@@ -31,13 +31,13 @@ export type SessionSaveResult =
   | { ok: true }
   | { ok: false; quotaExceeded: boolean; message: string };
 
-const DB_NAME = 'malody_slide_editor_session';
+const DB_NAME = 'slide_chart_editor_session';
 const DB_VERSION = 1;
 const STORE_NAME = 'session';
 const KEY_CHART = 'chart';
 const KEY_AUDIO = 'audio';
 const KEY_BG = 'bg';
-const PENDING_CHART_BACKUP_KEY = 'malody_slide_editor_pending_chart_v1';
+const PENDING_CHART_BACKUP_KEY = 'slide_chart_editor_pending_chart_v1';
 
 function writePendingChartBackup(record: StoredSessionChart): void {
   try {

@@ -100,7 +100,7 @@ export function decodePluginSource(data: Uint8Array): string {
     const s = new TextDecoder('utf-8', { fatal: true }).decode(data);
     return s.startsWith('\uFEFF') ? s.slice(1) : s;
   } catch {
-    // Fallback to Shift_JIS (common in Japanese Malody Lua plugins) then Latin-1
+    // Fallback to Shift_JIS (common in Japanese Lua chart plugins) then Latin-1
   }
   try {
     return new TextDecoder('shift_jis', { fatal: true }).decode(data);

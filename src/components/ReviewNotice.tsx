@@ -1,10 +1,10 @@
-// Clean capsule review status notice
+// ReviewNotice.swift :: ReviewNoticeShape + ReviewNoticeLayer
 import React, { useEffect, useRef, useState } from 'react';
 import { DesignScreen, panelLabelFontCss } from '../state/EditorConstants';
 
-const FADE_IN_MS = 80;
-const HOLD_MS = 400;
-const FADE_OUT_MS = 220;
+const FADE_IN_MS = 80; // ReviewNotice.swift :: ReviewNoticeLayer.fadeIn (0.08s)
+const HOLD_MS = 400; // ReviewNotice.swift :: ReviewNoticeLayer.hold (0.4s)
+const FADE_OUT_MS = 220; // ReviewNotice.swift :: ReviewNoticeLayer.fadeOut (0.22s)
 
 export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = ({ tick, compact }) => {
   const [opacity, setOpacity] = useState(0);
@@ -32,43 +32,54 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
   }, [tick]);
 
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
+  const W = 168; // ReviewNotice.swift :: ReviewNoticeLayer (width: 168)
+  const H = 34; // ReviewNotice.swift :: ReviewNoticeLayer (height: 34)
 
   return (
     <div
       style={{
         position: 'absolute',
-        top: 22,
+        top: 22, // ReviewNotice.swift :: ReviewNoticeLayer (padding .top 22)
         left: '50%',
         transform: 'translateX(-50%)',
-        padding: '7px 16px',
-        borderRadius: 999,
-        backgroundColor: 'rgba(15, 23, 42, 0.92)',
-        border: '1px solid rgba(52, 211, 153, 0.45)',
-        boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
+        width: W,
+        height: H,
         opacity,
         transition: `opacity ${durationMs}ms ${easing}`,
         pointerEvents: 'none',
         display: 'flex',
         alignItems: 'center',
-        gap: 7,
-        whiteSpace: 'nowrap',
+        justifyContent: 'center',
       }}
     >
-      <svg width={15} height={15} viewBox="0 0 16 16" fill="none" style={{ display: 'block', flexShrink: 0 }}>
-        <circle cx={8} cy={8} r={7} stroke="#34D399" strokeWidth={1.6} />
-        <path d="M 4.8 8.2 L 7.0 10.4 L 11.4 5.8" stroke="#34D399" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: 'absolute', inset: 0, display: 'block' }}
+      >
+        <rect
+          x={0.5}
+          y={0.5}
+          width={W - 1}
+          height={H - 1}
+          rx={4}
+          ry={4}
+          fill="rgba(18, 18, 20, 0.82)"
+          stroke="rgba(255, 255, 255, 0.24)"
+          strokeWidth={1}
+        />
       </svg>
       <span
         style={{
-          font: panelLabelFontCss(14, fontBoost),
-          fontWeight: 600,
-          color: '#f8fafc',
+          position: 'relative',
+          font: panelLabelFontCss(16, fontBoost), // ReviewNotice.swift :: ReviewNoticeLayer (font 16)
+          color: '#ffffff',
           lineHeight: 1,
         }}
       >
-        0 issues found
+        0 issue found
       </span>
     </div>
   );
 };
-

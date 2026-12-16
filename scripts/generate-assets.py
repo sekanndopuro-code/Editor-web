@@ -306,191 +306,142 @@ def draw_word_gradient(
 
 
 def make_bar0() -> Image.Image:
+    # Crisp dark lane border with warm amber edge (zero blur)
     w, h = 62, 1080
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     for x in range(w):
-        t = max(0.0, min(1.0, (x - 8) / (w - 12)))
-        a = int(round(220 * (t ** 1.4)))
-        d.line([(x, 0), (x, h - 1)], fill=(10, 17, 30, a))
+        t = max(0.0, min(1.0, (x - 10) / (w - 14)))
+        a = int(round(195 * (t ** 1.5)))
+        d.line([(x, 0), (x, h - 1)], fill=(14, 14, 16, a))
 
-    glow = make_color_glow(
-        (w, h),
-        lambda md: md.line([(57, 0), (57, h - 1)], fill=255, width=4),
-        rgb=(34, 211, 238),
-        blur_radius=4.0,
-        intensity=0.82,
-    )
-    img = Image.alpha_composite(img, glow)
-
-    d = ImageDraw.Draw(img)
-    d.line([(50, 0), (50, h - 1)], fill=(45, 212, 191, 95), width=2)
-    d.line([(58, 0), (58, h - 1)], fill=(165, 243, 252, 245), width=3)
+    d.line([(52, 0), (52, h - 1)], fill=(255, 255, 255, 42), width=1)
+    d.line([(57, 0), (57, h - 1)], fill=(245, 158, 11, 235), width=3)
+    d.line([(60, 0), (60, h - 1)], fill=(255, 247, 237, 210), width=1)
     for y in range(45, h, 135):
-        d.line([(44, y), (56, y)], fill=(103, 232, 249, 135), width=2)
+        d.line([(45, y), (54, y)], fill=(255, 255, 255, 72), width=2)
     return img
 
 
 def make_judge() -> Image.Image:
+    # Sharp minimal judgment line (zero blur)
     w, h = 182, 46
-    img = make_color_glow(
-        (w, h),
-        lambda md: md.line([(0, 23), (w - 1, 23)], fill=255, width=9),
-        rgb=(34, 211, 238),
-        blur_radius=5.5,
-        intensity=0.88,
-    )
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.line([(0, 23), (w - 1, 23)], fill=(103, 232, 249, 235), width=5)
-    d.line([(0, 23), (w - 1, 23)], fill=(240, 253, 255, 255), width=2)
+    d.line([(0, 20), (w - 1, 20)], fill=(249, 115, 22, 175), width=1)
+    d.line([(0, 23), (w - 1, 23)], fill=(255, 255, 255, 250), width=3)
+    d.line([(0, 26), (w - 1, 26)], fill=(249, 115, 22, 175), width=1)
     return img
 
 
 def make_note0_tap() -> Image.Image:
     # 243x56, 3-slice stretch center [80..166] MUST be horizontally uniform
+    # Flat warm orange bar with crisp white outline (zero blur)
     w, h, ss = 243, 56, 4
     sw, sh = w * ss, h * ss
-    img = make_color_glow(
-        (sw, sh),
-        lambda md: md.rounded_rectangle(
-            [10 * ss, 9 * ss, (w - 10) * ss, (h - 9) * ss],
-            radius=19 * ss,
-            fill=255,
-        ),
-        rgb=(56, 189, 248),
-        blur_radius=4.5 * ss,
-        intensity=0.52,
-    )
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
 
-    body = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    bd.rounded_rectangle(
-        [10 * ss, 8 * ss, (w - 10) * ss, (h - 8) * ss],
-        radius=20 * ss,
-        fill=(125, 211, 252, 255),
+    # Outer crisp white border
+    d.rounded_rectangle(
+        [10 * ss, 11 * ss, (w - 10) * ss, (h - 11) * ss],
+        radius=17 * ss,
+        fill=(255, 247, 237, 255),
     )
-    bd.rounded_rectangle(
-        [14 * ss, 12 * ss, (w - 14) * ss, (h - 12) * ss],
-        radius=16 * ss,
-        fill=(2, 132, 199, 255),
+    # Main flat warm orange body
+    d.rounded_rectangle(
+        [13 * ss, 14 * ss, (w - 13) * ss, (h - 14) * ss],
+        radius=14 * ss,
+        fill=(249, 115, 22, 255),
     )
-    bd.rounded_rectangle(
-        [30 * ss, 20 * ss, (w - 30) * ss, (h - 20) * ss],
-        radius=8 * ss,
-        fill=(224, 242, 254, 255),
+    # Clean horizontal white center stripe (uniform across center slice)
+    d.rounded_rectangle(
+        [36 * ss, 25 * ss, (w - 36) * ss, (h - 25) * ss],
+        radius=3 * ss,
+        fill=(255, 255, 255, 245),
     )
-    bd.rounded_rectangle(
-        [40 * ss, 24 * ss, (w - 40) * ss, (h - 24) * ss],
-        radius=4 * ss,
-        fill=(255, 255, 255, 255),
-    )
-    draw_round_stroke(
-        bd,
-        arc_pts(34 * ss, 28 * ss, 11 * ss, 11 * ss, 115, 245, 16),
-        width=2.6 * ss,
-        color=(224, 242, 254, 235),
-    )
-    draw_round_stroke(
-        bd,
-        arc_pts((w - 34) * ss, 28 * ss, 11 * ss, 11 * ss, -65, 65, 16),
-        width=2.6 * ss,
-        color=(224, 242, 254, 235),
-    )
-
-    img = Image.alpha_composite(img, body)
+    # Rizline-style crisp end dots (outside center slice)
+    for cx in (26, w - 26):
+        d.ellipse(
+            [(cx - 4) * ss, (28 - 4) * ss, (cx + 4) * ss, (28 + 4) * ss],
+            fill=(255, 255, 255, 255),
+        )
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_note1_wipe() -> Image.Image:
     # 46x46, 3-slice center [21..25] MUST be horizontally uniform
+    # Fixed clear yellow wipe note with sharp outline (zero blur)
     w, h, ss = 46, 46, 4
     sw, sh = w * ss, h * ss
-    img = make_color_glow(
-        (sw, sh),
-        lambda md: md.rounded_rectangle(
-            [4 * ss, 11 * ss, (w - 4) * ss, (h - 11) * ss],
-            radius=10 * ss,
-            fill=255,
-        ),
-        rgb=(250, 204, 21),
-        blur_radius=3.5 * ss,
-        intensity=0.55,
-    )
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
 
-    body = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    bd.rounded_rectangle(
-        [4 * ss, 11 * ss, (w - 4) * ss, (h - 11) * ss],
-        radius=10 * ss,
-        fill=(254, 240, 138, 255),
+    # Crisp dark-gold outer edge for high contrast, then bright yellow body
+    d.rounded_rectangle(
+        [3 * ss, 11 * ss, (w - 3) * ss, (h - 11) * ss],
+        radius=11 * ss,
+        fill=(255, 255, 255, 255),
     )
-    bd.rounded_rectangle(
-        [7 * ss, 14 * ss, (w - 7) * ss, (h - 14) * ss],
-        radius=7 * ss,
-        fill=(202, 138, 4, 255),
+    d.rounded_rectangle(
+        [5.5 * ss, 13.5 * ss, (w - 5.5) * ss, (h - 13.5) * ss],
+        radius=8.5 * ss,
+        fill=(250, 204, 21, 255),
     )
-    bd.rounded_rectangle(
-        [10 * ss, 19 * ss, (w - 10) * ss, (h - 19) * ss],
-        radius=3.5 * ss,
+    d.rounded_rectangle(
+        [12 * ss, 20.5 * ss, (w - 12) * ss, (h - 20.5) * ss],
+        radius=2.5 * ss,
         fill=(254, 249, 195, 255),
     )
     draw_round_stroke(
-        bd,
-        [(13.5 * ss, 17.5 * ss), (8.5 * ss, 23 * ss), (13.5 * ss, 28.5 * ss)],
+        d,
+        [(13.0 * ss, 18.0 * ss), (8.5 * ss, 23.0 * ss), (13.0 * ss, 28.0 * ss)],
         width=1.8 * ss,
-        color=(255, 255, 255, 250),
+        color=(255, 255, 255, 255),
     )
     draw_round_stroke(
-        bd,
-        [(32.5 * ss, 17.5 * ss), (37.5 * ss, 23 * ss), (32.5 * ss, 28.5 * ss)],
+        d,
+        [(33.0 * ss, 18.0 * ss), (37.5 * ss, 23.0 * ss), (33.0 * ss, 28.0 * ss)],
         width=1.8 * ss,
-        color=(255, 255, 255, 250),
+        color=(255, 255, 255, 255),
     )
-    img = Image.alpha_composite(img, body)
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_note3_slide_head() -> Image.Image:
     # 205x56, 3-slice center [89..128] MUST be horizontally uniform
+    # Flat crisp white + warm orange rim with Rizline-style ringed end caps (zero blur)
     w, h, ss = 205, 56, 4
     sw, sh = w * ss, h * ss
-    img = make_color_glow(
-        (sw, sh),
-        lambda md: md.rounded_rectangle(
-            [10 * ss, 9 * ss, (w - 10) * ss, (h - 9) * ss],
-            radius=19 * ss,
-            fill=255,
-        ),
-        rgb=(45, 212, 191),
-        blur_radius=4.5 * ss,
-        intensity=0.55,
-    )
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
 
-    body = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    bd.rounded_rectangle(
-        [10 * ss, 8 * ss, (w - 10) * ss, (h - 8) * ss],
-        radius=20 * ss,
-        fill=(153, 246, 228, 255),
+    # Outer warm orange frame
+    d.rounded_rectangle(
+        [10 * ss, 11 * ss, (w - 10) * ss, (h - 11) * ss],
+        radius=17 * ss,
+        fill=(249, 115, 22, 255),
     )
-    bd.rounded_rectangle(
-        [14 * ss, 12 * ss, (w - 14) * ss, (h - 12) * ss],
-        radius=16 * ss,
-        fill=(15, 118, 110, 255),
+    # Clean warm-white interior
+    d.rounded_rectangle(
+        [13.5 * ss, 14.5 * ss, (w - 13.5) * ss, (h - 14.5) * ss],
+        radius=13.5 * ss,
+        fill=(255, 247, 237, 255),
     )
-    bd.rounded_rectangle(
-        [34 * ss, 21 * ss, (w - 34) * ss, (h - 21) * ss],
-        radius=7 * ss,
-        fill=(204, 251, 241, 255),
+    # Crisp orange inner bar (uniform across center slice)
+    d.rounded_rectangle(
+        [44 * ss, 24 * ss, (w - 44) * ss, (h - 24) * ss],
+        radius=4 * ss,
+        fill=(234, 88, 12, 255),
     )
-    for cx in (32, w - 32):
-        bd.ellipse(
+    # Rizline-style crisp circular rings on left/right caps
+    for cx in (28, w - 28):
+        d.ellipse(
             [(cx - 9) * ss, 19 * ss, (cx + 9) * ss, 37 * ss],
-            fill=(240, 253, 250, 255),
-            outline=(45, 212, 191, 255),
-            width=3 * ss,
+            fill=(255, 255, 255, 255),
+            outline=(234, 88, 12, 255),
+            width=int(round(3.2 * ss)),
         )
-    img = Image.alpha_composite(img, body)
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
@@ -503,20 +454,20 @@ def make_hp0() -> Image.Image:
     d.rounded_rectangle(
         [45 * ss, 7 * ss, 526 * ss, 47 * ss],
         radius=20 * ss,
-        fill=(10, 16, 28, 215),
-        outline=(226, 232, 240, 155),
+        fill=(18, 18, 20, 215),
+        outline=(244, 244, 245, 165),
         width=2 * ss,
     )
     for i in range(1, 10):
         tx = int(round((51 + i * (469 / 10.0)) * ss))
-        d.line([(tx, 11 * ss), (tx, 43 * ss)], fill=(255, 255, 255, 42), width=ss)
+        d.line([(tx, 12 * ss), (tx, 42 * ss)], fill=(255, 255, 255, 36), width=ss)
     d.ellipse(
         [14 * ss, 15 * ss, 38 * ss, 39 * ss],
-        fill=(15, 23, 42, 220),
-        outline=(45, 212, 191, 235),
-        width=2 * ss,
+        fill=(18, 18, 20, 220),
+        outline=(249, 115, 22, 245),
+        width=int(round(2.5 * ss)),
     )
-    d.ellipse([21 * ss, 22 * ss, 31 * ss, 32 * ss], fill=(103, 232, 249, 255))
+    d.ellipse([21.5 * ss, 22.5 * ss, 30.5 * ss, 31.5 * ss], fill=(255, 247, 237, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
@@ -525,14 +476,11 @@ def make_hp1() -> Image.Image:
     sw, sh = w * ss, h * ss
     grad = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
     gd = ImageDraw.Draw(grad)
-    c_left: RGBA = (56, 189, 248, 255)
-    c_mid: RGBA = (45, 212, 191, 255)
-    c_right: RGBA = (167, 243, 208, 255)
+    c_left: RGBA = (234, 88, 12, 255)
+    c_right: RGBA = (251, 191, 36, 255)
     for x in range(sw):
         t = x / max(1, sw - 1)
-        col = lerp_rgba(c_left, c_mid, t * 2.0) if t < 0.5 else lerp_rgba(c_mid, c_right, (t - 0.5) * 2.0)
-        gd.line([(x, 0), (x, sh - 1)], fill=col)
-    gd.rectangle([0, 2 * ss, sw, 9 * ss], fill=(255, 255, 255, 72))
+        gd.line([(x, 0), (x, sh - 1)], fill=lerp_rgba(c_left, c_right, t))
 
     mask = Image.new("L", (sw, sh), 0)
     md = ImageDraw.Draw(mask)
@@ -548,13 +496,13 @@ def make_pause() -> Image.Image:
     d = ImageDraw.Draw(img)
     d.rounded_rectangle(
         [14 * ss, 12 * ss, 106 * ss, 88 * ss],
-        radius=20 * ss,
-        fill=(13, 18, 28, 190),
-        outline=(255, 255, 255, 175),
+        radius=16 * ss,
+        fill=(18, 18, 20, 195),
+        outline=(244, 244, 245, 175),
         width=2 * ss,
     )
-    d.rounded_rectangle([44 * ss, 31 * ss, 54 * ss, 69 * ss], radius=4 * ss, fill=(248, 250, 252, 250))
-    d.rounded_rectangle([66 * ss, 31 * ss, 76 * ss, 69 * ss], radius=4 * ss, fill=(248, 250, 252, 250))
+    d.rounded_rectangle([44 * ss, 31 * ss, 54 * ss, 69 * ss], radius=3 * ss, fill=(255, 255, 255, 250))
+    d.rounded_rectangle([66 * ss, 31 * ss, 76 * ss, 69 * ss], radius=3 * ss, fill=(255, 255, 255, 250))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
@@ -569,168 +517,120 @@ def make_num(idx: int) -> Image.Image:
     gh = 58 * ss
     gx = (sw - gw) * 0.5
     gy = (sh - gh) * 0.5
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=8.2 * ss, color=(255, 255, 255, 255))
+    draw_glyph(d, ch, gx, gy, gw, gh, stroke=8.0 * ss, color=(255, 255, 255, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_combo(idx: int) -> Image.Image:
+    # Crisp flat combo digits (zero blur/glow)
     ch = str(idx)
     w, h, ss = 136, 159, 4
     sw, sh = w * ss, h * ss
-
     gw = 90 * ss
     gh = 118 * ss
     gx = (sw - gw) * 0.5
     gy = (sh - gh) * 0.5
 
-    img = make_color_glow(
-        (sw, sh),
-        lambda md: draw_glyph(md, ch, gx, gy, gw, gh, stroke=22 * ss, color=255),
-        rgb=(56, 189, 248),
-        blur_radius=5.5 * ss,
-        intensity=0.52,
-    )
-
-    fg = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    draw_glyph(ImageDraw.Draw(fg), ch, gx, gy, gw, gh, stroke=16.5 * ss, color=(255, 255, 255, 255))
-    img = Image.alpha_composite(img, fg)
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    draw_glyph(d, ch, gx, gy, gw, gh, stroke=22.0 * ss, color=(18, 18, 20, 120))
+    draw_glyph(d, ch, gx, gy, gw, gh, stroke=15.5 * ss, color=(255, 255, 255, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_light_pulse(frame_idx: int) -> Image.Image:
-    # light0..15 (400x400): pure colorized circular + 8-ray pulse ring (Screen blend ready)
-    w, h = 400, 400
-    cx, cy = w * 0.5, h * 0.5
+    # light0..15 (400x400): Rizline-inspired crisp geometric rings + clean dots (zero blur)
+    w, h, ss = 400, 400, 3
+    sw, sh = w * ss, h * ss
+    cx, cy = sw * 0.5, sh * 0.5
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
 
     if frame_idx == 0:
-        return make_color_glow(
-            (w, h),
-            lambda md: md.ellipse([cx - 22, cy - 22, cx + 22, cy + 22], fill=255),
-            rgb=(165, 243, 252),
-            blur_radius=6.0,
-            intensity=0.55,
-        )
+        r0 = 24 * ss
+        d.ellipse([cx - r0, cy - r0, cx + r0, cy + r0], outline=(255, 247, 237, 210), width=int(5 * ss))
+        return img.resize((w, h), Image.Resampling.LANCZOS)
 
     t = (frame_idx - 1) / 14.0
-    ease = 1.0 - (1.0 - t) ** 2.2
-    alpha_env = math.sin(min(1.0, t * 1.15) * math.pi) ** 0.75 * (1.0 - 0.35 * t)
-    r_main = lerp(36.0, 166.0, ease)
-    r_inner = lerp(20.0, 132.0, ease)
-    ring_w = max(3, int(round(lerp(18.0, 5.0, ease))))
+    ease = 1.0 - (1.0 - t) ** 2.6
+    ease_thin = 1.0 - (1.0 - t) ** 2.0
+    alpha = max(0.0, (1.0 - t) ** 1.15)
+    if alpha <= 0.01:
+        return img.resize((w, h), Image.Resampling.LANCZOS)
 
-    img = make_color_glow(
-        (w, h),
-        lambda md: md.ellipse(
-            [cx - r_main, cy - r_main, cx + r_main, cy + r_main],
-            outline=255,
-            width=ring_w,
-        ),
-        rgb=(56, 189, 248),
-        blur_radius=3.5,
-        intensity=0.92 * alpha_env,
+    # 1) Primary crisp warm-orange ring (thick -> thin as it expands)
+    r_main = lerp(30.0, 152.0, ease) * ss
+    w_main = max(2, int(round(lerp(15.0, 3.0, ease) * ss)))
+    a_main = int(round(235 * alpha))
+    d.ellipse(
+        [cx - r_main, cy - r_main, cx + r_main, cy + r_main],
+        outline=(251, 146, 60, a_main),
+        width=w_main,
     )
 
-    inner = make_color_glow(
-        (w, h),
-        lambda md: md.ellipse(
-            [cx - r_inner, cy - r_inner, cx + r_inner, cy + r_inner],
-            outline=255,
-            width=max(2, int(round(ring_w * 0.55))),
-        ),
-        rgb=(167, 243, 208),
-        blur_radius=2.5,
-        intensity=0.82 * alpha_env,
+    # 2) Secondary ultra-thin crisp white outer ring (Rizline-style hairline)
+    r_thin = lerp(22.0, 178.0, ease_thin) * ss
+    w_thin = max(1, int(round(lerp(3.2, 1.4, ease_thin) * ss)))
+    a_thin = int(round(190 * alpha))
+    d.ellipse(
+        [cx - r_thin, cy - r_thin, cx + r_thin, cy + r_thin],
+        outline=(255, 247, 237, a_thin),
+        width=w_thin,
     )
-    img = Image.alpha_composite(img, inner)
 
-    def draw_rays(md: ImageDraw.ImageDraw) -> None:
-        ray_r0 = max(12.0, r_inner * 0.72)
-        ray_r1 = min(184.0, r_main + 20.0)
-        for k in range(8):
-            ang = k * (math.pi / 4.0) + t * 0.25
-            p0 = (cx + ray_r0 * math.cos(ang), cy + ray_r0 * math.sin(ang))
-            p1 = (cx + ray_r1 * math.cos(ang), cy + ray_r1 * math.sin(ang))
-            md.line([p0, p1], fill=255, width=3)
+    # 3) Clean geometric dots orbiting/expanding crisply around the ring
+    dot_specs = [
+        (0.35, 1.02, 11.5, (251, 146, 60)),
+        (1.48, 0.90, 7.5, (253, 224, 71)),
+        (2.35, 1.12, 13.0, (249, 115, 22)),
+        (3.55, 0.96, 8.5, (255, 247, 237)),
+        (4.45, 1.08, 10.5, (251, 146, 60)),
+        (5.52, 0.88, 6.5, (253, 224, 71)),
+    ]
+    for ang, r_mult, r_dot0, rgb in dot_specs:
+        dist = lerp(34.0, 168.0 * r_mult, ease) * ss
+        r_dot = lerp(r_dot0, r_dot0 * 0.25, t) * ss
+        if r_dot < 1.2:
+            continue
+        px = cx + dist * math.cos(ang)
+        py = cy + dist * math.sin(ang)
+        a_dot = int(round(225 * alpha))
+        d.ellipse([px - r_dot, py - r_dot, px + r_dot, py + r_dot], fill=(rgb[0], rgb[1], rgb[2], a_dot))
 
-    rays = make_color_glow(
-        (w, h),
-        draw_rays,
-        rgb=(224, 242, 254),
-        blur_radius=2.0,
-        intensity=0.85 * alpha_env,
-    )
-    img = Image.alpha_composite(img, rays)
-
-    if t < 0.6:
-        core_r = lerp(52.0, 18.0, t / 0.6)
-        core = make_color_glow(
-            (w, h),
-            lambda md: md.ellipse([cx - core_r, cy - core_r, cx + core_r, cy + core_r], fill=255),
-            rgb=(207, 250, 254),
-            blur_radius=6.0,
-            intensity=0.78 * (1.0 - t / 0.6),
-        )
-        img = Image.alpha_composite(img, core)
-
-    return img
+    return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_light2_flare(frame_idx: int) -> Image.Image:
-    # light2_0..12 (300x300): pure colorized horizontal laser flare + streaks
-    w, h = 300, 300
-    cx, cy = w * 0.5, h * 0.5
+    # light2_0..12 (300x300): clean flat plane ripple ring (zero blur/laser haze)
+    w, h, ss = 300, 300, 3
+    sw, sh = w * ss, h * ss
+    cx, cy = sw * 0.5, sh * 0.5
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
     t = frame_idx / 12.0
-    env = math.sin(max(0.02, 1.0 - t * 0.92) * math.pi * 0.5)
+    ease = 1.0 - (1.0 - t) ** 2.4
+    alpha = max(0.0, (1.0 - t) ** 1.2)
+    if alpha <= 0.01:
+        return img.resize((w, h), Image.Resampling.LANCZOS)
 
-    half_len = lerp(70.0, 134.0, 1.0 - (1.0 - t) ** 2)
-    beam_h = lerp(16.0, 4.0, t)
-    col_w = lerp(34.0, 14.0, t)
-    col_h = lerp(42.0, 122.0, t)
-
-    img = make_color_glow(
-        (w, h),
-        lambda md: md.ellipse([cx - col_w, cy - col_h, cx + col_w, cy + col_h * 0.45], fill=255),
-        rgb=(45, 212, 191),
-        blur_radius=7.0,
-        intensity=0.55 * env,
+    r_ring = lerp(24.0, 126.0, ease) * ss
+    w_ring = max(2, int(round(lerp(9.0, 2.0, ease) * ss)))
+    d.ellipse(
+        [cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring],
+        outline=(253, 186, 116, int(round(205 * alpha))),
+        width=w_ring,
     )
 
-    beam = make_color_glow(
-        (w, h),
-        lambda md: md.ellipse([cx - half_len, cy - beam_h, cx + half_len, cy + beam_h], fill=255),
-        rgb=(103, 232, 249),
-        blur_radius=4.0,
-        intensity=0.90 * env,
-    )
-    img = Image.alpha_composite(img, beam)
+    if t < 0.35:
+        kt = 1.0 - t / 0.35
+        r_core = lerp(18.0, 4.0, t / 0.35) * ss
+        d.ellipse(
+            [cx - r_core, cy - r_core, cx + r_core, cy + r_core],
+            fill=(255, 247, 237, int(round(210 * kt))),
+        )
 
-    core = make_color_glow(
-        (w, h),
-        lambda md: md.ellipse(
-            [cx - half_len * 0.65, cy - beam_h * 0.45, cx + half_len * 0.65, cy + beam_h * 0.45],
-            fill=255,
-        ),
-        rgb=(240, 253, 255),
-        blur_radius=2.0,
-        intensity=0.98 * env,
-    )
-    img = Image.alpha_composite(img, core)
-
-    def draw_streaks(md: ImageDraw.ImageDraw) -> None:
-        for k in (-3, -2, -1, 1, 2, 3):
-            px = cx + k * lerp(14.0, 28.0, t)
-            py = cy - lerp(12.0, 95.0, t) - abs(k) * 8.0
-            if 20 < px < w - 20 and 20 < py < h - 20:
-                md.ellipse([px - 4, py - 10, px + 4, py + 10], fill=255)
-
-    streaks = make_color_glow(
-        (w, h),
-        draw_streaks,
-        rgb=(186, 230, 253),
-        blur_radius=2.5,
-        intensity=0.72 * env,
-    )
-    return Image.alpha_composite(img, streaks)
+    return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def make_app_icon_1024() -> Image.Image:
@@ -917,10 +817,10 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score0"] = draw_word_gradient(
         (344, 110),
         "PERFECT",
-        top_col=(186, 230, 253, 255),
-        bot_col=(254, 240, 138, 255),
-        glow_rgb=(56, 189, 248),
-        glow_intensity=0.72,
+        top_col=(255, 255, 255, 255),
+        bot_col=(253, 224, 71, 255),
+        glow_rgb=(251, 191, 36),
+        glow_intensity=0.0,
         char_w=34,
         char_h=56,
         gap=9,
@@ -929,10 +829,10 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score1"] = draw_word_gradient(
         (344, 110),
         "GREAT",
-        top_col=(167, 243, 208, 255),
-        bot_col=(45, 212, 191, 255),
-        glow_rgb=(16, 185, 129),
-        glow_intensity=0.70,
+        top_col=(255, 237, 213, 255),
+        bot_col=(249, 115, 22, 255),
+        glow_rgb=(249, 115, 22),
+        glow_intensity=0.0,
         char_w=42,
         char_h=56,
         gap=12,
@@ -941,10 +841,10 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score2"] = draw_word_gradient(
         (344, 110),
         "GOOD",
-        top_col=(254, 240, 138, 255),
-        bot_col=(245, 158, 11, 255),
-        glow_rgb=(245, 158, 11),
-        glow_intensity=0.68,
+        top_col=(244, 244, 245, 245),
+        bot_col=(161, 161, 170, 245),
+        glow_rgb=(161, 161, 170),
+        glow_intensity=0.0,
         char_w=46,
         char_h=56,
         gap=14,
@@ -953,10 +853,10 @@ def build_all_skins() -> Dict[str, Image.Image]:
     skins["score3"] = draw_word_gradient(
         (344, 110),
         "MISS",
-        top_col=(226, 232, 240, 235),
-        bot_col=(244, 114, 182, 235),
-        glow_rgb=(148, 163, 184),
-        glow_intensity=0.52,
+        top_col=(254, 205, 211, 240),
+        bot_col=(244, 63, 94, 240),
+        glow_rgb=(244, 63, 94),
+        glow_intensity=0.0,
         char_w=44,
         char_h=54,
         gap=13,
@@ -967,15 +867,15 @@ def build_all_skins() -> Dict[str, Image.Image]:
         (160, 44),
         "FAST",
         top_col=(224, 242, 254, 255),
-        bot_col=(56, 189, 248, 255),
-        glow_rgb=(56, 189, 248),
-        glow_intensity=0.55,
+        bot_col=(125, 211, 252, 255),
+        glow_rgb=(125, 211, 252),
+        glow_intensity=0.0,
         char_w=20,
         char_h=22,
         gap=7,
         stroke=3.6,
-        pill_bg=(10, 22, 40, 210),
-        pill_border=(56, 189, 248, 225),
+        pill_bg=(18, 18, 20, 210),
+        pill_border=(125, 211, 252, 210),
     )
     skins["late"] = draw_word_gradient(
         (160, 44),
@@ -983,13 +883,13 @@ def build_all_skins() -> Dict[str, Image.Image]:
         top_col=(255, 237, 213, 255),
         bot_col=(251, 146, 60, 255),
         glow_rgb=(251, 146, 60),
-        glow_intensity=0.55,
+        glow_intensity=0.0,
         char_w=20,
         char_h=22,
         gap=7,
         stroke=3.6,
-        pill_bg=(36, 16, 10, 210),
-        pill_border=(251, 146, 60, 225),
+        pill_bg=(18, 18, 20, 210),
+        pill_border=(251, 146, 60, 210),
     )
 
     for i in range(16):

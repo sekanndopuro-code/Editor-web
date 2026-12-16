@@ -1,4 +1,4 @@
-// Right side action rail panel
+// EditorView.swift :: RightPanel / PanelButton / PanelEditLabel
 import React, { useEffect, useRef, useState } from 'react';
 import {
   RightPanelConstants,
@@ -17,7 +17,6 @@ import {
 
 interface PanelButtonProps {
   glyph: string;
-  caption?: string;
   active?: boolean;
   dimmed?: boolean;
   disabled?: boolean;
@@ -29,11 +28,8 @@ interface PanelButtonProps {
   onClick: () => void;
 }
 
-const ACCENT_CYAN = '#22D3EE';
-
 const PanelButton: React.FC<PanelButtonProps> = ({
   glyph,
-  caption,
   active = false,
   dimmed = false,
   disabled = false,
@@ -44,13 +40,12 @@ const PanelButton: React.FC<PanelButtonProps> = ({
   renderIcon,
   onClick,
 }) => {
+  // EditorView.swift :: PanelButton
   const fg = active
-    ? ACCENT_CYAN
+    ? SwiftColors.panelBlue
     : dimmed
-      ? 'rgba(255, 255, 255, 0.35)'
-      : '#f8fafc';
-  const showCaption = Boolean(caption) && !flex && pitch >= 52;
-  const effectiveIconScale = showCaption ? iconScale * (pitch < 62 ? 0.78 : 0.85) : iconScale;
+      ? 'rgba(255, 255, 255, 0.35)' // EditorView.swift :: PanelButton
+      : '#ffffff';
 
   return (
     <button
@@ -63,7 +58,6 @@ const PanelButton: React.FC<PanelButtonProps> = ({
         height: pitch,
         position: 'relative',
         display: 'flex',
-        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         background: 'transparent',
@@ -73,42 +67,13 @@ const PanelButton: React.FC<PanelButtonProps> = ({
         cursor: disabled ? 'default' : 'pointer',
       }}
     >
-      {active && (
-        <>
-          <div
-            style={{
-              position: 'absolute',
-              left: 5,
-              right: 5,
-              top: 3,
-              bottom: 3,
-              borderRadius: 10,
-              backgroundColor: 'rgba(34, 211, 238, 0.16)',
-              border: '1px solid rgba(34, 211, 238, 0.42)',
-              pointerEvents: 'none',
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              left: 1,
-              top: Math.max(4, Math.round(pitch * 0.23)),
-              bottom: Math.max(4, Math.round(pitch * 0.23)),
-              width: 3,
-              borderRadius: 2,
-              backgroundColor: ACCENT_CYAN,
-              pointerEvents: 'none',
-            }}
-          />
-        </>
-      )}
       <div
         style={{
           position: 'relative',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          transform: `scale(${effectiveIconScale})`,
+          transform: `scale(${iconScale})`, // EditorView.swift :: PanelButton
         }}
       >
         {renderIcon ? (
@@ -117,8 +82,8 @@ const PanelButton: React.FC<PanelButtonProps> = ({
           <span
             style={{
               fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-              fontSize: 28,
-              fontWeight: 600,
+              fontSize: 30, // EditorView.swift :: PanelButton
+              fontWeight: 600, // EditorView.swift :: PanelButton
               color: fg,
               lineHeight: 1,
             }}
@@ -131,10 +96,10 @@ const PanelButton: React.FC<PanelButtonProps> = ({
             style={{
               position: 'absolute',
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-              fontSize: 14,
-              fontWeight: 700,
-              color: SwiftColors.laneCyan,
-              transform: 'translate(20px, -18px)',
+              fontSize: 14, // EditorView.swift :: PanelButton
+              fontWeight: 700, // EditorView.swift :: PanelButton
+              color: SwiftColors.laneCyan, // EditorView.swift :: PanelButton
+              transform: 'translate(22px, -21px)', // EditorView.swift :: PanelButton
               lineHeight: 1,
             }}
           >
@@ -142,25 +107,6 @@ const PanelButton: React.FC<PanelButtonProps> = ({
           </span>
         )}
       </div>
-      {showCaption && (
-        <span
-          style={{
-            position: 'relative',
-            marginTop: 1,
-            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: 9.5,
-            fontWeight: 600,
-            letterSpacing: '0.02em',
-            color: fg,
-            opacity: active ? 0.95 : dimmed ? 0.4 : 0.72,
-            lineHeight: 1,
-            userSelect: 'none',
-            pointerEvents: 'none',
-          }}
-        >
-          {caption}
-        </span>
-      )}
     </button>
   );
 };
@@ -170,6 +116,7 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
   fontBoost,
   pitch,
 }) => (
+  // PanelIcons.swift :: PanelEditLabel
   <div
     style={{
       height: pitch,
@@ -180,13 +127,10 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
   >
     <div
       style={{
-        height: 36,
-        paddingLeft: 11,
-        paddingRight: 11,
-        borderRadius: 9,
-        backgroundColor: 'rgba(15, 23, 42, 0.90)',
-        border: '1px solid rgba(148, 163, 184, 0.28)',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
+        height: 43, // PanelIcons.swift :: PanelEditLabel
+        paddingLeft: 5, // PanelIcons.swift :: PanelEditLabel
+        paddingRight: 5, // PanelIcons.swift :: PanelEditLabel
+        backgroundColor: 'rgba(0, 0, 0, 0.8)', // PanelIcons.swift :: PanelEditLabel
         display: 'flex',
         alignItems: 'center',
         whiteSpace: 'nowrap',
@@ -194,8 +138,8 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
     >
       <span
         style={{
-          font: panelLabelFontCss(20, fontBoost),
-          color: '#f8fafc',
+          font: panelLabelFontCss(25, fontBoost), // PanelIcons.swift :: PanelEditLabel
+          color: '#ffffff',
           lineHeight: 1,
         }}
       >
@@ -212,6 +156,7 @@ export const RightPanel: React.FC<{
   fontBoost: number;
   widthOverride?: number;
 }> = ({ state, designHeight, compact, fontBoost, widthOverride }) => {
+  // EditorView.swift :: RightPanel
   const [labelAlpha, setLabelAlpha] = useState(1);
   const [labelFadeTransition, setLabelFadeTransition] = useState('none');
   const timerRef = useRef<number | null>(null);
@@ -230,6 +175,7 @@ export const RightPanel: React.FC<{
   const pitch = RightPanelConstants.pitch(designHeight, state.editing, compact, iconScale, editTopCount);
 
   const restartLabelTimer = (active: boolean) => {
+    // EditorView.swift :: RightPanel.restartLabelTimer
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -238,11 +184,14 @@ export const RightPanel: React.FC<{
     setLabelFadeTransition('none');
     setLabelAlpha(1);
     timerRef.current = window.setTimeout(() => {
-      setLabelFadeTransition('opacity 0.7s ease-out');
+      setLabelFadeTransition('opacity 0.7s ease-out'); // EditorView.swift :: RightPanel.restartLabelTimer (0.7s easeOut)
       setLabelAlpha(0);
-    }, 3500);
+    }, 2600); // EditorView.swift :: RightPanel.restartLabelTimer (2.6s)
   };
 
+  // editing / metaOpen のどちらかが変わるたびにタイマーを張り直す。
+  // (以前は effect が2つに分かれていて、マウント時に後ろの effect が
+  //  前の effect のタイマーを消してしまっていた)
   useEffect(() => {
     restartLabelTimer(state.bpmDetectMode || state.editing || state.metaOpen);
     return () => {
@@ -257,12 +206,12 @@ export const RightPanel: React.FC<{
     state.slideDraft !== null ? 'Done' : 'Slide',
     'Remove',
     'Order',
-    'Plugin',
+    'Adv.',
     'More',
     ...(state.touchUndoRedo ? [] : ['Undo / Redo']),
-  ];
+  ]; // EditorView.swift :: RightPanel.editLabels
 
-  const metaLabels = ['Back', 'Information', 'Export', 'Review', 'BPM detect', 'Quit'];
+  const metaLabels = ['Back', 'Information', 'More', 'Review', 'BPM特定', 'Quit']; // EditorView.swift :: RightPanel.metaLabels
   const bpmDetectLabels = [
     'Back',
     'Note',
@@ -278,12 +227,11 @@ export const RightPanel: React.FC<{
     <div
       style={{
         position: 'relative',
-        zIndex: 1,
-        width: panelWidth,
+        zIndex: 1, // EditorView.swift :: EditorView (LaneView .zIndex(-1) -> LaneView zIndex 0 below panels zIndex 1)
+        width: panelWidth, // EditorView.swift :: RightPanel
         height: '100%',
-        backgroundColor: 'rgba(11, 16, 26, 0.78)',
-        backdropFilter: 'blur(12px)',
-        borderLeft: '1px solid rgba(148, 163, 184, 0.28)',
+        backgroundColor: 'rgba(0, 0, 0, 0.35)', // EditorView.swift :: RightPanel
+        borderLeft: '1px solid rgba(255, 255, 255, 0.6)', // EditorView.swift :: RightPanel
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -291,11 +239,12 @@ export const RightPanel: React.FC<{
         paddingBottom: edgeInset,
         paddingRight: rightPad,
         flexShrink: 0,
-        opacity: state.sidePanel === null ? 1 : 0,
-        transition: state.sidePanel !== null ? 'opacity 0.16s ease-out' : 'opacity 0.12s ease-in',
+        opacity: state.sidePanel === null ? 1 : 0, // EditorView.swift :: RightPanel (.opacity(state.sidePanel == nil ? 1 : 0))
+        transition: state.sidePanel !== null ? 'opacity 0.16s ease-out' : 'opacity 0.12s ease-in', // SideWindow.swift :: openAnimation / closeAnimation
         pointerEvents: state.sidePanel === null ? 'auto' : 'none',
       }}
     >
+      {/* Top column: Main / Edit / Meta (TEST omitted per 1.txt & user choice) */}
       <div
         key={columnKey}
         className="panel-swap-in"
@@ -309,7 +258,6 @@ export const RightPanel: React.FC<{
           <>
             <PanelButton
               glyph="←"
-              caption="Back"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="back" color={c} />}
@@ -317,7 +265,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="▬"
-              caption="Beat"
               active={state.bpmDetect.tool === 'note'}
               iconScale={iconScale}
               pitch={pitch}
@@ -326,7 +273,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="✕"
-              caption="Del"
               active={state.bpmDetect.tool === 'remove'}
               iconScale={iconScale}
               pitch={pitch}
@@ -335,7 +281,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="•••"
-              caption="More"
               active={
                 state.popup === 'more' ||
                 state.bpmDetect.tool === 'selectRange' ||
@@ -358,7 +303,6 @@ export const RightPanel: React.FC<{
                   iconScale={iconScale}
                   pitch={pitch}
                   flex
-                  renderIcon={(c) => <PanelIconView kind="undo" color={c} compact />}
                   onClick={() => state.undo()}
                 />
                 <PanelButton
@@ -368,14 +312,12 @@ export const RightPanel: React.FC<{
                   iconScale={iconScale}
                   pitch={pitch}
                   flex
-                  renderIcon={(c) => <PanelIconView kind="redo" color={c} compact />}
                   onClick={() => state.redo()}
                 />
               </div>
             )}
             <PanelButton
               glyph="⚙︎"
-              caption="Prefs"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="setting" color={c} />}
@@ -386,7 +328,6 @@ export const RightPanel: React.FC<{
           <>
             <PanelButton
               glyph="←"
-              caption="Back"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="back" color={c} />}
@@ -394,7 +335,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="▬"
-              caption="Tap"
               active={state.tool === 'note'}
               iconScale={iconScale}
               pitch={pitch}
@@ -403,7 +343,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="◆"
-              caption="Wipe"
               active={state.tool === 'wipe'}
               iconScale={iconScale}
               pitch={pitch}
@@ -411,12 +350,13 @@ export const RightPanel: React.FC<{
               onClick={() => state.toggleTool('wipe')}
             />
             <PanelButton
-              glyph={state.slideDraft !== null ? '✓' : '⌇'}
-              caption={state.slideDraft !== null ? 'Done' : 'Slide'}
+              glyph={state.slideDraft !== null ? '完' : '⌇'}
               active={state.tool === 'slide'}
               iconScale={iconScale}
               pitch={pitch}
-              renderIcon={(c) => <PanelIconView kind={state.slideDraft !== null ? 'done' : 'slide'} color={c} />}
+              renderIcon={
+                state.slideDraft !== null ? undefined : (c) => <PanelIconView kind="slide" color={c} />
+              }
               onClick={() => {
                 if (state.slideDraft !== null) state.finishSlide();
                 else state.toggleTool('slide');
@@ -424,7 +364,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="✕"
-              caption="Del"
               active={state.tool === 'remove'}
               iconScale={iconScale}
               pitch={pitch}
@@ -432,8 +371,7 @@ export const RightPanel: React.FC<{
               onClick={() => state.removeButtonTapped()}
             />
             <PanelButton
-              glyph="12"
-              caption="Order"
+              glyph="①②"
               active={state.tool === 'order'}
               badge={state.orderIDs.length === 0 ? null : String(state.orderIDs.length)}
               iconScale={iconScale}
@@ -447,12 +385,10 @@ export const RightPanel: React.FC<{
               }}
             />
             <PanelButton
-              glyph="<>"
-              caption="Plugin"
+              glyph="λ"
               active={state.advOpen}
               iconScale={iconScale}
               pitch={pitch}
-              renderIcon={(c) => <PanelIconView kind="adv" color={c} />}
               onClick={() => {
                 state.popup = 'none';
                 state.advOpen = !state.advOpen;
@@ -461,7 +397,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="•••"
-              caption="More"
               active={
                 state.popup === 'more' ||
                 state.tool === 'selectRange' ||
@@ -485,7 +420,6 @@ export const RightPanel: React.FC<{
                   iconScale={iconScale}
                   pitch={pitch}
                   flex
-                  renderIcon={(c) => <PanelIconView kind="undo" color={c} compact />}
                   onClick={() => state.undo()}
                 />
                 <PanelButton
@@ -495,7 +429,6 @@ export const RightPanel: React.FC<{
                   iconScale={iconScale}
                   pitch={pitch}
                   flex
-                  renderIcon={(c) => <PanelIconView kind="redo" color={c} compact />}
                   onClick={() => state.redo()}
                 />
               </div>
@@ -505,7 +438,6 @@ export const RightPanel: React.FC<{
           <>
             <PanelButton
               glyph="←"
-              caption="Back"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="back" color={c} />}
@@ -513,7 +445,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="i"
-              caption="Info"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <InfoIcon color={c} />}
@@ -521,7 +452,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="•••"
-              caption="Export"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="more" color={c} />}
@@ -531,7 +461,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="□"
-              caption="Check"
               active={state.popup === 'review'}
               iconScale={iconScale}
               pitch={pitch}
@@ -543,7 +472,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="♩"
-              caption="Tempo"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <BPMDetectIcon color={c} />}
@@ -551,7 +479,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="⏻"
-              caption="Exit"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PowerIcon color={c} />}
@@ -562,7 +489,6 @@ export const RightPanel: React.FC<{
           <>
             <PanelButton
               glyph="✎"
-              caption="Edit"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="edit" color={c} />}
@@ -570,23 +496,19 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="♩"
-              caption="BPM"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="bpm" color={c} />}
               onClick={() => state.openSidePanel('bpm')}
             />
             <PanelButton
-              glyph="FX"
-              caption="FX"
+              glyph="✦"
               iconScale={iconScale}
               pitch={pitch}
-              renderIcon={(c) => <PanelIconView kind="effect" color={c} />}
               onClick={() => state.openSidePanel('effect')}
             />
             <PanelButton
-              glyph="▶"
-              caption="Play"
+              glyph="▶︎|"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="test" color={c} />}
@@ -594,7 +516,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="≡"
-              caption="Menu"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="meta" color={c} />}
@@ -602,7 +523,6 @@ export const RightPanel: React.FC<{
             />
             <PanelButton
               glyph="⚙︎"
-              caption="Prefs"
               iconScale={iconScale}
               pitch={pitch}
               renderIcon={(c) => <PanelIconView kind="setting" color={c} />}
@@ -617,8 +537,6 @@ export const RightPanel: React.FC<{
       {/* Bottom 2 buttons: Speed & Divide */}
       <PanelButton
         glyph="⏱"
-        caption="Speed"
-        active={state.popup === 'speed'}
         iconScale={iconScale}
         pitch={pitch}
         renderIcon={(c) => <PanelIconView kind="speed" color={c} />}
@@ -629,8 +547,6 @@ export const RightPanel: React.FC<{
       />
       <PanelButton
         glyph="▤"
-        caption="Snap"
-        active={state.popup === 'divide'}
         iconScale={iconScale}
         pitch={pitch}
         renderIcon={(c) => <PanelIconView kind="divide" color={c} />}
@@ -640,16 +556,16 @@ export const RightPanel: React.FC<{
         }}
       />
 
-      {/* Save status overlay right above the bottom 2 icons */}
+      {/* Save status overlay right above the bottom 2 icons (EditorView.swift :: RightPanel) */}
       <div
         style={{
           position: 'absolute',
           left: 2,
           right: 2,
-          bottom: edgeInset + pitch * RightPanelConstants.bottomCount + 1,
+          bottom: edgeInset + pitch * RightPanelConstants.bottomCount + 1, // EditorView.swift :: RightPanel
           textAlign: 'center',
-          fontSize: compact ? 12 : 9,
-          color: 'rgba(203, 213, 225, 0.7)',
+          fontSize: compact ? 12 : 9, // EditorView.swift :: RightPanel
+          color: 'rgba(255, 255, 255, 0.55)', // EditorView.swift :: RightPanel
           pointerEvents: 'none',
           lineHeight: 1.1,
         }}
@@ -657,13 +573,17 @@ export const RightPanel: React.FC<{
         {state.saveStatus}
       </div>
 
-      {/* Mode floating name column */}
+      {/* Edit / Meta floating name column (EditorView.swift :: RightPanel.labelColumn) */}
       {(state.bpmDetectMode || state.editing || state.metaOpen) && (
+        // 外側: フェードアウト(opacity)担当。
+        // 内側: panel-swap-in アニメ担当。
+        // 同じ要素に両方あると、アニメの fill-mode:both が opacity:1 を保持し続けて
+        // インラインの opacity(=フェード)が上書きされ、いつまでも消えなくなる。
         <div
           style={{
             position: 'absolute',
             top: edgeInset,
-            left: -RightPanelConstants.labelGap,
+            left: -RightPanelConstants.labelGap, // EditorView.swift :: RightPanel.labelGap (12.4pt)
             width: 0,
             display: 'flex',
             flexDirection: 'column',
@@ -691,4 +611,3 @@ export const RightPanel: React.FC<{
     </div>
   );
 };
-

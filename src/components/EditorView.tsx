@@ -295,7 +295,7 @@ const EditorBackground: React.FC<{ state: EditorState }> = ({ state }) => (
   </div>
 );
 
-// MARK: - ZoomButton & FXButton
+// MARK: - ZoomButton & FXButton (EditorView.swift)
 
 const ZoomButton: React.FC<{
   isPlus: boolean;
@@ -304,6 +304,7 @@ const ZoomButton: React.FC<{
   designScale: number;
   onClick: () => void;
 }> = ({ isPlus, scale, compact, designScale, onClick }) => {
+  // EditorView.swift :: ZoomButton
   const hit = StripButtonLayout.hit(scale, compact, designScale);
   return (
     <button
@@ -326,43 +327,41 @@ const ZoomButton: React.FC<{
       <div
         style={{
           position: 'relative',
-          marginLeft: 4 * scale,
-          width: 38,
-          height: 42,
-          borderRadius: 10,
-          backgroundColor: 'rgba(15, 23, 42, 0.86)',
-          border: '1.5px solid rgba(148, 163, 184, 0.38)',
-          boxShadow: '0 3px 10px rgba(0, 0, 0, 0.35)',
-          boxSizing: 'border-box',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+          width: 39, // EditorView.swift :: ZoomButton
+          height: 45, // EditorView.swift :: ZoomButton
           transform: `scale(${scale})`,
           transformOrigin: 'left center',
         }}
       >
         <div
           style={{
-            position: 'relative',
-            width: 18,
-            height: 18,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 4,
+            backgroundColor: SwiftColors.zoomButtonFill,
+            border: '1.5px solid rgba(255, 255, 255, 0.50)',
+            boxSizing: 'border-box',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            left: 19.5,
+            top: 22.5, // EditorView.swift :: ZoomButton
+            transform: 'translate(-50%, -50%)',
             pointerEvents: 'none',
           }}
         >
-          <div style={{ width: 18, height: 2.8, borderRadius: 1.4, backgroundColor: '#f8fafc' }} />
+          <div style={{ width: 25.5, height: 3.3, backgroundColor: '#ffffff' }} />
           {isPlus && (
             <div
               style={{
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
-                width: 2.8,
-                height: 18,
-                borderRadius: 1.4,
-                backgroundColor: '#f8fafc',
+                width: 3.3, // EditorView.swift :: ZoomButton
+                height: 25, // EditorView.swift :: ZoomButton
+                backgroundColor: '#ffffff',
                 transform: 'translate(-50%, -50%)',
               }}
             />
@@ -381,8 +380,8 @@ const FXButton: React.FC<{
   fontBoost: number;
   onClick: () => void;
 }> = ({ isOn, scale, compact, designScale, fontBoost, onClick }) => {
+  // EditorView.swift :: FXButton
   const hit = StripButtonLayout.hit(scale, compact, designScale);
-  const accentCyan = '#22D3EE';
   return (
     <button
       type="button"
@@ -404,39 +403,31 @@ const FXButton: React.FC<{
       <div
         style={{
           position: 'relative',
-          marginLeft: 4 * scale,
-          width: 38,
-          height: 42,
-          borderRadius: 10,
-          backgroundColor: isOn ? 'rgba(34, 211, 238, 0.22)' : 'rgba(15, 23, 42, 0.86)',
-          border: isOn ? `1.5px solid ${accentCyan}` : '1.5px solid rgba(148, 163, 184, 0.38)',
-          boxShadow: isOn ? '0 0 12px rgba(34, 211, 238, 0.25)' : '0 3px 10px rgba(0, 0, 0, 0.35)',
-          boxSizing: 'border-box',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+          width: 39, // EditorView.swift :: FXButton
+          height: 45, // EditorView.swift :: FXButton
           transform: `scale(${scale})`,
           transformOrigin: 'left center',
         }}
       >
-        {isOn && (
-          <span
-            style={{
-              position: 'absolute',
-              top: 4,
-              right: 4,
-              width: 5,
-              height: 5,
-              borderRadius: 2.5,
-              backgroundColor: accentCyan,
-            }}
-          />
-        )}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 4,
+            backgroundColor: isOn ? SwiftColors.panelBlue : SwiftColors.zoomButtonFill,
+            border: isOn ? '1.5px solid #ffffff' : '1.5px solid rgba(255, 255, 255, 0.50)',
+            boxSizing: 'border-box',
+          }}
+        />
         <span
           style={{
-            font: panelMenuFontCss(16, Math.min(fontBoost, 1.2)),
-            fontWeight: 700,
-            color: isOn ? accentCyan : '#f8fafc',
+            position: 'absolute',
+            left: 19.5,
+            top: 22.5, // EditorView.swift :: FXButton
+            transform: 'translate(-50%, -50%)',
+            font: panelMenuFontCss(21, Math.min(fontBoost, 1.2)), // EditorView.swift :: FXButton
+            color: '#ffffff',
+            textShadow: isOn ? '0 0 1px rgba(0, 0, 0, 0.35)' : 'none', // EditorView.swift :: FXButton
             lineHeight: 1,
             pointerEvents: 'none',
           }}
@@ -643,11 +634,13 @@ const SeekPanel: React.FC<{
   const playPointerIdRef = useRef<number | null>(null);
 
   const H = designHeight;
-  const btnH = Math.min(H / 5, Math.max(60, H - 340));
-  const btnW = SeekPanelConstants.totalWidth - 2;
-  const playWidth = 76;
-  const playHeight = 56;
-  const playOffsetX = 56 - btnW / 2;
+  const btnH = Math.min(H / 5, Math.max(60, H - 340)); // EditorView.swift :: SeekPanel
+  const btnW = SeekPanelConstants.totalWidth - 2; // EditorView.swift :: SeekPanel
+  const stubW = SeekPanelConstants.hexCenterX - SeekPanelConstants.playHexWidth / 2 + 1; // EditorView.swift :: SeekPanel
+  const hexOffsetX = SeekPanelConstants.hexCenterX - btnW / 2;
+
+    SeekPanelConstants.playHexWidth - SeekPanelConstants.playBorder * 2 * 1.1547; // EditorView.swift :: PlayToggleButton
+  const hexFill = pressed ? SwiftColors.playHexPressed : SwiftColors.playHexFill;
   useSuppressSafariLoupe(seekDivRef);
 
   const updateSeekFromClientY = (clientY: number) => {
@@ -757,7 +750,21 @@ const SeekPanel: React.FC<{
         </div>
       </div>
 
-      {/* PlayToggleButton */}
+      {/* Horizontal white stub from Strip right edge to left vertex of play hexagon */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: H / 2 - 1.5,
+          width: stubW,
+          height: 3, // EditorView.swift :: SeekPanel
+          backgroundColor: '#ffffff',
+          opacity: seeking ? 0 : 1,
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* PlayToggleButton (EditorView.swift :: PlayToggleButton) */}
       <div
         onPointerDown={(e) => {
           if (seeking) return;
@@ -810,7 +817,7 @@ const SeekPanel: React.FC<{
           width: btnW,
           height: btnH,
           opacity: seeking ? 0 : 1,
-          transition: 'opacity 0.12s ease-out',
+          transition: 'opacity 0.12s ease-out', // EditorView.swift :: PlayToggleButton
           pointerEvents: seeking ? 'none' : 'auto',
           display: 'flex',
           alignItems: 'center',
@@ -822,31 +829,31 @@ const SeekPanel: React.FC<{
         <div
           style={{
             position: 'relative',
-            width: playWidth,
-            height: playHeight,
-            borderRadius: 16,
-            backgroundColor: state.isPlaying
-              ? pressed
-                ? 'rgba(34, 211, 238, 0.34)'
-                : 'rgba(34, 211, 238, 0.22)'
-              : pressed
-                ? 'rgba(15, 23, 42, 0.94)'
-                : 'rgba(15, 23, 42, 0.84)',
-            border: state.isPlaying
-              ? '1.5px solid #22D3EE'
-              : '1.5px solid rgba(226, 232, 240, 0.45)',
-            boxShadow: state.isPlaying
-              ? '0 4px 16px rgba(34, 211, 238, 0.28)'
-              : '0 4px 14px rgba(0, 0, 0, 0.45)',
-            boxSizing: 'border-box',
-            transform: `translateX(${playOffsetX}px)`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            width: SeekPanelConstants.playHexWidth,
+            height: SeekPanelConstants.playHexHeight,
+            transform: `translateX(${hexOffsetX}px)`,
             pointerEvents: 'none',
           }}
         >
-          <div style={{ transform: 'scale(0.82)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 6,
+              borderRadius: 8,
+              backgroundColor: hexFill,
+              border: '2px solid rgba(255, 255, 255, 0.85)',
+              boxSizing: 'border-box',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <PlayGlyph isPlaying={state.isPlaying} />
           </div>
         </div>
@@ -952,64 +959,18 @@ const LaneWidthSlider: React.FC<{
         alignItems: 'flex-end',
         cursor: 'ew-resize',
         touchAction: 'none',
-        boxSizing: 'border-box',
       }}
     >
       <div
         style={{
-          position: 'relative',
           marginLeft: trackL,
-          width: trackW,
+          width: Math.max(0, hx - trackL),
           height: WIDTH_BAR_HEIGHT,
-          borderRadius: 9,
-          backgroundColor: 'rgba(15, 23, 42, 0.78)',
-          border: '1px solid rgba(148, 163, 184, 0.30)',
-          boxSizing: 'border-box',
+          borderRadius: 4, // EditorView.swift :: LaneWidthSlider
+          backgroundColor: 'rgba(255, 255, 255, 0.5)', // EditorView.swift :: LaneWidthSlider
           pointerEvents: 'none',
         }}
-      >
-        <div
-          style={{
-            width: Math.max(0, Math.min(trackW, hx - trackL)),
-            height: '100%',
-            borderRadius: 8,
-            background: 'linear-gradient(90deg, rgba(45, 212, 191, 0.52), rgba(34, 211, 238, 0.78))',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            left: Math.max(0, Math.min(trackW, hx - trackL)) - 5,
-            top: -3,
-            width: 10,
-            height: WIDTH_BAR_HEIGHT + 6,
-            borderRadius: 5,
-            backgroundColor: '#f8fafc',
-            border: '1.5px solid #22D3EE',
-            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.45)',
-            boxSizing: 'border-box',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            left: Math.max(0, Math.min(Math.max(0, trackW - 54), hx - trackL - 27)),
-            bottom: WIDTH_BAR_HEIGHT + 6,
-            padding: '1px 6px',
-            borderRadius: 6,
-            backgroundColor: 'rgba(15, 23, 42, 0.88)',
-            border: '1px solid rgba(148, 163, 184, 0.28)',
-            color: '#e2e8f0',
-            fontSize: 11,
-            fontWeight: 600,
-            lineHeight: 1.3,
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          W: {value}
-        </div>
-      </div>
+      />
     </div>
   );
 };
@@ -2277,20 +2238,18 @@ const PopupList: React.FC<{
   fontBoost: number;
 }> = ({ items, fontBoost }) => {
   const minW = fontBoost > 1 ? Math.round(POPUP_WIDTH * fontBoost * 1.35) : POPUP_WIDTH;
-  const padX = fontBoost > 1 ? 10 : 6;
+  const padX = fontBoost > 1 ? 10 : 3;
   return (
+    // EditorView.swift :: popupList
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
         minWidth: minW,
-        paddingTop: POPUP_PAD + 2,
-        paddingBottom: POPUP_PAD + 2,
-        borderRadius: 12,
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        border: '1px solid rgba(148, 163, 184, 0.28)',
-        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
-        overflow: 'hidden',
+        paddingTop: POPUP_PAD,
+        paddingBottom: POPUP_PAD,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: popupList
+        border: '1.2px solid rgba(255, 255, 255, 0.7)', // EditorView.swift :: popupList
         boxSizing: 'border-box',
       }}
     >
@@ -2300,17 +2259,15 @@ const PopupList: React.FC<{
           type="button"
           onClick={item.action}
           style={{
-            width: 'calc(100% - 10px)',
-            minWidth: minW - 10,
+            width: '100%',
+            minWidth: minW,
             height: POPUP_ROW_HEIGHT,
-            margin: '1px 5px',
-            borderRadius: 8,
-            paddingLeft: padX,
-            paddingRight: padX,
-            backgroundColor: item.selected ? 'rgba(34, 211, 238, 0.16)' : 'transparent',
+            paddingLeft: padX, // EditorView.swift :: popupList
+            paddingRight: padX, // EditorView.swift :: popupList
+            background: 'transparent',
             border: 'none',
-            color: item.selected ? '#22D3EE' : '#f1f5f9',
-            font: panelMenuFontCss(29, fontBoost),
+            color: item.selected ? SwiftColors.panelBlue : '#ffffff',
+            font: panelMenuFontCss(29, fontBoost), // EditorView.swift :: popupList
             lineHeight: 1,
             display: 'flex',
             alignItems: 'center',
@@ -2332,16 +2289,17 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
   width,
   fontBoost,
 }) => {
+  // EditorView.swift :: moreList
   const moreItem = (
     title: string,
     icon: MoreMenuIconKind,
     opts: { active?: boolean; dim?: boolean; action: () => void }
   ) => {
     const fg = opts.active
-      ? '#22D3EE'
+      ? SwiftColors.panelBlue
       : opts.dim
-        ? 'rgba(148, 163, 184, 0.48)'
-        : '#f1f5f9';
+        ? 'rgba(255, 255, 255, 0.4)' // EditorView.swift :: moreItem
+        : '#ffffff';
     return (
       <button
         key={title}
@@ -2349,27 +2307,26 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
         onClick={opts.action}
         style={{
           position: 'relative',
-          width: 'calc(100% - 10px)',
+          width: '100%',
           height: MORE_ROW_HEIGHT,
-          backgroundColor: opts.active ? 'rgba(34, 211, 238, 0.16)' : 'transparent',
+          background: 'transparent',
           border: 'none',
-          borderRadius: 8,
           padding: 0,
-          margin: '1px 5px',
+          margin: 0,
           display: 'flex',
           alignItems: 'center',
           cursor: 'pointer',
           boxSizing: 'border-box',
         }}
       >
-        <div style={{ position: 'absolute', left: -5, top: 0, width: 64, height: MORE_ROW_HEIGHT }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 64, height: MORE_ROW_HEIGHT }}>
           <MoreMenuIcon kind={icon} color={fg} rowHeight={MORE_ROW_HEIGHT} />
         </div>
         <span
           style={{
-            paddingLeft: MORE_TEXT_X - 5,
+            paddingLeft: MORE_TEXT_X,
             paddingRight: 14,
-            font: panelLabelFontCss(22, fontBoost),
+            font: panelLabelFontCss(22, fontBoost), // EditorView.swift :: moreItem
             color: fg,
             lineHeight: 1,
             whiteSpace: 'nowrap',
@@ -2385,13 +2342,10 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
     <div
       style={{
         minWidth: width,
-        paddingTop: MORE_PAD + 2,
-        paddingBottom: MORE_PAD + 2,
-        borderRadius: 12,
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        border: '1px solid rgba(148, 163, 184, 0.28)',
-        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
-        overflow: 'hidden',
+        paddingTop: MORE_PAD,
+        paddingBottom: MORE_PAD,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: moreList
+        border: '0.7px solid rgba(255, 255, 255, 0.75)', // EditorView.swift :: moreList
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -2530,13 +2484,10 @@ const ReviewList: React.FC<{
     <div
       style={{
         width,
-        paddingTop: REVIEW_PAD + 2,
-        paddingBottom: REVIEW_PAD + 2,
-        borderRadius: 12,
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        border: '1px solid rgba(148, 163, 184, 0.28)',
-        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
-        overflow: 'hidden',
+        paddingTop: REVIEW_PAD,
+        paddingBottom: REVIEW_PAD,
+        backgroundColor: 'rgba(0, 0, 0, 0.72)',
+        border: '0.7px solid rgba(255, 255, 255, 0.75)',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -2554,7 +2505,7 @@ const ReviewList: React.FC<{
             paddingRight: 14,
             background: 'transparent',
             border: 'none',
-            borderTop: idx > 0 ? '1px solid rgba(148, 163, 184, 0.2)' : 'none',
+            borderTop: idx > 0 ? '1px solid rgba(255, 255, 255, 0.2)' : 'none',
             margin: 0,
             display: 'flex',
             flexDirection: 'column',
@@ -2568,7 +2519,7 @@ const ReviewList: React.FC<{
           <span
             style={{
               font: panelLabelFontCss(17, fontBoost),
-              color: '#f1f5f9',
+              color: '#ffffff',
               lineHeight: 1.15,
               whiteSpace: 'nowrap',
             }}
@@ -2578,7 +2529,7 @@ const ReviewList: React.FC<{
           <span
             style={{
               font: panelLabelFontCss(12, fontBoost),
-              color: 'rgba(148, 163, 184, 0.85)',
+              color: 'rgba(255, 255, 255, 0.68)',
               lineHeight: 1.15,
               whiteSpace: 'nowrap',
             }}

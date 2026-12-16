@@ -11,41 +11,48 @@ export function rgba255(r: number, g: number, b: number, a = 1): string {
 }
 
 export const SwiftColors = {
-  laneCyan: rgba255(45, 212, 191, 1),
-  tapOuter: rgba01(0.220, 0.741, 0.973, 1),
-  tapMid: rgba01(0.055, 0.455, 0.565, 1),
-  tapCore: rgba01(0.878, 0.949, 0.996, 1),
-  tapGlow: rgba01(0.220, 0.741, 0.973, 0.24),
-  wipeOuter: rgba01(0.639, 0.902, 0.208, 1),
-  wipeMid: rgba01(0.302, 0.486, 0.059, 1),
-  wipeCore: rgba01(0.925, 0.988, 0.796, 1),
-  wipeGlow: rgba01(0.639, 0.902, 0.208, 0.24),
-  dotOuter: rgba255(224.0, 242.0, 254.0, 0.88),
-  dotRing: rgba255(45.0, 212.0, 191.0, 0.68),
-  dotCenter: rgba255(240.0, 253.0, 250.0, 0.96),
-  ribbonFill: rgba01(0.550, 0.950, 0.920, 0.38),
+  // Warm accent palette (orange/amber primary, yellow wipe fixed, rose selection)
+  laneCyan: rgba255(245.0, 158.0, 11.0, 1),
+  tapOuter: rgba01(0.992, 0.729, 0.455, 1),
+  tapMid: rgba01(0.918, 0.345, 0.047, 1),
+  tapCore: rgba01(1.000, 0.969, 0.929, 1),
+  tapGlow: rgba01(0.976, 0.451, 0.086, 0.22),
+  wipeOuter: rgba01(0.969, 0.992, 0.290, 1),
+  wipeMid: rgba01(0.580, 0.588, 0.290, 1),
+  wipeCore: rgba01(1.000, 0.988, 0.773, 1),
+  wipeGlow: rgba01(0.950, 0.950, 0.250, 0.22),
+  dotOuter: rgba255(255.0, 247.0, 237.0, 0.88),
+  dotRing: rgba255(251.0, 146.0, 60.0, 0.65),
+  dotCenter: rgba255(255.0, 251.0, 235.0, 0.95),
+  ribbonFill: rgba01(1.00, 0.93, 0.84, 0.38),
 
-  selTapOuter: rgba01(0.984, 0.443, 0.522, 1),
-  selTapMid: rgba01(0.624, 0.071, 0.224, 1),
+  selTapOuter: rgba01(0.992, 0.643, 0.686, 1),
+  selTapMid: rgba01(0.745, 0.071, 0.235, 1),
   selTapCore: rgba01(1.000, 0.894, 0.902, 1),
-  selTapGlow: rgba01(0.984, 0.443, 0.522, 0.28),
-  selWipeOuter: rgba01(0.961, 0.620, 0.043, 1),
-  selWipeMid: rgba01(0.573, 0.251, 0.055, 1),
-  selWipeCore: rgba01(0.996, 0.953, 0.780, 1),
-  selWipeGlow: rgba01(0.961, 0.620, 0.043, 0.28),
-  selDotOuter: rgba01(1.000, 0.894, 0.902, 0.90),
-  selDotRing: rgba01(0.984, 0.443, 0.522, 0.72),
-  selDotCenter: rgba01(1.000, 0.945, 0.949, 0.96),
+  selTapGlow: rgba01(0.957, 0.247, 0.369, 0.24),
+  selWipeOuter: rgba01(1.000, 0.420, 0.420, 1),
+  selWipeMid: rgba01(0.620, 0.220, 0.220, 1),
+  selWipeCore: rgba01(1.000, 0.840, 0.840, 1),
+  selWipeGlow: rgba01(0.957, 0.247, 0.369, 0.24),
+  selDotOuter: rgba01(1.000, 0.920, 0.920, 0.88),
+  selDotRing: rgba01(0.957, 0.247, 0.369, 0.68),
+  selDotCenter: rgba01(1.000, 0.940, 0.940, 0.95),
   selRibbon: rgba01(0.984, 0.443, 0.522, 0.42),
 
-  timePanel: rgba255(13.0, 19.0, 31.0, 0.68),
-  panelBlue: rgba255(34.0, 211.0, 238.0, 1),
+  timePanel: rgba255(24.0, 24.0, 27.0, 0.72),
+  panelBlue: rgba255(249.0, 115.0, 22.0, 1),
 
-  playGlyphTint: rgba01(0.955, 0.955, 0.955, 1),
+  // EditorView :: FXButton / ZoomButton / PlayToggleButton
+  zoomButtonFill: rgba255(28.0, 28.0, 32.0, 0.86),
+  playHexFill: rgba255(30.0, 30.0, 34.0, 0.90),
+  playHexPressed: rgba255(249.0, 115.0, 22.0, 0.88),
+  playGlyphTint: rgba01(0.96, 0.96, 0.96, 1),
 
-  stripFace: 'rgba(13, 19, 31, 0.72)',
-  seekBar: rgba255(45.0, 212.0, 191.0, 0.92),
-  seekCap: rgba255(34.0, 211.0, 238.0, 1),
+  // StripRenderer / SeekRenderer
+  stripFace: 'rgba(18, 18, 20, 0.66)',
+  seekBevel: rgba255(23.0, 22.0, 20.0, 1),
+  seekBar: rgba255(238.0, 102.0, 100.0, 1),
+  seekCap: rgba255(251.0, 176.0, 57.0, 1),
 } as const;
 
 export const DesignScreen = {
@@ -115,11 +122,15 @@ export const UIAdjustConstants = {
 } as const;
 
 export const SeekPanelConstants = {
-  seekWidth: 66,
-  labelWidth: 38,
+  seekWidth: 66, // EditorView.swift :: SeekPanel.seekWidth
+  labelWidth: 38, // EditorView.swift :: SeekPanel.labelWidth
   get totalWidth(): number {
-    return this.seekWidth + this.labelWidth;
+    return this.seekWidth + this.labelWidth; // EditorView.swift :: SeekPanel.totalWidth
   },
+  hexCenterX: 60, // EditorView.swift :: SeekPanel.hexCenterX
+  playHexWidth: 100, // EditorView.swift :: PlayToggleButton.hexWidth
+  playHexHeight: 86.6, // EditorView.swift :: PlayToggleButton.hexHeight
+  playBorder: 2.8, // EditorView.swift :: PlayToggleButton.border
 } as const;
 
 export const RightPanelConstants = {
@@ -255,9 +266,11 @@ export const StripButtonLayout = {
 };
 
 export function panelMenuFontCss(size: number, boost = 1): string {
-  return `600 ${size * boost}px ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`;
+  // PanelIcons.swift :: PanelFont.menu(_:boost:)
+  return `${size * boost}px "DIN Condensed", "DINCondensed-Bold", "Arial Narrow", sans-serif`;
 }
 
 export function panelLabelFontCss(size: number, boost = 1): string {
-  return `500 ${size * boost}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif`;
+  // PanelIcons.swift :: PanelFont.label(_:boost:)
+  return `${size * boost}px "Avenir Next Condensed", "AvenirNextCondensed-Medium", "Arial Narrow", sans-serif`;
 }

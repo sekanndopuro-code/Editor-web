@@ -1,7 +1,3 @@
-// WebGL2 renderer matching IPA's Metal SlideGameView.swift pipeline 1:1.
-// Works on both HTMLCanvasElement (main thread) and OffscreenCanvas (Web Worker).
-// Uses a 3-frame VBO ring with single-upload per-frame batching (zero mid-frame
-// bufferSubData calls between drawArrays) to prevent ANGLE/Metal pipeline stalls.
 import { FloatVertexBuffer } from './SlideGeometry';
 import type { LoadedSkinAtlas } from './SlideSkinAtlas';
 
@@ -9,20 +5,20 @@ export type RenderCanvasTarget = HTMLCanvasElement | OffscreenCanvas;
 export type BackgroundImageSource = ImageBitmap | HTMLImageElement;
 
 const RING_SIZE = 3;
-const INITIAL_VBO_BYTES = 262144; // 256 KB per ring slot
+const INITIAL_VBO_BYTES = 262144;
 const SOLID_STRIDE_FLOATS = 6;
-const SOLID_STRIDE_BYTES = SOLID_STRIDE_FLOATS * 4; // 24 bytes
+const SOLID_STRIDE_BYTES = SOLID_STRIDE_FLOATS * 4;
 const TEX_STRIDE_FLOATS = 8;
-const TEX_STRIDE_BYTES = TEX_STRIDE_FLOATS * 4; // 32 bytes
+const TEX_STRIDE_BYTES = TEX_STRIDE_FLOATS * 4;
 
 interface VboRingSlot {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
-  capacity: number; // bytes
+  capacity: number;
 }
 
 interface QueuedDraw {
-  kind: 0 | 1; // 0 = solid, 1 = textured
+  kind: 0 | 1;
   proj: Float32Array;
   useBgTex: boolean;
   screenBlend: boolean;
@@ -152,7 +148,6 @@ export class SlideWebGLRenderer {
   private texRing: VboRingSlot[];
   private ringSlot = 0;
 
-  // Per-frame CPU staging buffers uploaded once in flushFrame() before any drawArrays
   private readonly solidStage = new FloatVertexBuffer(16384);
   private readonly texStage = new FloatVertexBuffer(16384);
   private readonly drawQueue: QueuedDraw[] = [];
@@ -163,9 +158,8 @@ export class SlideWebGLRenderer {
   private bgTex: WebGLTexture | null = null;
   private bgImageRef: BackgroundImageSource | null = null;
 
-  // Cached WebGL pipeline state to avoid redundant driver calls per draw
   private activeProg: WebGLProgram | null = null;
-  private activeBlend: -1 | 0 | 1 | 2 = -1; // 0 = disabled (opaque), 1 = alpha, 2 = screen
+  private activeBlend: -1 | 0 | 1 | 2 = -1;
   private activeVao: WebGLVertexArrayObject | null = null;
   private activeTex: WebGLTexture | null = null;
   private activeScreenMode = -1;
@@ -193,7 +187,6 @@ export class SlideWebGLRenderer {
     const texSamplerLoc = gl.getUniformLocation(this.texProg, 'u_tex')!;
     this.texScreenLoc = gl.getUniformLocation(this.texProg, 'u_screenMode')!;
 
-    // Bind texture unit 0 once
     gl.useProgram(this.texProg);
     gl.uniform1i(texSamplerLoc, 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -247,7 +240,7 @@ export class SlideWebGLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    // WebGL2 supports NPOT mipmaps natively; avoids texture-cache thrashing when downscaling large BGs
+
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.activeTex = this.bgTex;
@@ -350,8 +343,7 @@ export class SlideWebGLRenderer {
         gl.enable(gl.BLEND);
       }
       if (mode === 2) {
-        // Exact Screen blend matching Metal texturedScreenPipeline:
-        // RGB: src * 1 + dst * (1 - src) = src + dst - src*dst
+
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       } else {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -360,17 +352,12 @@ export class SlideWebGLRenderer {
     this.activeBlend = mode;
   }
 
-  /**
-   * Upload all staged solid + textured vertices in at most two VBO transfers,
-   * then issue all queued drawArrays calls without any mid-pass bufferSubData.
-   */
   flushFrame(): void {
     if (this.drawCount === 0) return;
     const gl = this.gl;
     const solidSlot = this.solidRing[this.ringSlot];
     const texSlot = this.texRing[this.ringSlot];
 
-    // Upload both buffers once before issuing any draw calls in this frame
     if (this.solidStage.count > 0) {
       this.uploadWhole(solidSlot, this.solidStage);
     }
@@ -450,7 +437,7 @@ export class SlideWebGLRenderer {
     try {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     } catch {
-      // Ignore loseContext errors
+
     }
   }
 }

@@ -1,18 +1,9 @@
-/**
- * Guards against iOS / iPadOS Safari & standalone PWA viewport / hit-testing drift:
- * - Never shrinks `#root` while the software keyboard is open (keeps full-screen editor layout intact).
- * - After the keyboard closes (`focusout` or visualViewport height recovery), resets scroll offsets
- *   and—in iOS standalone/fullscreen PWA mode—forces a synchronous reflow on `#root` so WebKit
- *   re-measures the full-screen viewport and re-syncs `position: fixed` hit-test coordinates
- *   without unmounting React or losing WebGL/Canvas contexts.
- */
-
 function isEditableElement(el: Element | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
   if (tag === 'INPUT') {
     const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
-    // Non-text inputs do not open the software keyboard
+
     if (
       type === 'checkbox' ||
       type === 'radio' ||
@@ -82,7 +73,6 @@ function forceStandaloneViewportReflow(): void {
   const root = document.getElementById('root');
   if (!root) return;
 
-  // Preserve inner scroll positions (e.g. SideWindow / PluginPanel scroll lists)
   const scrollables: Array<[HTMLElement, number, number]> = [];
   const all = root.querySelectorAll<HTMLElement>('*');
   for (let i = 0; i < all.length; i++) {
@@ -94,8 +84,7 @@ function forceStandaloneViewportReflow(): void {
 
   const prevDisplay = root.style.display;
   root.style.display = 'none';
-  // Synchronous reflow without an intervening paint forces WebKit in iOS standalone PWA
-  // to recompute the layout/visual viewport height and position:fixed hit-test layers.
+
   void document.documentElement.offsetHeight;
   root.style.display = prevDisplay;
   void root.offsetHeight;
@@ -105,7 +94,6 @@ function forceStandaloneViewportReflow(): void {
     node.scrollLeft = left;
   }
 
-  // Notify canvas/overlay listeners (e.g. TouchEffectLayer) to refresh cached rects
   isDispatchingSyntheticResize = true;
   try {
     window.dispatchEvent(new Event('resize'));
@@ -142,7 +130,7 @@ export function resetViewportScroll(force = false): void {
       window.scrollTo(0, 0);
     }
   } catch {
-    /* ignore */
+
   }
 }
 
@@ -203,8 +191,7 @@ export function installViewportGuard(): () => void {
       const id = window.setTimeout(() => {
         timers.delete(id);
         if (isEditableElement(document.activeElement)) return;
-        // On the first post-keyboard pass (220ms) always force-heal in PWA mode;
-        // on the later pass (450ms) force-heal only if still needed (e.g. slow keyboard animation).
+
         const shouldForce =
           isForceStep && (i === 1 ? needsPostKeyboardHeal : needsPostKeyboardHeal || hasViewportDrift());
         resetIfNotEditing(shouldForce);
@@ -224,7 +211,7 @@ export function installViewportGuard(): () => void {
     if (isEditableElement(e.target as Element | null)) {
       wasEditing = true;
       needsPostKeyboardHeal = true;
-      // Never interfere with the viewport while the user is actively typing
+
       clearTimers();
     }
   };
@@ -248,8 +235,6 @@ export function installViewportGuard(): () => void {
     const nextH = vv.height;
     lastVvHeight = nextH;
 
-    // Detect software keyboard dismissal via visualViewport height jump
-    // (covers iPadOS "hide keyboard" key when focusout is delayed or skipped)
     if (nextH - prevH > 80 && !isEditableElement(document.activeElement)) {
       needsPostKeyboardHeal = true;
       scheduleSettleResets(true);
@@ -259,7 +244,7 @@ export function installViewportGuard(): () => void {
   };
 
   const onOrientationChange = () => {
-    // Reset tracked max height for the new orientation (and re-sync after settle)
+
     maxViewportHeight = window.innerHeight;
     needsPostKeyboardHeal = false;
     scheduleSettleResets(isStandalonePWA());

@@ -1,5 +1,3 @@
-// 設定画面の「保存データ」欄。このエディタがブラウザの中に何を保存しているかを一覧にして、
-// 消える条件を説明し、1つずつ削除できるようにする (全部まとめて消すボタンは置かない)。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginStore, type PluginFileSummary, type PluginPackageSummary } from '../plugins/PluginStore';
 import { EditorSessionStorage, type SessionStorageSummary } from '../state/EditorSessionStorage';
@@ -36,8 +34,8 @@ function countSettingKeys(): number {
 type RowAction = {
   id: string;
   label: string;
-  confirm: boolean; // true: 1回目で「もう一度」に変わり、2回目で実行 (消す操作)
-  reload?: boolean; // true: 実行後に曲などの保存状況も読み直す
+  confirm: boolean;
+  reload?: boolean;
   run: () => Promise<void> | void;
 };
 
@@ -77,7 +75,7 @@ export const StorageManager: React.FC<{
         }
       }
     } catch {
-      // estimate が使えない環境では表示しない
+
     }
   }, [refreshPlugins]);
 
@@ -97,7 +95,6 @@ export const StorageManager: React.FC<{
     };
   }, [refreshAll, refreshPlugins]);
 
-  // 消す操作は、1回目のタップで「もう一度」に変わり、4秒たつと元に戻る (押し間違い防止)
   const runAction = (a: RowAction) => {
     if (!a.confirm) {
       void a.run();

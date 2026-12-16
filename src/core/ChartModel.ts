@@ -1,11 +1,10 @@
-// ChartModel.swift :: Note / TimePoint / EffectPoint / TimeMap / ChartData (via 1.txt Phase 1)
 import { Beat, normalizeNumberInput } from './Beat';
 
 export type NoteID = number;
 
-let noteIdCounter = 0; // ChartModel.swift :: NoteIDGenerator
+let noteIdCounter = 0;
 export function nextNoteID(): NoteID {
-  noteIdCounter += 1; // ChartModel.swift :: NoteIDGenerator.next
+  noteIdCounter += 1;
   return noteIdCounter;
 }
 
@@ -25,11 +24,11 @@ export interface Note {
 }
 
 export function isWipeNote(n: Note): boolean {
-  return n.type === 4; // ChartModel.swift :: Note.isWipe
+  return n.type === 4;
 }
 
 export function isSlideNote(n: Note): boolean {
-  return n.segs.length > 0; // ChartModel.swift :: Note.isSlide
+  return n.segs.length > 0;
 }
 
 export function noteSpan(n: Note): { lo: number; hi: number } {
@@ -78,7 +77,7 @@ export interface EffectPoint {
 }
 
 export function formatEffectValue(value: number): string {
-  if (value === Math.round(value) && Math.abs(value) < 1e15) { // ChartModel.swift :: EffectPoint.valueText
+  if (value === Math.round(value) && Math.abs(value) < 1e15) {
     return String(Math.trunc(value));
   }
   return String(value);
@@ -86,10 +85,6 @@ export function formatEffectValue(value: number): string {
 
 const EFFECT_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/**
- * Parse an effect (scroll / jump) numeric input, supporting both standard decimals and
- * scientific notation (e.g. "-1e46", "1e32", "1.5e-3"), including full-width digits/signs/ｅ/Ｅ.
- */
 export function parseEffectValue(raw: string): number | null {
   const text = normalizeNumberInput(raw).replace(/[\uff25\uff45]/g, 'e');
   if (!EFFECT_NUMBER_RE.test(text)) return null;
@@ -97,9 +92,6 @@ export function parseEffectValue(raw: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-/**
- * beat <-> 秒 の変換 (BPM変化対応)
- */
 export class TimeMap {
   private readonly bs: number[] = [];
   private readonly spb: number[] = [];
@@ -107,13 +99,13 @@ export class TimeMap {
 
   constructor(pts: TimePoint[]) {
     let list = [...pts].sort((a, b) => Beat.compare(a.beat, b.beat));
-    if (list.length === 0) list = [{ beat: Beat.zero, bpm: 120 }]; // ChartModel.swift :: TimeMap.init default BPM
+    if (list.length === 0) list = [{ beat: Beat.zero, bpm: 120 }];
     let t = 0;
     for (let i = 0; i < list.length; i++) {
       const b = list[i].beat.value;
       if (i > 0) t += (b - this.bs[i - 1]) * this.spb[i - 1];
       this.bs.push(b);
-      this.spb.push(60.0 / Math.max(1.0, list[i].bpm)); // ChartModel.swift :: TimeMap.init sec per beat
+      this.spb.push(60.0 / Math.max(1.0, list[i].bpm));
       this.secs.push(t);
     }
   }
@@ -144,19 +136,19 @@ export class TimeMap {
   }
 
   get firstSecPerBeat(): number {
-    return this.spb[0] ?? 0.5; // ChartModel.swift :: TimeMap.firstSecPerBeat
+    return this.spb[0] ?? 0.5;
   }
 }
 
 function asInt(v: unknown): number | undefined {
   if (typeof v === 'number' && Number.isFinite(v)) return Math.trunc(v);
-  if (typeof v === 'boolean') return v ? 1 : 0; // JSONValue.swift :: intValue
+  if (typeof v === 'boolean') return v ? 1 : 0;
   return undefined;
 }
 
 function asDouble(v: unknown): number | undefined {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (typeof v === 'boolean') return v ? 1 : 0; // JSONValue.swift :: doubleValue
+  if (typeof v === 'boolean') return v ? 1 : 0;
   return undefined;
 }
 
@@ -167,15 +159,15 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 function noteFromJSON(dict: Record<string, unknown>): Note | null {
   const b = Beat.fromJSON(dict.beat);
   if (!b) return null;
-  const x = asInt(dict.x) ?? 0;  // ChartModel.swift :: Note.fromJSON default x
-  const w = asInt(dict.w) ?? 64; // ChartModel.swift :: Note.fromJSON default w
+  const x = asInt(dict.x) ?? 0;
+  const w = asInt(dict.w) ?? 64;
   const type = asInt(dict.type);
   const segs: Seg[] = [];
   if (Array.isArray(dict.seg)) {
     for (const s of dict.seg) {
       if (!isPlainObject(s)) continue;
       const sb = Beat.fromJSON(s.beat);
-      if (sb) segs.push({ beat: sb, x: asInt(s.x) ?? 0 }); // ChartModel.swift :: Note.fromJSON seg
+      if (sb) segs.push({ beat: sb, x: asInt(s.x) ?? 0 });
     }
   }
   const extra: Record<string, unknown> = {};
@@ -201,16 +193,13 @@ function noteToJSON(n: Note): Record<string, unknown> {
   d.beat = n.beat.json;
   d.x = n.x;
   d.w = n.w;
-  if (n.type !== undefined && n.type !== 0) d.type = n.type; // ChartModel.swift :: Note.toJSON
+  if (n.type !== undefined && n.type !== 0) d.type = n.type;
   if (n.segs.length > 0) {
     d.seg = n.segs.map((s) => ({ beat: s.beat.json, x: s.x }));
   }
   return d;
 }
 
-/**
- * キーを昇順に並べてコンパクトな JSON 文字列にする (Swift 版 JSONValue の書き出し仕様に合わせる)
- */
 function stringifySorted(value: unknown): string {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'boolean' || typeof value === 'number') {
@@ -270,15 +259,15 @@ export class ChartData {
 
   set notes(value: Note[]) {
     this._notes = value;
-    this.notesRevision += 1; // ChartModel.swift :: ChartData.notes didSet
+    this.notesRevision += 1;
   }
 
   bumpNotesRevision(): void {
-    this.notesRevision += 1; // ChartModel.swift :: ChartData.notesRevision
+    this.notesRevision += 1;
   }
 
   static parse(jsonText: string): ChartData {
-    const cleaned = jsonText.startsWith('\uFEFF') ? jsonText.slice(1) : jsonText; // ChartModel.swift :: ChartData.parse BOM
+    const cleaned = jsonText.startsWith('\uFEFF') ? jsonText.slice(1) : jsonText;
     const parsed: unknown = JSON.parse(cleaned);
     if (!isPlainObject(parsed)) throw new Error('Invalid mc JSON');
 
@@ -293,7 +282,7 @@ export class ChartData {
         if (b && bpm !== undefined) times.push({ beat: b, bpm });
       }
     }
-    if (times.length === 0) times.push({ beat: Beat.zero, bpm: 120 }); // ChartModel.swift :: ChartData.parse default BPM
+    if (times.length === 0) times.push({ beat: Beat.zero, bpm: 120 });
 
     const notes: Note[] = [];
     const sounds: Record<string, unknown>[] = [];
@@ -437,20 +426,20 @@ export class ChartData {
   set soundFile(newValue: string) {
     const entry = this.primarySoundEntry();
     if (!entry) {
-      this.soundEntries = [{ beat: [0, 0, 1], sound: newValue, vol: 100, offset: 0, type: 1 }]; // ChartModel.swift :: soundFile default sound entry
+      this.soundEntries = [{ beat: [0, 0, 1], sound: newValue, vol: 100, offset: 0, type: 1 }];
     } else {
       entry.sound = newValue;
     }
   }
 
   get offsetMs(): number {
-    return asInt(this.primarySoundEntry()?.offset) ?? 0; // ChartModel.swift :: ChartData.offsetMs
+    return asInt(this.primarySoundEntry()?.offset) ?? 0;
   }
 
   set offsetMs(newValue: number) {
     const entry = this.primarySoundEntry();
     if (!entry) {
-      this.soundEntries = [{ beat: [0, 0, 1], sound: '', vol: 100, offset: newValue, type: 1 }]; // ChartModel.swift :: offsetMs default sound entry
+      this.soundEntries = [{ beat: [0, 0, 1], sound: '', vol: 100, offset: newValue, type: 1 }];
     } else {
       entry.offset = newValue;
     }

@@ -1,4 +1,3 @@
-// BPMDetectState.swift — Independent state store + dedicated Undo/Redo stack for BPM Detection Mode.
 import { Beat } from '../core/Beat';
 import {
   BPMDetectCalculator,
@@ -39,36 +38,34 @@ export class BPMDetectState {
   ] as const;
 
   active = false;
-  /** Viewport center/playline time (sec) while paused. */
+
   viewSec = 0;
-  /** Vertical span displayed on the lane (sec). */
+
   visibleSec = 4.0;
-  /** Active tool inside BPM Detection Mode ('unselected' | 'note' | 'remove' | 'lasso' | 'selectRange'). */
+
   tool: EditTool = 'note';
-  /** Measurement markers (unsorted allowed; sorted ascending by timeMs during compute). */
+
   markers: BPMDetectMarker[] = [];
-  /** Anchor Beat attached to the earliest marker. */
+
   anchor: Beat = Beat.zero;
-  /** Selected marker IDs. */
+
   selectedIDs: Set<string> = new Set();
-  /** Preview click & preview beat grid ON/OFF. */
+
   previewClick = false;
-  /** Auto-snap 1st marker to existing BPM list + offset (default OFF per user preference). */
+
   snapFirstMarker = false;
-  /** Time range selection start/end in seconds. */
+
   rangeStartSec: number | null = null;
   rangeEndSec: number | null = null;
-  /** Default beat span for newly placed markers (inherits last edited span). */
+
   defaultBeatsFromPrev = '4';
-  /** Monotonic revision counter for memoizing compute(). */
+
   revision = 0;
 
-  // Dedicated Undo/Redo stack so Undo/Redo in BPM Detection Mode never mutates the hidden main chart.
   private undoStack: BPMDetectSnapshot[] = [];
   private redoStack: BPMDetectSnapshot[] = [];
   private prevRedoStack: BPMDetectSnapshot[] | null = null;
 
-  // Transient gesture/drag state
   dragMode: BPMDetectDragMode = 'idle';
   dragMoved = false;
   dragTouchedID: string | null = null;
@@ -84,7 +81,6 @@ export class BPMDetectState {
   widthUndoPushed = false;
   loadedForChartKey: string | null = null;
 
-  // Memoized compute cache
   private cachedRev = -1;
   private cachedComputed: BPMDetectComputed = { ordered: [], beatsByID: new Map(), segments: [] };
 
@@ -114,8 +110,6 @@ export class BPMDetectState {
     this.widthTargets = [];
     this.widthUndoPushed = false;
   }
-
-  // MARK: Dedicated Undo / Redo
 
   get undoCount(): number {
     return this.undoStack.length;
@@ -180,8 +174,6 @@ export class BPMDetectState {
     this.bumpRevision();
     return true;
   }
-
-  // MARK: Zoom
 
   get zoomLabel(): string {
     if (this.visibleSec >= 1.0) {

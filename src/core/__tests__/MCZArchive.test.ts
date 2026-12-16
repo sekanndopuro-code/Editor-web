@@ -80,7 +80,7 @@ describe('MCZArchive export & unpack', () => {
     for (const p of paths) {
       expect(p).not.toContain('..');
       expect(p.startsWith('/')).toBe(false);
-      // Every file must sit cleanly inside the single top-level folder ("chart/<leaf>")
+
       expect(p.split('/').length).toBe(2);
     }
     expect(paths).toContain('chart/chart.mc');

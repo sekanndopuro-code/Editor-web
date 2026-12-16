@@ -69,7 +69,7 @@ function createMockAudioContext(options?: {
         disconnect: vi.fn(),
         stop: vi.fn(),
         start: vi.fn((when?: number, offset?: number) => {
-          // Only record non-silent unlock buffer starts
+
           if (src.buffer && src.buffer.length > 1) {
             startCalls.push({ when, offset });
           }
@@ -114,19 +114,16 @@ describe('SongPCM.audioBufferFor', () => {
 
     const pcm = new SongPCM(left, right, left.length, 48000, 'test', initialBuf, ctx1);
 
-    // Same AudioContext: returns cached buffer without reallocating
     const same = pcm.audioBufferFor(ctx1);
     expect(same).toBe(initialBuf);
     expect(ctx1.createBuffer).toHaveBeenCalledTimes(1);
 
-    // New AudioContext (e.g., recreated after iOS background interruption): rebuilds seamlessly from PCM
     const rebuilt = pcm.audioBufferFor(ctx2);
     expect(rebuilt).not.toBe(initialBuf);
     expect(ctx2.createBuffer).toHaveBeenCalledTimes(1);
     expect(Array.from(rebuilt.getChannelData(0))).toEqual(Array.from(left));
     expect(Array.from(rebuilt.getChannelData(1))).toEqual(Array.from(right));
 
-    // Subsequent call on ctx2 reuses the rebuilt buffer
     expect(pcm.audioBufferFor(ctx2)).toBe(rebuilt);
     expect(ctx2.createBuffer).toHaveBeenCalledTimes(1);
   });
@@ -180,7 +177,7 @@ describe('GameAudio recovery sync', () => {
       const inst = createMockAudioContext({
         state: 'running',
         initialTime: isFresh ? 0 : 5.0,
-        // Simulate a 120ms AudioBuffer copy on a recreated iPad AudioContext
+
         bufferAllocAdvanceSec: isFresh ? 0.12 : 0,
       });
       created.push(inst);
@@ -202,7 +199,6 @@ describe('GameAudio recovery sync', () => {
     const pcm = new SongPCM(left, right, frames, 48000, 'song', initialBuf, ctx1);
     const audio = new GameAudio(pcm);
 
-    // Simulate returning from background with an interrupted AudioContext
     ctx1.state = 'interrupted';
     markAudioContextNeedsUnlock();
 
@@ -210,22 +206,17 @@ describe('GameAudio recovery sync', () => {
     const offsetSec = 0.1;
     audio.begin(startChartSec, offsetSec);
 
-    // Must not start song or schedule Note SEs while interrupted
     expect(ctx1._startCalls).toHaveLength(0);
     expect(audio.chartTimeAtCtx(ctx1.currentTime + 0.5)).toBeLessThan(startChartSec);
 
-    // User lifts finger (touchend/click) -> recreates AudioContext
     audio.nudgeFromUserGesture();
     expect(created).toHaveLength(2);
     const ctx2 = created[1];
 
-    // Prewarm during recreateAndResume already advanced ctx2.currentTime by 0.12s (> 0.002s),
-    // so playback launches cleanly with startCtxTime sampled AFTER the 120ms AudioBuffer rebuild.
     expect(ctx2._startCalls).toHaveLength(1);
     const call = ctx2._startCalls[0];
     expect(call.offset).toBeCloseTo(startChartSec - offsetSec, 6);
-    // Critical invariant: src.start(when) is strictly in the future relative to ctx2.currentTime
-    // and matches ctxTimeForChartTime(startChartSec) exactly so song and Note SE stay in sync.
+
     expect(call.when!).toBeGreaterThan(ctx2.currentTime + 0.04);
     expect(audio.ctxTimeForChartTime(startChartSec)).toBeCloseTo(call.when!, 6);
 
@@ -260,14 +251,12 @@ describe('GameAudio recovery sync', () => {
     );
     const audio = new GameAudio(pcm);
 
-    // App returned from background; ctx claims 'running' but currentTime is still at baseline 10.0
     markAudioContextNeedsUnlock();
     audio.begin(1.0, 0.0);
 
     expect(ctx._startCalls).toHaveLength(0);
     expect(audio.chartTimeAtCtx(ctx.currentTime + 0.5)).toBeLessThan(1.0);
 
-    // First CoreAudio quantum ticks: currentTime advances by 10ms
     ctx.currentTime = 10.01;
     audio.refreshAnchor();
 
@@ -291,7 +280,7 @@ describe('GameAudio recovery sync', () => {
     const ctx = recreateSharedAudioContext() as unknown as ReturnType<
       typeof createMockAudioContext
     >;
-    ctx.currentTime = 2.05; // Past baseline so clock is ready immediately
+    ctx.currentTime = 2.05;
 
     const frames = 48000 * 5;
     const pcm = new SongPCM(
@@ -310,7 +299,7 @@ describe('GameAudio recovery sync', () => {
     const snap = audio.clockAnchorForHost(nowHost);
     expect(snap.active).toBe(true);
     expect(snap.anchorChartSec).toBeCloseTo(-2.0, 6);
-    // anchorHostSec must be in the future by at least the 50ms playback lead
+
     expect(snap.anchorHostSec - nowHost).toBeGreaterThanOrEqual(0.045);
 
     audio.halt();
@@ -411,15 +400,12 @@ describe('GameAudio recovery sync', () => {
       const audio = new GameAudio(pcm);
       audio.begin(1.0, 0.0);
 
-      // Simulate pointerup/click nudge 80ms later while Android HAL is still resuming
       vi.advanceTimersByTime(80);
       audio.nudgeFromUserGesture();
 
-      // Advance past old 220ms/350ms cutoff (e.g. 400ms total): must NOT recreate AudioContext
       vi.advanceTimersByTime(320);
       expect(created).toHaveLength(1);
 
-      // Android HAL finishes resuming at ~400ms -> starts cleanly on original AudioContext
       for (const fn of resumeResolvers) fn();
       await Promise.resolve();
       await Promise.resolve();

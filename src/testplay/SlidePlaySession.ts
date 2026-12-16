@@ -1,5 +1,3 @@
-// Pure TypeScript TestPlay game + WebGL2 frame session (zero React/DOM dependencies).
-// Runs identically inside testPlayWorker.ts (OffscreenCanvas) or main-thread fallback (HTMLCanvasElement).
 import { SlideChart, SlideEngine, slideTrunc, type SlideJudgeEvent } from './SlideCore';
 import { collectSlideGeometry, FloatVertexBuffer } from './SlideGeometry';
 import {
@@ -36,8 +34,8 @@ export interface SlideSessionSettings {
 }
 
 interface HitFX {
-  x: number; // 0..255
-  born: number; // wallSec
+  x: number;
+  born: number;
   loop: boolean;
   noteIndex: number | null;
 }
@@ -132,7 +130,6 @@ export class SlidePlaySession {
   onHitSound?: () => void;
   onFinished?: (summary: SlideFinishSummary) => void;
 
-  // Visual effect state (matches SlideGameView.swift)
   private fxLive: HitFX[] = [];
   private holdFX = new Map<number, HitFX>();
   private judgeGrade = -1;
@@ -142,7 +139,6 @@ export class SlidePlaySession {
   private finishTriggered = false;
   private lastWallSec = 0;
 
-  // Cached HUD glyph index arrays (rebuilt only when score/combo/acc changes)
   private lastScoreKey = -1;
   private scoreGlyphs: number[] = [];
   private lastComboKey = -1;
@@ -150,11 +146,9 @@ export class SlidePlaySession {
   private lastAccCentiKey = -1;
   private accGlyphs: number[] = [];
 
-  // Integrated WebGL2 touch feedback state
   private touchRings: { x: number; y: number; startMs: number }[] = [];
   private activeTouchPts = new Map<number, { x: number; y: number }>();
 
-  // Cached projection & reusable per-frame containers
   private planeCache: {
     w: number;
     h: number;
@@ -165,7 +159,6 @@ export class SlidePlaySession {
   private readonly holdingSet = new Set<number>();
   private readonly allFX: HitFX[] = [];
 
-  // Reusable GPU vertex buffers
   private readonly bgBuf = new FloatVertexBuffer(64);
   private readonly flatSolidBuf = new FloatVertexBuffer(64);
   private readonly planeSolidBuf = new FloatVertexBuffer(64);
@@ -399,7 +392,6 @@ export class SlidePlaySession {
 
     this.renderer.beginFrame(pixelW, pixelH);
 
-    // 1) Background (aspect-fill + bgDim)
     const bgSize = getBgSize(this.bgImage);
     if (bgSize.w > 0 && bgSize.h > 0) {
       const imgAspect = bgSize.w / bgSize.h;
@@ -414,17 +406,15 @@ export class SlidePlaySession {
         v0 = (1 - keep) * 0.5;
         v1 = 1 - v0;
       }
-      // Apply bgDim directly via vertex tint in a single opaque pass (saves 1 full-screen alpha-blend pass)
+
       const bgShade = Math.max(0, Math.min(1, 1 - this.bgDim));
       this.bgBuf.pushTexturedQuad(0, 0, cssW, cssH, u0, v0, u1, v1, bgShade, bgShade, bgShade, 1);
       this.renderer.drawTextured(this.bgBuf, ortho2D, true, false, true);
     }
 
-    // 2a) 3D Field dark backdrop (#09090C, a = 217/255)
     this.planeSolidBuf.pushSolidRect(0, 0, fw, 1200, 9 / 255, 9 / 255, 12 / 255, 217 / 255);
     this.renderer.drawSolid(this.planeSolidBuf, proj3D);
 
-    // 2b) 3D Left & Right Borders (bar0 texture, right border horizontally flipped)
     if (atlas && atlas.frames.bar0) {
       const barW = SlideFrame.barWidth;
       const inset = SlideFrame.barInset;
@@ -434,7 +424,6 @@ export class SlidePlaySession {
       this.planeTexBuf.clear();
     }
 
-    // 2c) Collect slides, taps, wipes, and slide heads
     const holding = this.holdingSet;
     holding.clear();
     const notes = this.slide.notes;
@@ -536,7 +525,6 @@ export class SlidePlaySession {
       }
     }
 
-    // Update holdFX
     for (const idx of this.holdFX.keys()) {
       if (!holding.has(idx)) {
         this.holdFX.delete(idx);
@@ -555,7 +543,6 @@ export class SlidePlaySession {
       }
     }
 
-    // Prune expired fxLive in-place
     if (this.fxLive.length > 0) {
       const maxAge = Math.max(
         SlideHitLight.frameMs2 * SlideHitLight.count2,
@@ -571,10 +558,8 @@ export class SlidePlaySession {
       this.fxLive.length = keep;
     }
 
-    // Draw slide ribbons (1 GPU draw call, zero seams)
     this.renderer.drawSolid(this.ribbonBuf, proj3D);
 
-    // 2d-2f) Batch Judge line + Notes (tap / wipe / slide head) + Judge text into 1 single 3D draw call
     this.planeTexBuf.clear();
     if (atlas && atlas.frames.judge) {
       this.planeTexBuf.pushAtlasSprite(atlas.frames.judge, atlas.width, atlas.height, 0, 1080 - 14, fw, 1080 + 14);
@@ -584,13 +569,11 @@ export class SlidePlaySession {
     this.planeTexBuf.append(this.headBuf);
     this.renderer.drawTextured(this.planeTexBuf, proj3D, false, false);
 
-    // 3) Collect active hit FX (rendered purely in 2D ortho space below to avoid perspective squash)
     const allFX = this.allFX;
     allFX.length = 0;
     for (let f = 0; f < this.fxLive.length; f++) allFX.push(this.fxLive[f]);
     for (const hfx of this.holdFX.values()) allFX.push(hfx);
 
-    // 4) 2D HUD (Pause button, HP bar, Score #6ECAEE, Combo #FFFFFF, Acc #C24954)
     if (atlas) {
       if (atlas.frames.pause) {
         this.hudTexBuf.pushAtlasSprite(atlas.frames.pause, atlas.width, atlas.height, 0, 8 * u, 120 * u, 108 * u);
@@ -653,7 +636,7 @@ export class SlidePlaySession {
         pushGlyphIndices(this.hudTexBuf, atlas, this.comboGlyphs, cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
       }
       pushGlyphIndices(this.hudTexBuf, atlas, this.accGlyphs, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
-      // 2D Judge text (PERFECT / GREAT / GOOD / MISS + FAST / LATE) — flat, centered, understated
+
       if (this.judgeGrade >= 0) {
         const jFrame = atlas.frames[`score${this.judgeGrade}`];
         if (jFrame) {
@@ -717,7 +700,6 @@ export class SlidePlaySession {
       this.renderer.drawTextured(this.hudTexBuf, ortho2D, false, false);
     }
 
-    // 5) 2D Hex Hit lights (light1..15, Screen blend, on top of HUD)
     if (atlas && allFX.length > 0) {
       const k = SlideHitLight.visualScale;
       const wHex = SlideHitLight.size.w * k * u;
@@ -752,7 +734,6 @@ export class SlidePlaySession {
       this.renderer.drawTextured(this.lightHexBuf, ortho2D, false, true);
     }
 
-    // 6) Integrated 2D Touch feedback (WebGL2 — zero extra 2D canvas or compositor layer)
     if (this.touchEffect && (this.touchRings.length > 0 || this.activeTouchPts.size > 0)) {
       this.flatSolidBuf.clear();
       const nowPerfMs = wallSec * 1000;

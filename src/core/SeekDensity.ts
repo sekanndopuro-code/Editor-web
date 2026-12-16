@@ -1,9 +1,8 @@
-// SeekDensity.swift :: SeekDensity (via 1.txt Phase 1)
 import type { Note, TimeMap } from './ChartModel';
 
 export const SeekDensity = {
-  binCount: 120, // SeekDensity.swift :: SeekDensity.binCount
-  levelCap: 20,  // SeekDensity.swift :: SeekDensity.levelCap
+  binCount: 120,
+  levelCap: 20,
 
   counts(notes: Note[], timeMap: TimeMap, totalSec: number, minSec = 0): number[] {
     const out = new Array<number>(this.binCount).fill(0);

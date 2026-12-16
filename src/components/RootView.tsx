@@ -1,4 +1,3 @@
-// RootView.swift :: RootView / MCZChartPicker
 import React, { useEffect, useRef, useState } from 'react';
 import { Archive, Download, Folder, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { SongPCM, unlockAudioContext } from '../audio/AudioEngine';
@@ -14,10 +13,9 @@ import { EditorSessionStorage } from '../state/EditorSessionStorage';
 import { EditorState } from '../state/EditorState';
 import { EditorView } from './EditorView';
 
-type FileKind = 'mc' | 'audio' | 'image' | 'mcz'; // RootView.swift :: FileKind
-type ImportMode = 'files' | 'mcz'; // RootView.swift :: ImportMode
+type FileKind = 'mc' | 'audio' | 'image' | 'mcz';
+type ImportMode = 'files' | 'mcz';
 
-// RootView.swift :: RootView.audioExts (plus webm for browser compatibility)
 const AUDIO_EXTS = new Set([
   'ogg',
   'mp3',
@@ -31,7 +29,6 @@ const AUDIO_EXTS = new Set([
   'webm',
 ]);
 
-// RootView.swift :: RootView.imageExts (plus avif for browser compatibility)
 const IMAGE_EXTS = new Set([
   'png',
   'jpg',
@@ -46,7 +43,6 @@ const IMAGE_EXTS = new Set([
   'avif',
 ]);
 
-// RootView.swift :: RootView.kind(of:)
 function kindOfFile(fileName: string, mimeType = ''): FileKind | null {
   const dot = fileName.lastIndexOf('.');
   const ext = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : '';
@@ -64,7 +60,6 @@ export interface HeldAudioFile {
   name: string;
 }
 
-// RootView.swift :: MCZChartPicker
 const MCZChartPicker: React.FC<{
   folderName: string;
   charts: MCZChartEntry[];
@@ -77,7 +72,7 @@ const MCZChartPicker: React.FC<{
       position: 'fixed',
       inset: 0,
       zIndex: 50,
-      backgroundColor: 'rgba(0, 0, 0, 0.72)', // RootView.swift :: MCZChartPicker (.preferredColorScheme(.dark))
+      backgroundColor: 'rgba(0, 0, 0, 0.72)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -90,7 +85,7 @@ const MCZChartPicker: React.FC<{
         width: '100%',
         maxWidth: 520,
         maxHeight: '80vh',
-        backgroundColor: '#1c1c1e', // RootView.swift :: MCZChartPicker iOS dark sheet surface
+        backgroundColor: '#1c1c1e',
         borderRadius: 14,
         border: '1px solid rgba(255, 255, 255, 0.16)',
         display: 'flex',
@@ -99,7 +94,7 @@ const MCZChartPicker: React.FC<{
         color: '#ffffff',
       }}
     >
-      {/* RootView.swift :: MCZChartPicker NavigationStack inline toolbar */}
+
       <div
         style={{
           position: 'relative',
@@ -143,7 +138,6 @@ const MCZChartPicker: React.FC<{
         </div>
       </div>
 
-      {/* RootView.swift :: MCZChartPicker List(charts) */}
       <div
         style={{
           overflowY: 'auto',
@@ -173,7 +167,7 @@ const MCZChartPicker: React.FC<{
                 cursor: 'pointer',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 2, // RootView.swift :: MCZChartPicker spacing: 2
+                gap: 2,
                 color: '#ffffff',
               }}
             >
@@ -206,7 +200,7 @@ function writeStorageFlag(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // Ignore storage access errors (e.g. private browsing restrictions)
+
   }
 }
 
@@ -214,7 +208,7 @@ function removeStorageFlag(key: string): void {
   try {
     window.localStorage.removeItem(key);
   } catch {
-    // Ignore storage access errors
+
   }
 }
 
@@ -232,7 +226,7 @@ export const RootView: React.FC = () => {
   const [pendingMCZ, setPendingMCZ] = useState<MCZUnpacked | null>(null);
   const [mcData, setMcData] = useState<string | null>(null);
   const [mcName, setMcName] = useState('');
-  // Selected audio is held in state only (Phase 2 decoding/playback deferred per request)
+
   const [heldAudio, setHeldAudio] = useState<HeldAudioFile | null>(null);
   const [bgData, setBgData] = useState<Uint8Array | null>(null);
   const [bgName, setBgName] = useState('');
@@ -353,7 +347,7 @@ export const RootView: React.FC = () => {
       }
       st.bgFileName = resolvedBgName;
       if (audioFile) {
-        // Reuse the freshly loaded IndexedDB buffer directly to avoid doubling peak RAM on mobile Safari
+
         st.oggData = audioFile.data;
         st.oggFileName = audioFile.name;
       } else {
@@ -382,7 +376,7 @@ export const RootView: React.FC = () => {
       setEditor(st);
       setBusy(false);
       setRestoring(false);
-      // Clear pending flag only after the editor survives initial layout & first frames
+
       settleRafRef.current = requestAnimationFrame(() => {
         settleRafRef.current = 0;
         settleTimerRef.current = setTimeout(() => {
@@ -467,7 +461,7 @@ export const RootView: React.FC = () => {
     const runId = ++restoreRunIdRef.current;
 
     const enterSkippedMode = async (crashNotice: boolean) => {
-      // Lightweight chart-only check so we never trigger OOM just by checking metadata
+
       const savedChart = await EditorSessionStorage.loadChartOnly();
       if (!mountedRef.current || restoreRunIdRef.current !== runId) return;
       if (!savedChart) {
@@ -491,8 +485,6 @@ export const RootView: React.FC = () => {
       setRestoring(false);
     };
 
-    // If the previous auto-restore crashed the browser tab (e.g. Safari OOM / WebContent crash),
-    // skip auto-restore so the page does not get stuck in an unrecoverable reload loop.
     if (readStorageFlag(SESSION_RESTORE_PENDING_KEY) !== null) {
       removeStorageFlag(SESSION_RESTORE_PENDING_KEY);
       writeStorageFlag(SESSION_RESTORE_SKIPPED_KEY, '1');
@@ -522,7 +514,6 @@ export const RootView: React.FC = () => {
     input.click();
   };
 
-  // RootView.swift :: RootView.loadFromMCZ(_:chartName:extraNote:)
   const loadFromMCZ = async (packed: MCZUnpacked, chartName: string, extraNote = '') => {
     const matchedChart = packed.charts.find((c) => c.name === chartName);
     let chartText = matchedChart?.text ?? null;
@@ -582,7 +573,6 @@ export const RootView: React.FC = () => {
     setMessage(notes.join('\n'));
   };
 
-  // RootView.swift :: RootView.importMCZ(from:)
   const importMCZ = async (files: File[]) => {
     const mczs = files.filter((f) => kindOfFile(f.name, f.type) === 'mcz');
     const first = mczs[0];
@@ -616,7 +606,6 @@ export const RootView: React.FC = () => {
     }
   };
 
-  // RootView.swift :: RootView.importFiles(_:)
   const importFiles = async (files: File[]) => {
     const mcs: File[] = [];
     const audios: File[] = [];
@@ -645,7 +634,6 @@ export const RootView: React.FC = () => {
       }
     }
 
-    // RootView.swift :: importFiles -> mcz only opens unpack flow
     if (mczs.length > 0 && mcs.length === 0 && audios.length === 0 && images.length === 0) {
       await importMCZ(mczs);
       return;
@@ -675,7 +663,7 @@ export const RootView: React.FC = () => {
         const text = await mcs[0].text();
         setMcData(text);
         setMcName(mcs[0].name);
-        // Switching mc clears previous audio & background before applying newly co-selected files
+
         setHeldAudio(null);
         setBgData(null);
         setBgName('');
@@ -728,7 +716,6 @@ export const RootView: React.FC = () => {
     }
   };
 
-  // RootView.swift :: RootView.openEditor()
   const launchEditor = async (
     chartText: string,
     chartFileName: string,
@@ -801,7 +788,7 @@ export const RootView: React.FC = () => {
         st.oggFileName = '';
       }
       st.onClose = () => {
-        // RootView.swift :: RootView.openEditor onClose
+
         setMcData(st.chart.serialized());
         setMcName(st.mcName);
         setHeldAudio(st.oggData ? { data: st.oggData, name: st.oggFileName } : null);
@@ -852,7 +839,6 @@ export const RootView: React.FC = () => {
     void launchEditor(mcData, mcName || 'chart.mc', bgData, bgName, heldAudio);
   };
 
-  // RootView.swift :: RootView.openDemo()
   const openDemo = () => {
     if (!confirmOverwriteSavedSession()) return;
     try {
@@ -869,20 +855,19 @@ export const RootView: React.FC = () => {
     }
   };
 
-  // RootView.swift :: RootView.fileRow(title:name:required:)
   const renderFileRow = (title: string, name: string, required: boolean) => (
     <div
       style={{
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 14, // RootView.swift :: fileRow HStack(spacing: 14)
+        gap: 14,
         maxWidth: '100%',
       }}
     >
       <div
         style={{
-          width: 150, // RootView.swift :: fileRow frame(width: 150)
+          width: 150,
           maxWidth: '34vw',
           textAlign: 'left',
           whiteSpace: 'nowrap',
@@ -896,14 +881,14 @@ export const RootView: React.FC = () => {
       </div>
       <div
         style={{
-          width: 280, // RootView.swift :: fileRow frame(width: 280)
+          width: 280,
           maxWidth: '52vw',
           textAlign: 'left',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           fontSize: 16,
-          color: name ? '#30d158' : 'rgba(255, 255, 255, 0.6)', // RootView.swift :: fileRow .green / .secondary
+          color: name ? '#30d158' : 'rgba(255, 255, 255, 0.6)',
         }}
       >
         {name || (required ? '未選択 (必須)' : '未選択')}
@@ -939,14 +924,14 @@ export const RootView: React.FC = () => {
       style={{
         width: '100%',
         height: '100%',
-        overflowY: 'auto', // RootView.swift :: importView ScrollView(.vertical)
+        overflowY: 'auto',
         overflowX: 'hidden',
-        backgroundColor: '#000000', // RootView.swift :: importView Color.black
+        backgroundColor: '#000000',
         color: '#ffffff',
         touchAction: 'pan-y',
       }}
     >
-      {/* Hidden native multi-file input; no `accept` attribute so iOS/iPadOS Files lets users select .mc / .mcz */}
+
       <input
         ref={fileInputRef}
         type="file"
@@ -958,26 +943,26 @@ export const RootView: React.FC = () => {
       <div
         style={{
           minHeight: '100%',
-          padding: 30, // RootView.swift :: importView .padding(30)
+          padding: 30,
           boxSizing: 'border-box',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        {/* RootView.swift :: importContent VStack(spacing: 18) */}
+
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 18, // RootView.swift :: importContent spacing: 18
+            gap: 18,
             maxWidth: '100%',
           }}
         >
           <div
             style={{
-              fontSize: 30, // RootView.swift :: importContent .font(.system(size: 30, weight: .bold, design: .monospaced))
+              fontSize: 30,
               fontWeight: 700,
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               textAlign: 'center',
@@ -1000,7 +985,7 @@ export const RootView: React.FC = () => {
           <div
             style={{
               fontSize: 16,
-              color: 'rgba(255, 255, 255, 0.6)', // RootView.swift :: importContent .foregroundColor(.secondary)
+              color: 'rgba(255, 255, 255, 0.6)',
               textAlign: 'center',
             }}
           >
@@ -1012,13 +997,13 @@ export const RootView: React.FC = () => {
             disabled={busy}
             onClick={() => openPicker('files')}
             style={{
-              width: 280, // RootView.swift :: importContent frame(width: 280, height: 50)
-              height: 50, // RootView.swift :: importContent frame(width: 280, height: 50)
+              width: 280,
+              height: 50,
               borderRadius: 10,
               backgroundColor: 'rgba(255, 255, 255, 0.14)',
               border: '1px solid rgba(255, 255, 255, 0.22)',
               color: '#0a84ff',
-              fontSize: 20, // RootView.swift :: .font(.title3.bold())
+              fontSize: 20,
               fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
@@ -1037,13 +1022,13 @@ export const RootView: React.FC = () => {
             disabled={busy}
             onClick={() => openPicker('mcz')}
             style={{
-              width: 280, // RootView.swift :: importContent frame(width: 280, height: 50)
-              height: 50, // RootView.swift :: importContent frame(width: 280, height: 50)
+              width: 280,
+              height: 50,
               borderRadius: 10,
               backgroundColor: 'rgba(255, 255, 255, 0.14)',
               border: '1px solid rgba(255, 255, 255, 0.22)',
               color: '#0a84ff',
-              fontSize: 17, // RootView.swift :: .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+              fontSize: 17,
               fontWeight: 700,
               whiteSpace: 'nowrap',
               display: 'flex',
@@ -1058,13 +1043,12 @@ export const RootView: React.FC = () => {
             <span>mczを展開して読み込む…</span>
           </button>
 
-          {/* RootView.swift :: importContent VStack(spacing: 10) */}
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: 10, // RootView.swift :: importContent fileRow VStack spacing: 10
+              gap: 10,
               maxWidth: '100%',
             }}
           >
@@ -1078,13 +1062,13 @@ export const RootView: React.FC = () => {
             disabled={mcData === null || busy}
             onClick={openEditor}
             style={{
-              width: 280, // RootView.swift :: importContent frame(width: 280, height: 50)
-              height: 50, // RootView.swift :: importContent frame(width: 280, height: 50)
+              width: 280,
+              height: 50,
               borderRadius: 10,
-              backgroundColor: '#0a84ff', // RootView.swift :: .buttonStyle(.borderedProminent)
+              backgroundColor: '#0a84ff',
               border: 'none',
               color: '#ffffff',
-              fontSize: 20, // RootView.swift :: .font(.title3.bold())
+              fontSize: 20,
               fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
@@ -1099,9 +1083,9 @@ export const RootView: React.FC = () => {
           {message && (
             <div
               style={{
-                fontSize: 13, // RootView.swift :: importContent .font(.footnote)
-                color: '#ff9f0a', // RootView.swift :: importContent .foregroundColor(.orange)
-                maxWidth: 520, // RootView.swift :: importContent frame(maxWidth: 520)
+                fontSize: 13,
+                color: '#ff9f0a',
+                maxWidth: 520,
                 textAlign: 'center',
                 whiteSpace: 'pre-line',
                 lineHeight: 1.4,
@@ -1237,29 +1221,28 @@ export const RootView: React.FC = () => {
             </div>
           )}
 
-          {/* RootView.swift :: devTools VStack(spacing: 10).padding(.top, 6) */}
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: 10, // RootView.swift :: devTools spacing: 10
-              paddingTop: 6, // RootView.swift :: devTools .padding(.top, 6)
+              gap: 10,
+              paddingTop: 6,
               width: '100%',
             }}
           >
             <div
               style={{
                 width: '100%',
-                maxWidth: 360, // RootView.swift :: devTools Divider().frame(maxWidth: 360)
+                maxWidth: 360,
                 height: 1,
                 backgroundColor: 'rgba(255, 255, 255, 0.16)',
               }}
             />
             <div
               style={{
-                fontSize: 12, // RootView.swift :: devTools .font(.caption)
-                color: 'rgba(255, 255, 255, 0.6)', // RootView.swift :: devTools .foregroundColor(.secondary)
+                fontSize: 12,
+                color: 'rgba(255, 255, 255, 0.6)',
               }}
             >
               確認用

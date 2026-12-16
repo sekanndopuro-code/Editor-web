@@ -1,4 +1,3 @@
-// MCZImporter.swift + ZipReader.swift + ZipWriter.swift (via 1.txt Phase 1)
 import { ChartData } from './ChartModel';
 
 export interface MCZChartEntry {
@@ -29,9 +28,6 @@ export function detectFileKind(fileName: string, mimeType = ''): ImportFileKind 
   return null;
 }
 
-/**
- * ZIP 内に安全な単一ファイル名だけを書くためのサニタイズ (Zip Slip / パストラバーサル防止)
- */
 function sanitizeZipEntryName(raw: string, fallback: string): string {
   const leaf = raw
     .split(/[/\\]/)
@@ -107,7 +103,7 @@ export function pickMediaForChart(
     wantAudio = c.soundFile;
     wantImage = c.metaString(['background']);
   } catch {
-    // ignore
+
   }
 
   const find = (want: string, kind: 'audio' | 'image'): string | null => {
@@ -155,9 +151,6 @@ export async function exportMCZBlob(params: {
   let title = params.chart.metaString(['song', 'title']) || base;
   title = title.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, '_').trim() || base;
 
-  // JSZip の 'blob' 出力は MIME が application/zip になり、Safari などが
-  // ダウンロード時に ".mcz.zip" と拡張子を足してしまう。
-  // 汎用バイナリ扱い (application/octet-stream) にして ".mcz" のまま保存させる。
   const bytes = await zip.generateAsync({ type: 'arraybuffer', compression: 'STORE' });
   const blob = new Blob([bytes], { type: 'application/octet-stream' });
   return { blob, fileName: `${title}.mcz` };

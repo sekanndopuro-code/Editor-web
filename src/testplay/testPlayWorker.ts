@@ -1,5 +1,3 @@
-// Dedicated Web Worker running WebGL2 TestPlay rendering + SlideEngine off the main thread
-// via OffscreenCanvas so iPadOS Safari / Android touch events never stall the render loop.
 import { SlideChart, type SlideRawChart } from './SlideCore';
 import {
   SlidePlaySession,
@@ -33,7 +31,7 @@ export type TestPlayWorkerInMsg =
   | {
       type: 'clock';
       running: boolean;
-      /** Milliseconds from message send until anchorChartSec (avoids cross-thread timeOrigin drift on Android). */
+
       delayMs: number;
       anchorChartSec: number;
       rate: number;
@@ -170,7 +168,7 @@ function cleanup(): void {
     try {
       session.dispose();
     } catch {
-      // ignore
+
     }
     session = null;
   }
@@ -178,7 +176,7 @@ function cleanup(): void {
     try {
       cachedBgBmp.close();
     } catch {
-      // ignore
+
     }
     cachedBgBmp = null;
   }
@@ -186,7 +184,7 @@ function cleanup(): void {
     try {
       cachedAtlasBmp.close();
     } catch {
-      // ignore
+
     }
     cachedAtlasBmp = null;
   }
@@ -247,7 +245,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
 
         void Promise.all([atlasTask, bgTask]).then(() => {
           if (session !== s) return;
-          // Warm up the first WebGL2 frame (textures + shaders) before signaling ready
+
           renderOneFrame();
           workerPost({ type: 'ready' });
         });
@@ -319,7 +317,7 @@ self.onmessage = (ev: MessageEvent<TestPlayWorkerInMsg>) => {
       try {
         (self as unknown as { postMessage(m: TestPlayWorkerOutMsg): void }).postMessage({ type: 'disposed' });
       } catch {
-        // ignore
+
       }
       break;
   }

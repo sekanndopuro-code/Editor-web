@@ -11,7 +11,7 @@ describe('Pack 2 regression & scale checks', () => {
     const samples = [
       new Beat(-10, 3, 4),
       new Beat(0, 0, 1),
-      new Beat(32, 256, 2), // 160
+      new Beat(32, 256, 2),
       new Beat(160, 0, 1),
       new Beat(60000, 1, 3),
       new Beat(60000, 2, 6),
@@ -30,10 +30,10 @@ describe('Pack 2 regression & scale checks', () => {
   });
 
   it('SeekDensity.ratios avoids 100% saturation on 600s 15,000-note charts', () => {
-    const tm = new TimeMap([{ beat: Beat.zero, bpm: 120 }]); // 2 beats/sec
+    const tm = new TimeMap([{ beat: Beat.zero, bpm: 120 }]);
     const notes: Note[] = [];
     for (let i = 0; i < 15000; i++) {
-      // Vary density across the 600s song (some bins sparse, some dense)
+
       const sec = i < 3000 ? (i / 3000) * 300 : 300 + ((i - 3000) / 12000) * 300;
       const beatVal = sec * 2;
       notes.push({
@@ -56,7 +56,7 @@ describe('Pack 2 regression & scale checks', () => {
     const chart = new EditorState().chart;
     chart.times = [{ beat: Beat.zero, bpm: 120 }];
     const notes: Note[] = [
-      // Long slide from beat 0 to beat 1200 (600s)
+
       {
         id: nextNoteID(),
         beat: Beat.zero,
@@ -70,7 +70,7 @@ describe('Pack 2 regression & scale checks', () => {
     for (let i = 1; i <= 5000; i++) {
       notes.push({
         id: nextNoteID(),
-        beat: Beat.ticks(i, 5), // up to beat 1000 (500s)
+        beat: Beat.ticks(i, 5),
         x: 160,
         w: 40,
         type: 0,

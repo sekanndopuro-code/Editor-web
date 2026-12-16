@@ -1,7 +1,3 @@
-// Pure TypeScript waveform mipmap computation (zero-copy direct scan + chunked async runner).
-// Used both on the main thread (chunked async, avoiding 50MB PCM copies and Worker failures)
-// and in audioVisualWorker if invoked directly.
-
 export interface WaveformLevelData {
   rate: number;
   peaks: Uint8Array;
@@ -13,7 +9,7 @@ export interface WaveformMipmapResult {
 }
 
 const BASE_RATE = 2000.0;
-const CHUNK_BUCKETS = 40_000; // ~20s of audio per ~2ms slice so UI stays responsive
+const CHUNK_BUCKETS = 40_000;
 
 function buildMipmapLevels(peaks0: Uint8Array): WaveformLevelData[] {
   const levels: WaveformLevelData[] = [{ rate: BASE_RATE, peaks: peaks0 }];
@@ -83,10 +79,6 @@ export function computeWaveformMipmap(
   return { duration, levels: buildMipmapLevels(peaks0) };
 }
 
-/**
- * Computes waveform mipmaps directly from SongPCM without copying PCM buffers,
- * yielding between chunks so even 20-minute tracks keep the UI responsive.
- */
 export async function computeWaveformMipmapAsync(
   left: Float32Array,
   right: Float32Array | null,

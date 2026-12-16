@@ -1,12 +1,9 @@
-// Ported verbatim from LuaEngineSource.swift (Lua -> JS compiler + Lua 5.2 stdlib + Editor API + LuaHost)
 /* eslint-disable */
 // @ts-nocheck
 export function installLuaEngine(root: typeof globalThis): void {
 (function (root) {
 'use strict';
-// ============================================================
-// Lua -> JavaScript 変換器 (字句解析 / 構文解析)
-// ============================================================
+
 class LuaSyntaxError extends Error {}
 
 const KEYWORDS = new Set(['and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for', 'function', 'goto', 'if', 'in',
@@ -21,9 +18,9 @@ function lexAll(src, chunk) {
   const isAlpha = (c) => c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_');
   const isHex = (c) => isDigit(c) || (c !== undefined && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')));
 
-  if (src.charCodeAt(0) === 35) { while (i < n && src[i] !== '\n') i++; }   // #! 行
+  if (src.charCodeAt(0) === 35) { while (i < n && src[i] !== '\n') i++; }
 
-  function longLevel(p) {          // src[p] === '[' のとき、[==[ の = の数。長い括弧でなければ -1
+  function longLevel(p) {
     let q = p + 1, lvl = 0;
     while (src[q] === '=') { lvl++; q++; }
     return src[q] === '[' ? lvl : -1;
@@ -260,7 +257,7 @@ function parseLua(src, chunk) {
       }
       case 'function': {
         next();
-        // funcname: Name {'.' Name} [':' Name]
+
         let target = { k: 'Name', name: expectName(), line };
         let isMethod = false;
         while (check('.') || check(':')) {
@@ -282,7 +279,7 @@ function parseLua(src, chunk) {
         const names = [];
         do {
           names.push(expectName());
-          if (accept('<')) { expectName(); expect('>'); }       // <const> / <close> は読み飛ばす
+          if (accept('<')) { expectName(); expect('>'); }
         } while (accept(','));
         let exprs = [];
         if (accept('=')) exprs = parseExprList();
@@ -524,11 +521,6 @@ function parseLua(src, chunk) {
   return { k: 'Chunk', body };
 }
 
-// ============================================================
-// コード生成: Lua AST -> JavaScript ソース
-//   Lua の関数は「引数を並べて受け取り、戻り値の配列を返す」JS関数になる
-//   nil = undefined / 真偽値・数値・文字列は JS のまま / テーブルは LuaTable
-// ============================================================
 function generateJS(ast, chunk) {
   let uid = 0;
   let scope = null;
@@ -559,7 +551,6 @@ function generateJS(ast, chunk) {
   const isMulti = (e) => e.k === 'Call' || e.k === 'MCall' || e.k === 'Vararg';
   const q = (s) => JSON.stringify(s);
 
-  // ---------- 式 ----------
   function callRaw(e) {
     if (e.k === 'Call') {
       const parts = [gx(e.f)].concat(argList(e.args));
@@ -584,12 +575,10 @@ function generateJS(ast, chunk) {
     return '...' + callRaw(e);
   }
 
-  // 複数の式 -> JS の配列リテラルの中身 (最後が多値ならその値を全部並べる)
   function exprListItems(exprs) {
     return argList(exprs).join(',');
   }
 
-  // 単一の値になる式
   function gx(e) {
     switch (e.k) {
       case 'Nil': return 'undefined';
@@ -664,7 +653,6 @@ function generateJS(ast, chunk) {
     throw new Error('internal: unknown binop ' + op);
   }
 
-  // 条件として使う式 (JS の真偽値になる)
   function gc(e) {
     switch (e.k) {
       case 'True': return 'true';
@@ -711,9 +699,6 @@ function generateJS(ast, chunk) {
     return 'function(' + params.join(',') + '){' + temps + body + 'return E;}';
   }
 
-  // ---------- 文 ----------
-  // goto は「同じブロックか外側のブロックにあるラベルへの前方ジャンプ」だけ対応する
-  //  (ラベル手前の文を JS のラベル付きブロックで包み、break ラベル; に変換)
   function genBlock(stmts, tail) {
     pushScope();
     const labels = new Map();
@@ -741,14 +726,13 @@ function generateJS(ast, chunk) {
     const tailCode = tail ? tail() : '';
     popScope();
 
-    // ラベルの手前を JS のラベル付きブロックで包む
     const wraps = [];
     for (const lab of labels.values()) {
       if (lab.first >= 0) wraps.push({ start: lab.first, end: lab.idx, js: lab.js });
     }
     if (wraps.length === 0) return parts.join('') + tailCode;
     wraps.sort((a, b) => a.end - b.end);
-    for (let r = 0; r < wraps.length; r++) {       // 食い違う区間は、外側が内側を含むように広げる
+    for (let r = 0; r < wraps.length; r++) {
       for (let m = 0; m < r; m++) {
         const x = wraps[m], y = wraps[r];
         if (y.start > x.start && y.start < x.end && y.end > x.end) y.start = x.start;
@@ -838,7 +822,7 @@ function generateJS(ast, chunk) {
 
   function genLocal(s) {
     const names = s.names, exprs = s.exprs;
-    // 右辺は、新しい名前を宣言する前の scope で作る
+
     const simple = names.length === exprs.length;
     if (exprs.length === 0) {
       const js = names.map(declare);
@@ -863,7 +847,7 @@ function generateJS(ast, chunk) {
     }
     const id = ++uid;
     let out = '{';
-    // 添字つきの代入先は、右辺を評価する前に表と添字を評価しておく
+
     const pre = [];
     targets.forEach((t, i) => {
       if (t.k === 'Index') {
@@ -934,7 +918,6 @@ function generateJS(ast, chunk) {
     return out;
   }
 
-  // ---------- チャンク ----------
   pushScope();
   fn = { temps: [], vararg: true, loops: [], blocks: [] };
   const body = genBlock(ast.body);
@@ -943,9 +926,6 @@ function generateJS(ast, chunk) {
   return 'function(...$va){' + temps + body + 'return E;}';
 }
 
-// ============================================================
-// ランタイム: 値の表現 / テーブル / 演算 / メタテーブル / エラー
-// ============================================================
 const EMPTY = Object.freeze([]);
 const E = EMPTY;
 
@@ -965,8 +945,8 @@ class LuaUserdata {
 
 class LuaTable {
   constructor() {
-    this.arr = [];             // キー 1..arr.length
-    this.hash = new Map();     // それ以外のキー (0・負数・小数・文字列 など)
+    this.arr = [];
+    this.hash = new Map();
     this.meta = undefined;
   }
   get(k) {
@@ -1013,7 +993,7 @@ const R = {
   ln: 0,
   chunk: '?',
   fuel: 20000,
-  native: null,       // セッションごとに差し込む
+  native: null,
   G: null
 };
 
@@ -1037,14 +1017,13 @@ function typeName(v) {
 
 function T(v) { return v !== undefined && v !== null && v !== false; }
 
-// ---------- 数値 <-> 文字列 ----------
 function fmtG(v, prec, alt) {
   if (v !== v) return 'nan';
   if (v === Infinity) return 'inf';
   if (v === -Infinity) return '-inf';
   if (prec === 0) prec = 1;
   if (v === 0) return (1 / v < 0 ? '-0' : '0');
-  const ex = v.toExponential(prec - 1);                 // d.ddde+X
+  const ex = v.toExponential(prec - 1);
   const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(ex);
   const X = parseInt(m[4], 10);
   let out;
@@ -1117,7 +1096,6 @@ function tostr(v) {
   return 'userdata: ' + addrOf(v);
 }
 
-// ---------- 呼び出し / 添字 ----------
 function call(f, ...args) {
   if (typeof f === 'function') return f(...args);
   const h = getMeta(f, '__call');
@@ -1133,7 +1111,7 @@ function callm(o, name, ...args) {
   return call(h, f, o, ...args);
 }
 
-let stringLib = null;   // 後で差し込む
+let stringLib = null;
 
 function index(o, k) {
   if (o instanceof LuaTable) {
@@ -1197,7 +1175,6 @@ function mk(pos, kv) {
   return t;
 }
 
-// ---------- 算術 ----------
 function tonum(v) {
   if (typeof v === 'number') return v;
   if (typeof v === 'string') return str2num(v);
@@ -1240,7 +1217,6 @@ function unm(a) {
   throw rtErr('attempt to perform arithmetic on a ' + typeName(a) + ' value');
 }
 
-// ビット演算 (32bit) -- 整数として扱う
 function toint32(v, what) {
   const x = tonum(v);
   if (x === undefined) throw rtErr('attempt to perform bitwise operation on a ' + typeName(v) + ' value');
@@ -1264,7 +1240,6 @@ function shr(a, b) {
 }
 function bnot(a) { return Number(BigInt.asIntN(64, ~BigInt(toint32(a)))); }
 
-// ---------- 比較 / 連結 / 長さ ----------
 function eq(a, b) {
   if (a === b) return true;
   if (a === null) a = undefined;
@@ -1346,7 +1321,6 @@ R.poll = function () {
 Object.assign(R, { call, callm, index, setindex, mk, T, eq, lt, le, gt, ge, add, sub, mul, div, mod, pow, idiv,
   unm, len, concat, band, bor, bxor, shl, shr, bnot, fornum });
 
-// ---------- コンパイル ----------
 const HELPERS = 'call,callm,index,setindex,mk,T,eq,lt,le,gt,ge,add,sub,mul,div,mod,pow,idiv,unm,len,concat,band,bor,bxor,shl,shr,bnot,fornum';
 
 function compileLua(src, chunk, G) {
@@ -1357,9 +1331,6 @@ function compileLua(src, chunk, G) {
   return factory(R, G, EMPTY);
 }
 
-// ============================================================
-// 標準ライブラリ (base / string / table / math / os / io / bit32)
-// ============================================================
 function wrapFn(fn) {
   return function (...a) {
     const r = fn(...a);
@@ -1394,9 +1365,6 @@ function checkTable(v, n, fname) {
   throw argErr(n, fname, 'table expected, got ' + typeOrNoValue(v));
 }
 
-// ---------- Lua パターン (lstrlib.c の移植) ----------
-// Ported from Lua's lstrlib.c — Copyright (c) 1994-2026 Lua.org, PUC-Rio.
-// Licensed under the MIT License (see THIRD_PARTY_LICENSES.txt for full text).
 const CAP_UNFINISHED = -1, CAP_POSITION = -2;
 const isalpha = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 const isdigit = (c) => c >= 48 && c <= 57;
@@ -1729,7 +1697,6 @@ function gsubFn(sv, pv, repl, maxv) {
   return [out, n];
 }
 
-// ---------- string.format ----------
 function padNum(sign, digits, width, left, zeroPad) {
   const l = sign.length + digits.length;
   if (l >= width) return sign + digits;
@@ -1830,7 +1797,6 @@ function sformat(fmtv, ...args) {
   return out;
 }
 
-// ---------- ライブラリ本体を作る ----------
 function makeStringLib() {
   const S = new LuaTable();
   lib(S, {
@@ -2194,7 +2160,6 @@ function makeStringMeta() {
   return m;
 }
 
-// 1回の実行 (セッション) ごとにグローバル環境を作る
 function makeGlobals(printFn) {
   const G = new LuaTable();
   const S = makeStringLib();
@@ -2338,17 +2303,12 @@ function makeGlobals(printFn) {
   return G;
 }
 
-// ============================================================
-// Editor API (Lua プラグイン向け) と Swift から呼ぶ入口 LuaHost
-//   エディタ本体への操作は native(name, ...args) で Swift に橋渡しする
-// ============================================================
 function gcdN(a, b) {
   a = Math.abs(a); b = Math.abs(b);
   while (b) { const t = a % b; a = b; b = t; }
   return a;
 }
 
-// [beat, numor, denom] を「分子は 0..denom-1 / 約分済み」の形にそろえる
 function beatNorm(m, n, d) {
   m = Math.trunc(Number(m) || 0);
   n = Math.trunc(Number(n) || 0);
@@ -2401,7 +2361,6 @@ function native(name, ...args) {
 }
 R.native = native;
 
-// バイト列 (Uint8Array) -> 1文字 = 1バイトの文字列
 function bytesToStr(u8) {
   let out = '';
   for (let i = 0; i < u8.length; i += 8192) out += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
@@ -2413,8 +2372,8 @@ function makeEditor() {
   const def = (name, fn) => {
     Ed.set(name, function (self, ...a) { return [fn(...a)]; });
   };
-  // ノーツは 1, 2, 3… の番号で渡す (標準プラグイン API 互換の数値 ID。'm-' .. note .. 'grip' のように文字列と連結できる)
-  const idToHandle = new Map();     // エディタ内部の ID (UUID 文字列) -> ノーツ番号
+
+  const idToHandle = new Map();
   const handleToId = new Map();
   let nextHandle = 1;
   const ref = (id) => {
@@ -2427,7 +2386,7 @@ function makeEditor() {
     if (id !== undefined) return id;
     throw argErr(n, fname, 'note expected, got ' + (v === undefined ? 'no value' : tostr(v)));
   };
-  const headFlag = (f) => (f === undefined ? true : T(f));    // GetNoteBeat(note, true) = 始点 / (note, false) = 終点
+  const headFlag = (f) => (f === undefined ? true : T(f));
   const noteList = (ids) => {
     const t = new LuaTable();
     t.set('Length', ids.length);
@@ -2436,13 +2395,12 @@ function makeEditor() {
   };
   const num = (v, n, fname) => checkNum(v, n, fname);
 
-  // ----- 情報の取得 -----
   def('GetCurrentTime', () => native('currentTimeMs'));
   def('GetSystemTime', () => Date.now());
   def('GetCurrentBeat', () => beatTable(native('currentBeat')));
   def('GetCurrentDivide', () => native('divide'));
   def('GetSelectNotes', () => noteList(native('selected')));
-  // このエディタ独自: 「順番に選択」(Order ボタン) でタップした順のスライド / その順番のリセット
+
   def('GetOrderNotes', () => noteList(native('ordered')));
   def('ClearOrderNotes', () => { native('clearOrder'); });
   def('GetNoteCount', () => native('noteCount'));
@@ -2466,9 +2424,7 @@ function makeEditor() {
     return beatTable(b);
   });
   def('GetNoteSlideBodyX', (n, i) => native('segX', nid(n, 1, 'GetNoteSlideBodyX'), checkInt(i, 2, 'GetNoteSlideBodyX')));
-  // このエディタ独自: スライドの seg を全部、1回の往復で読む。戻り値の表は 1 始まりの平らな配列で、
-  //   seg 1個につき 4つ ([整数部, 分子, 分母, x]) が並び、.Length が seg の数。
-  //   (GetNoteSlideBodyBeat / GetNoteSlideBodyX を seg ごとに呼ぶと、seg が何万個もあるとき往復が多すぎて遅い)
+
   def('GetNoteSlideBodyAll', (n) => {
     const flat = native('segAll', nid(n, 1, 'GetNoteSlideBodyAll')) || [];
     const t = new LuaTable();
@@ -2478,12 +2434,11 @@ function makeEditor() {
   });
   def('GetNoteFlag', () => 0);
   def('GetNoteGroup', () => 0);
-  // 操作型プラグイン (OnClick / OnDragStart / OnDragMove) の中で、いま触れているレーン上の位置
+
   def('GetClickX', () => native('clickX'));
   def('GetClickBeat', () => beatTable(native('clickBeat')));
   def('GetClickBeatFree', () => beatTable(native('clickBeatFree')));
 
-  // ----- BPM・エフェクト -----
   def('GetTimeCount', () => native('timeCount'));
   def('GetTimeAt', (i) => {
     const r = native('timeAt', checkInt(i, 1, 'GetTimeAt'));
@@ -2510,12 +2465,11 @@ function makeEditor() {
     let kind = 'scroll', value = 1;
     if (typeof a === 'string') { kind = a; if (b !== undefined) value = num(b, 3, 'AddEffect'); }
     else if (a !== undefined) { value = num(a, 2, 'AddEffect'); if (typeof b === 'string') kind = b; }
-    if (kind !== 'scroll' && kind !== 'jump') { native('unsupported', 'AddEffect(' + kind + ')'); return; }   // このエディタの effect は scroll / jump だけ (hs など Taiko 用は通過)
+    if (kind !== 'scroll' && kind !== 'jump') { native('unsupported', 'AddEffect(' + kind + ')'); return; }
     native('addEffect', ...beatArr(beat, 1, 'AddEffect'), kind, value);
   });
   def('DeleteEffect', (i) => { native('delEffect', checkInt(i, 1, 'DeleteEffect')); });
 
-  // ----- ノーツの編集 -----
   def('StartBatch', () => { native('batch', true); });
   def('FinishBatch', () => { native('batch', false); });
   def('AddNote', (type) => ref(native('addNote', type === undefined ? 1 : checkInt(type, 1, 'AddNote'))));
@@ -2523,21 +2477,20 @@ function makeEditor() {
   def('SetNoteBeat', (n, beat) => { native('setNoteBeat', nid(n, 1, 'SetNoteBeat'), ...beatArr(beat, 2, 'SetNoteBeat')); });
   def('SetNoteX', (n, x) => { native('setNoteX', nid(n, 1, 'SetNoteX'), num(x, 2, 'SetNoteX')); });
   def('SetNoteWidth', (n, w) => { native('setNoteW', nid(n, 1, 'SetNoteWidth'), num(w, 2, 'SetNoteWidth')); });
-  // AddNoteSlideBody: beat の順になる位置に挿入して、その位置 (0 始まり) を返す。同じ beat なら、あとから足したほうが後ろ
+
   def('AddNoteSlideBody', (n, beat) => native('addSeg', nid(n, 1, 'AddNoteSlideBody'), ...beatArr(beat, 2, 'AddNoteSlideBody')));
-  // このエディタ独自: 並べ替えず、足した順のまま末尾に足す (beat が行ったり来たりする「バグスライド」を作るとき用)
+
   def('AppendNoteSlideBody', (n, beat) => native('appendSeg', nid(n, 1, 'AppendNoteSlideBody'), ...beatArr(beat, 2, 'AppendNoteSlideBody')));
   def('SetNoteSlideBodyX', (n, i, x) => {
     native('setSegX', nid(n, 1, 'SetNoteSlideBodyX'), checkInt(i, 2, 'SetNoteSlideBodyX'), num(x, 3, 'SetNoteSlideBodyX'));
   });
-  // このエディタ独自: スライドの seg を、平らな配列 ([整数部, 分子, 分母, x] を seg の数だけ並べたもの) で丸ごと置き換える。
-  //   並べ替えず、渡した順のまま入る (AppendNoteSlideBody + SetNoteSlideBodyX を seg の数だけ呼ぶのと同じ結果を、1回の往復で作る)
+
   def('ReplaceNoteSlideBody', (n, flat) => {
     const id = nid(n, 1, 'ReplaceNoteSlideBody');
     if (!(flat instanceof LuaTable)) throw argErr(2, 'ReplaceNoteSlideBody', 'table expected, got ' + typeName(flat));
     native('setSegs', id, flat.arr);
   });
-  // このエディタ独自: ノーツをまとめて消す (引数は、ノーツの番号を並べた表)
+
   def('DeleteNotes', (list) => {
     if (!(list instanceof LuaTable)) throw argErr(1, 'DeleteNotes', 'table expected, got ' + typeName(list));
     const ids = [];
@@ -2551,7 +2504,6 @@ function makeEditor() {
   def('SetGridLine', (n) => { native('setGrid', checkInt(n, 1, 'SetGridLine')); });
   def('SeekTo', (beat) => { native('seekTo', ...beatArr(beat, 1, 'SeekTo')); });
 
-  // ----- Beat 計算 -----
   def('MakeBeat', (a, b, c) => {
     if (a instanceof LuaTable) return beatTable(beatNorm(...beatArr(a, 1, 'MakeBeat')));
     if (b === undefined && typeof a === 'number') return beatTable(beatNorm(0, Math.round(a * 1048576), 1048576));
@@ -2560,12 +2512,9 @@ function makeEditor() {
   def('BeatAdd', (a, b) => beatTable(beatCombine(beatArr(a, 1, 'BeatAdd'), beatArr(b, 2, 'BeatAdd'), 1)));
   def('BeatMinus', (a, b) => beatTable(beatCombine(beatArr(a, 1, 'BeatMinus'), beatArr(b, 2, 'BeatMinus'), -1)));
 
-  // ----- 画面表示・入力 -----
   def('ShowMessage', (s) => { native('message', tostr(s)); });
   def('ShowTip', (s) => { native('tip', tostr(s)); });
-  // GetUserInput(題, 初期値, コールバック): プラグイン側で答えを function(値) ... end で受け取る書き方 (wipe2hold など) に対応。
-  //   OK を押したときだけコールバックを呼ぶ (キャンセルでは呼ばない)。コールバックを渡さず、戻り値で受け取る書き方もそのまま使える。
-  //   コールバックは 3 番目 (題, 初期値, コールバック) が基本。初期値を省いた (題, コールバック) も受け付ける
+
   def('GetUserInput', (title, dflt, cb) => {
     let initial = dflt;
     let fn = cb;
@@ -2575,8 +2524,6 @@ function makeEditor() {
     return answer;
   });
 
-  // GetUserOption(題, 選択肢の表, コールバック): 選択肢の一覧から1つ選ばせる。コールバックには、選んだ番号 (0 始まり) を渡す。
-  //   キャンセルしたときは、コールバックを呼ばない (GetUserInput と同じ)。戻り値でも同じ番号を受け取れる
   def('GetUserOption', (title, options, cb) => {
     if (!(options instanceof LuaTable)) throw argErr(2, 'GetUserOption', 'table expected, got ' + typeOrNoValue(options));
     const list = [];
@@ -2586,10 +2533,7 @@ function makeEditor() {
     if (typeof cb === 'function' && idx !== undefined) call(cb, idx);
     return idx;
   });
-  // ReadBytesSelect(題, コールバック, 取り込み元): ファイルを1つ選ばせて、中身を (1文字 = 1バイトの) 文字列で渡す。
-  //   取り込み元 (省略可): 'file' (省略時。「ファイル」アプリ) / 'photo' (「写真」アプリ。画像だけ)。
-  //   他の互換環境など、3番目の引数を知らない環境では無視されて「ファイル」アプリになる
-  //   キャンセル・読み込み失敗のときは nil を渡す (DecodeImage に渡して画像として読める)
+
   def('ReadBytesSelect', (title, cb, source) => {
     let fn = cb;
     if (typeof title === 'function') fn = title;
@@ -2598,10 +2542,7 @@ function makeEditor() {
     if (typeof fn === 'function') call(fn, bytes);
     return bytes;
   });
-  // ShowImagePreview(題, 画像のバイト列, 長さ(拍), 分割数, しきい値, 反転, コールバック):
-  //   画像を 256 x (長さ x 分割数) に引き伸ばして白黒にした結果を画面に出し、長さ / 分割数 / しきい値 / 反転 をその場で変えさせる (DecodeImage と同じ処理で作るので、結果はずれない)。
-  //   「ホールドを作成」を押したときだけ、コールバックを (長さ, 分割数, しきい値, 反転(true/false)) で呼ぶ。キャンセルでは呼ばない (GetUserInput と同じ)。戻り値は 長さ
-  //   (このエディタ独自の API。無い環境のために、プラグイン側で Editor.ShowImagePreview ~= nil を調べて使う)
+
   def('ShowImagePreview', (title, bytes, len, ompu, shiki, inv, cb) => {
     const s = checkStr(bytes, 2, 'ShowImagePreview');
     const u8 = new Uint8Array(s.length);
@@ -2615,8 +2556,7 @@ function makeEditor() {
     if (typeof cb === 'function') call(cb, L, O, S, V);
     return L;
   });
-  // DecodeImage(画像のバイト列, 幅, 高さ): 画像を 幅 x 高さ に引き伸ばして、白黒 (0=黒〜255=白) にした文字列を返す。
-  //   上の行から順に、1ピクセル = 1文字 (string.byte(gray, y * 幅 + x + 1) で読める)。読めない画像は nil
+
   def('DecodeImage', (bytes, w, h) => {
     const s = checkStr(bytes, 1, 'DecodeImage');
     const W = checkInt(w, 2, 'DecodeImage'), H = checkInt(h, 3, 'DecodeImage');
@@ -2625,13 +2565,11 @@ function makeEditor() {
     const r = native('decodeImage', b64encode(u8), W, H);
     return r === undefined ? undefined : bytesToStr(b64decode(r));
   });
-  // ChartInfo(キー): 譜面のメタ情報 (mode / title / artist / version / creator など) を返す。無ければ nil
+
   def('ChartInfo', (key) => native('chartInfo', key === undefined ? '' : tostr(key)));
-  // ClearSelection(): 選択中のノーツを全部解除する
+
   def('ClearSelection', () => { native('clearSelect'); });
 
-  // ----- スプライト (レーンの上に画像を重ねる。操作型プラグインのつまみなど) -----
-  //   モジュールの .Beat (拍の表) / .X (中心。レーン幅に対する %) / .Width (幅。レーン幅に対する %) を書き換えると、すぐ画面に反映される
   const modules = new Map();
   const moduleValue = (v) => {
     if (v instanceof LuaTable) { const b = beatArr(v, 1, 'module'); return b; }
@@ -2665,7 +2603,6 @@ function makeEditor() {
     modules.delete(key);
   });
 
-  // ----- まだ対応していない API (呼ばれたら画面で知らせる) -----
   const unsupported = ['SetNoteFlag', 'SetNoteGroup', 'WriteFilePlugin', 'ReadFileSelect',
     'ReadData', 'WriteData', 'WriteChartCustom', 'CallShortcut', 'GetUserSelect',
     'AddText', 'AddSpriteUndo', 'AddTextUndo', 'RemoveSpriteUndo'];
@@ -2675,10 +2612,7 @@ function makeEditor() {
   return Ed;
 }
 
-// ============================================================
-// Swift から呼ぶ入口
-// ============================================================
-let sessionG = null;          // 操作型プラグインの実行中の環境 (OnActive …… OnDeactive の間、保たれる)
+let sessionG = null;
 let sessionChunk = '?';
 
 function newSession(chunk) {
@@ -2716,7 +2650,7 @@ const metaNum = (v) => (typeof v === 'number' ? v : (typeof v === 'string' && st
 const TOOL_EVENTS = ['OnActive', 'OnDeactive', 'OnClick', 'OnDragStart', 'OnDragMove', 'OnDragEnd'];
 
 const LuaHost = {
-  // list: JSON  [{id, name, src}]  ->  JSON [{id, ok, name, mode, type, require, hasRun, error}]
+
   inspect(listJSON) {
     const list = JSON.parse(listJSON);
     const out = [];
@@ -2741,7 +2675,7 @@ const LuaHost = {
     }
     return JSON.stringify(out);
   },
-  // 操作型プラグイン (PluginType 2): 読み込んで環境を保つ。あとは call('OnActive') などでイベントを1つずつ呼ぶ
+
   start(src, chunk) {
     try {
       sessionG = execChunk(src, chunk);
@@ -2787,11 +2721,6 @@ const LuaHost = {
   }
 };
 
-// ============================================================
-// zip の解凍 (プラグインのパッケージ: .lua + 画像)
-//   Swift には zip を読む部品が無いので、ここで deflate の解凍まで行う。
-//   データは base64 で受け渡す (JavaScriptCore には atob / btoa / TextDecoder が無い)
-// ============================================================
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const B64_REV = (function () {
   const t = new Int16Array(256).fill(-1);

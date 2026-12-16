@@ -1,4 +1,3 @@
-// UIAdjust.swift :: UIAdjust / UIAdjustLayer
 import React, { useRef } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import {
@@ -10,14 +9,12 @@ import {
 } from '../state/EditorConstants';
 import { EditorState } from '../state/EditorState';
 
-/** UIAdjust.swift :: UIAdjust.maxStripWidth(designWidth:panelWidth:advWidth:) */
 function maxStripWidth(designWidth: number, panelWidth: number, advWidth: number): number {
   const room =
     designWidth - SeekPanelConstants.totalWidth - panelWidth - advWidth - UIAdjustConstants.minLaneWidth;
   return Math.max(UIAdjustConstants.stripWidthDefault, Math.min(UIAdjustConstants.stripWidthMax, room));
 }
 
-/** UIAdjust.swift :: UIAdjust.maxPanelWidth(designWidth:stripWidth:advWidth:height:compact:) */
 function maxPanelWidth(
   designWidth: number,
   stripWidth: number,
@@ -51,7 +48,6 @@ export const UIAdjustLayer: React.FC<{
 
   if (!state.uiAdjustMode) return null;
 
-  // UIAdjust.swift :: UIAdjustLayer.u
   const u = 1 / Math.max(designScale, 0.2);
   const W = designWidth;
   const H = designHeight;
@@ -65,9 +61,9 @@ export const UIAdjustLayer: React.FC<{
     null
   );
   const stripAtLimit =
-    sw >= maxStripWidth(W, pw, state.advPanelWidth) - 0.5; // UIAdjust.swift :: stripAtLimit
+    sw >= maxStripWidth(W, pw, state.advPanelWidth) - 0.5;
   const panelMax = maxPanelWidth(W, sw, state.advPanelWidth, H, compact);
-  const panelAtLimit = pw >= panelMax - 0.5; // UIAdjust.swift :: panelAtLimit
+  const panelAtLimit = pw >= panelMax - 0.5;
 
   const localX = (clientX: number): number => {
     const rect = rootRef.current?.getBoundingClientRect();
@@ -84,7 +80,7 @@ export const UIAdjustLayer: React.FC<{
       onPointerUpOrCancel: (e: React.PointerEvent<HTMLDivElement>) => void;
     }
   ) => {
-    // UIAdjust.swift :: UIAdjustLayer.handle(atLimit:H:gesture:)
+
     const c = atLimit ? '#ff9f0a' : SwiftColors.panelBlue;
     return (
       <div
@@ -96,7 +92,7 @@ export const UIAdjustLayer: React.FC<{
           position: 'absolute',
           left: offsetX,
           top: 0,
-          width: 60 * u, // UIAdjust.swift :: handle hit width (60 * u)
+          width: 60 * u,
           height: H,
           display: 'flex',
           alignItems: 'center',
@@ -112,7 +108,7 @@ export const UIAdjustLayer: React.FC<{
             left: '50%',
             top: 0,
             transform: 'translateX(-50%)',
-            width: 3 * u, // UIAdjust.swift :: handle vertical line width (3 * u)
+            width: 3 * u,
             height: H,
             backgroundColor: c,
             pointerEvents: 'none',
@@ -121,11 +117,11 @@ export const UIAdjustLayer: React.FC<{
         <div
           style={{
             position: 'relative',
-            width: 34 * u, // UIAdjust.swift :: handle pill width (34 * u)
-            height: 84 * u, // UIAdjust.swift :: handle pill height (84 * u)
-            borderRadius: 12 * u, // UIAdjust.swift :: handle pill cornerRadius (12 * u)
-            backgroundColor: 'rgba(0, 0, 0, 0.78)', // UIAdjust.swift :: Color.black.opacity(0.78)
-            border: `${2 * u}px solid ${c}`, // UIAdjust.swift :: stroke(c, lineWidth: 2 * u)
+            width: 34 * u,
+            height: 84 * u,
+            borderRadius: 12 * u,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            border: `${2 * u}px solid ${c}`,
             boxSizing: 'border-box',
             display: 'flex',
             alignItems: 'center',
@@ -139,7 +135,6 @@ export const UIAdjustLayer: React.FC<{
     );
   };
 
-  // UIAdjust.swift :: UIAdjustLayer.banner
   const stripPct = Math.round((state.stripWidth / UIAdjustConstants.stripWidthDefault) * 100);
   const buttonPct = Math.round(layout.scale * 100);
   const want = RightPanelConstants.contentWidth(state.rightPanelWidth, compact) / UIAdjustConstants.panelWidthDefault;
@@ -163,19 +158,19 @@ export const UIAdjustLayer: React.FC<{
     `  EDIT中は ${editPct}% (縦に収まる範囲)`;
 
   const renderPill = (title: string, prominent: boolean, action: () => void) => (
-    // UIAdjust.swift :: UIAdjustLayer.pill(_:prominent:action:)
+
     <button
       type="button"
       onClick={action}
       style={{
-        height: 44 * u, // UIAdjust.swift :: pill height (44 * u)
-        paddingLeft: 22 * u, // UIAdjust.swift :: pill horizontal padding (22 * u)
+        height: 44 * u,
+        paddingLeft: 22 * u,
         paddingRight: 22 * u,
-        borderRadius: 10 * u, // UIAdjust.swift :: pill cornerRadius (10 * u)
+        borderRadius: 10 * u,
         border: 'none',
         backgroundColor: prominent ? SwiftColors.panelBlue : 'rgba(255, 255, 255, 0.2)',
         color: prominent ? '#000000' : '#ffffff',
-        fontSize: 16 * u, // UIAdjust.swift :: pill font (16 * u)
+        fontSize: 16 * u,
         fontWeight: 700,
         cursor: 'pointer',
         display: 'flex',
@@ -204,12 +199,12 @@ export const UIAdjustLayer: React.FC<{
         top: 0,
         width: W,
         height: H,
-        backgroundColor: 'rgba(0, 0, 0, 0.3)', // UIAdjust.swift :: Color.black.opacity(0.3)
+        backgroundColor: 'rgba(0, 0, 0, 0.3)',
         touchAction: 'none',
         userSelect: 'none',
       }}
     >
-      {/* Left strip highlight (UIAdjust.swift :: tint.opacity(0.14)) */}
+
       <div
         style={{
           position: 'absolute',
@@ -222,7 +217,6 @@ export const UIAdjustLayer: React.FC<{
         }}
       />
 
-      {/* Right panel highlight (UIAdjust.swift :: tint.opacity(0.14)) */}
       <div
         style={{
           position: 'absolute',
@@ -235,7 +229,6 @@ export const UIAdjustLayer: React.FC<{
         }}
       />
 
-      {/* Strip right edge drag handle */}
       {renderHandle(stripAtLimit, sw - 30 * u, {
         onPointerDown: (e) => {
           e.stopPropagation();
@@ -263,7 +256,6 @@ export const UIAdjustLayer: React.FC<{
         },
       })}
 
-      {/* Right panel left edge drag handle */}
       {renderHandle(panelAtLimit, W - pw - 30 * u, {
         onPointerDown: (e) => {
           e.stopPropagation();
@@ -291,14 +283,13 @@ export const UIAdjustLayer: React.FC<{
         },
       })}
 
-      {/* Center banner above lane */}
       <div
         style={{
           position: 'absolute',
           left: laneLeft,
           top: 0,
           width: laneW,
-          paddingTop: 14 * u, // UIAdjust.swift :: banner padding(.top, 14 * u)
+          paddingTop: 14 * u,
           display: 'flex',
           justifyContent: 'center',
           pointerEvents: 'none',
@@ -307,14 +298,14 @@ export const UIAdjustLayer: React.FC<{
         <div
           style={{
             pointerEvents: 'auto',
-            padding: 12 * u, // UIAdjust.swift :: banner padding(12 * u)
-            borderRadius: 14 * u, // UIAdjust.swift :: banner cornerRadius (14 * u)
-            backgroundColor: 'rgba(0, 0, 0, 0.85)', // UIAdjust.swift :: Color.black.opacity(0.85)
-            border: `${1 * u}px solid rgba(255, 255, 255, 0.35)`, // UIAdjust.swift :: stroke(Color.white.opacity(0.35), lineWidth: 1 * u)
+            padding: 12 * u,
+            borderRadius: 14 * u,
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            border: `${1 * u}px solid rgba(255, 255, 255, 0.35)`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 6 * u, // UIAdjust.swift :: banner VStack(spacing: 6 * u)
+            gap: 6 * u,
           }}
         >
           <div
@@ -364,8 +355,8 @@ export const UIAdjustLayer: React.FC<{
             style={{
               display: 'flex',
               flexDirection: 'row',
-              gap: 12 * u, // UIAdjust.swift :: HStack(spacing: 12 * u)
-              paddingTop: 4 * u, // UIAdjust.swift :: padding(.top, 4 * u)
+              gap: 12 * u,
+              paddingTop: 4 * u,
             }}
           >
             {renderPill('リセット', false, () => state.resetUIAdjust(compact))}

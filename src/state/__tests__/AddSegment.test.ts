@@ -11,7 +11,7 @@ function makeSlideState() {
       x: 100,
       w: 40,
       type: 0,
-      segs: [{ beat: new Beat(2, 0, 1), x: 40 }], // 絶対拍 4, 絶対 x 140
+      segs: [{ beat: new Beat(2, 0, 1), x: 40 }],
       extra: {},
     },
   ];
@@ -30,7 +30,7 @@ function makeTwoSlidesState() {
       x: 80,
       w: 40,
       type: 0,
-      segs: [{ beat: new Beat(2, 0, 1), x: 40 }], // 絶対拍 3, 絶対 x 120
+      segs: [{ beat: new Beat(2, 0, 1), x: 40 }],
       extra: {},
     },
     {
@@ -39,7 +39,7 @@ function makeTwoSlidesState() {
       x: 160,
       w: 40,
       type: 0,
-      segs: [{ beat: new Beat(2, 0, 1), x: -20 }], // 絶対拍 6, 絶対 x 140
+      segs: [{ beat: new Beat(2, 0, 1), x: -20 }],
       extra: {},
     },
   ];
@@ -97,15 +97,13 @@ describe('Add segment tool', () => {
     const size = { width: 400, height: 800 };
     const g = st.geo(size.width, size.height);
 
-    // 1) 始点(beat 1)〜終点(beat 3)の間をタップ → beat 2 に中継点追加
     const tapPt = { x: g.px(100), y: g.py(2) };
     st.laneTouch(tapPt, tapPt, size, 'began');
     st.laneTouch(tapPt, tapPt, size, 'ended');
     expect(st.chart.notes[0].segs).toHaveLength(2);
     expect(st.chart.notes[0].segs[0].beat.equals(new Beat(1, 0, 1))).toBe(true);
-    expect(st.chart.notes[0].segs[0].x).toBe(20); // 100 - 80
+    expect(st.chart.notes[0].segs[0].x).toBe(20);
 
-    // 2) 追加した中継点をそのままドラッグして横移動 (100 -> 150)
     const dragStart = { x: g.px(100), y: g.py(2) };
     const dragEnd = { x: g.px(150), y: g.py(2) };
     st.laneTouch(dragStart, dragStart, size, 'began');
@@ -113,9 +111,8 @@ describe('Add segment tool', () => {
     st.laneTouch(dragStart, dragEnd, size, 'changed');
     st.laneTouch(dragStart, dragEnd, size, 'ended');
     expect(st.modifySegIndex).toBeNull();
-    expect(st.chart.notes[0].segs[0].x).toBe(70); // 150 - 80
+    expect(st.chart.notes[0].segs[0].x).toBe(70);
 
-    // 3) Undo で移動が戻り、もう1回 Undo で追加自体が戻る
     st.undo();
     expect(st.chart.notes[0].segs[0].x).toBe(20);
     st.undo();
@@ -130,14 +127,12 @@ describe('Add segment tool', () => {
     const size = { width: 400, height: 800 };
     const g = st.geo(size.width, size.height);
 
-    // 1) 終点(beat 3)より後ろにある別スライド(202, beat 4, x 160)の始点をタップ → 延長せず選択移動
     const otherHead = { x: g.px(160), y: g.py(4) };
     st.laneTouch(otherHead, otherHead, size, 'began');
     st.laneTouch(otherHead, otherHead, size, 'ended');
     expect(st.modifySlideID).toBe(202);
-    expect(st.chart.notes[0].segs).toHaveLength(1); // スライド 101 は延長されない
+    expect(st.chart.notes[0].segs).toHaveLength(1);
 
-    // 2) スライド 202 の終点(beat 6)より後ろの空きスペースをタップ → 延長せず選択解除
     const emptyAfterTail = { x: g.px(100), y: g.py(7) };
     st.laneTouch(emptyAfterTail, emptyAfterTail, size, 'began');
     st.laneTouch(emptyAfterTail, emptyAfterTail, size, 'ended');
@@ -154,20 +149,17 @@ describe('Add segment tool', () => {
     const size = { width: 400, height: 800 };
     const g = st.geo(size.width, size.height);
 
-    // 始点(beat 4)より前の別スライド(101, beat 1, x 80)をタップ → 選択移動
     const slide1Head = { x: g.px(80), y: g.py(1) };
     st.laneTouch(slide1Head, slide1Head, size, 'began');
     st.laneTouch(slide1Head, slide1Head, size, 'ended');
     expect(st.modifySlideID).toBe(101);
 
-    // スライド 101 の始点(beat 1)より前の空きスペース(beat 0.5)をタップ (promote=false) → 選択解除
     const emptyBeforeHead = { x: g.px(60), y: g.py(0.5) };
     st.laneTouch(emptyBeforeHead, emptyBeforeHead, size, 'began');
     st.laneTouch(emptyBeforeHead, emptyBeforeHead, size, 'ended');
     expect(st.modifySlideID).toBeNull();
     expect(st.chart.notes[0].beat.equals(new Beat(1, 0, 1))).toBe(true);
 
-    // promote=true にすると始点繰り上げ
     st.selectModifySlide(101);
     st.addSegPromoteHead = true;
     st.laneTouch(emptyBeforeHead, emptyBeforeHead, size, 'began');
@@ -176,10 +168,9 @@ describe('Add segment tool', () => {
     expect(st.chart.notes[0].segs).toHaveLength(2);
   });
 
-
   it('switches selection when another slide starts on the exact same beat as current tail', () => {
     const st = makeTwoSlidesState();
-    // スライド 202 の始点をスライド 101 の終点(beat 3)と同じ拍に配置
+
     st.chart.notes[1].beat = new Beat(3, 0, 1);
     st.selectedIDs = new Set([101]);
     st.tool = 'addSegment';
@@ -217,7 +208,6 @@ describe('Add segment tool', () => {
     const size = { width: 400, height: 800 };
     const g = st.geo(size.width, size.height);
 
-    // Tap note at beat 2, x=180: 18px above bar center misses on tablet (tolY=14) but hits on phone (tolY=21)
     const tapBarY = g.py(2) - 8;
     const nearTap = { x: g.px(180), y: tapBarY - 18 };
     st.compactLayout = false;
@@ -225,7 +215,6 @@ describe('Add segment tool', () => {
     st.compactLayout = true;
     expect(st.hitNote(nearTap, g)).toBe(1);
 
-    // Slide seg at beat 4, x=140: 32px away misses on tablet (reach=26) but grabs seg on phone (reach=38)
     const segPt = { x: g.px(140) + 32, y: g.py(4) };
     st.editing = true;
     st.tool = 'slideModify';
@@ -239,7 +228,6 @@ describe('Add segment tool', () => {
     expect(st.modifySlideID).toBe(101);
     st.laneTouch(segPt, segPt, size, 'ended');
 
-    // Tap vs drag threshold: 14px jitter counts as drag on tablet (>10) but tap on phone (<=18)
     st.compactLayout = false;
     expect(st.tapDragThreshold).toBe(10);
     st.compactLayout = true;

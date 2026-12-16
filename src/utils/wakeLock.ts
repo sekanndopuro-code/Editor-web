@@ -1,6 +1,3 @@
-// Screen Wake Lock manager (reference-counted by tag, auto-reacquires on visibility restore).
-// Keeps the display awake during chart playback and TestPlay on phones/tablets.
-
 interface WakeLockSentinelLike {
   released?: boolean;
   release: () => Promise<void>;
@@ -41,7 +38,7 @@ async function requestIfNeeded(): Promise<void> {
       }
     });
   } catch {
-    // Ignore unsupported / low-battery / background rejection
+
   } finally {
     requesting = false;
   }

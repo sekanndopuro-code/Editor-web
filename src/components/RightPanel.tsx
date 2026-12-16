@@ -1,4 +1,3 @@
-// EditorView.swift :: RightPanel / PanelButton / PanelEditLabel
 import React, { useEffect, useRef, useState } from 'react';
 import {
   RightPanelConstants,
@@ -40,11 +39,11 @@ const PanelButton: React.FC<PanelButtonProps> = ({
   renderIcon,
   onClick,
 }) => {
-  // EditorView.swift :: PanelButton
+
   const fg = active
     ? SwiftColors.panelBlue
     : dimmed
-      ? 'rgba(255, 255, 255, 0.35)' // EditorView.swift :: PanelButton
+      ? 'rgba(255, 255, 255, 0.35)'
       : '#ffffff';
 
   return (
@@ -73,7 +72,7 @@ const PanelButton: React.FC<PanelButtonProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          transform: `scale(${iconScale})`, // EditorView.swift :: PanelButton
+          transform: `scale(${iconScale})`,
         }}
       >
         {renderIcon ? (
@@ -82,8 +81,8 @@ const PanelButton: React.FC<PanelButtonProps> = ({
           <span
             style={{
               fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-              fontSize: 30, // EditorView.swift :: PanelButton
-              fontWeight: 600, // EditorView.swift :: PanelButton
+              fontSize: 30,
+              fontWeight: 600,
               color: fg,
               lineHeight: 1,
             }}
@@ -96,10 +95,10 @@ const PanelButton: React.FC<PanelButtonProps> = ({
             style={{
               position: 'absolute',
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-              fontSize: 14, // EditorView.swift :: PanelButton
-              fontWeight: 700, // EditorView.swift :: PanelButton
-              color: SwiftColors.laneCyan, // EditorView.swift :: PanelButton
-              transform: 'translate(22px, -21px)', // EditorView.swift :: PanelButton
+              fontSize: 14,
+              fontWeight: 700,
+              color: SwiftColors.laneCyan,
+              transform: 'translate(22px, -21px)',
               lineHeight: 1,
             }}
           >
@@ -116,7 +115,7 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
   fontBoost,
   pitch,
 }) => (
-  // PanelIcons.swift :: PanelEditLabel
+
   <div
     style={{
       height: pitch,
@@ -127,10 +126,10 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
   >
     <div
       style={{
-        height: 43, // PanelIcons.swift :: PanelEditLabel
-        paddingLeft: 5, // PanelIcons.swift :: PanelEditLabel
-        paddingRight: 5, // PanelIcons.swift :: PanelEditLabel
-        backgroundColor: 'rgba(0, 0, 0, 0.8)', // PanelIcons.swift :: PanelEditLabel
+        height: 43,
+        paddingLeft: 5,
+        paddingRight: 5,
+        backgroundColor: 'rgba(0, 0, 0, 0.8)',
         display: 'flex',
         alignItems: 'center',
         whiteSpace: 'nowrap',
@@ -138,7 +137,7 @@ const PanelEditLabel: React.FC<{ text: string; fontBoost: number; pitch: number 
     >
       <span
         style={{
-          font: panelLabelFontCss(25, fontBoost), // PanelIcons.swift :: PanelEditLabel
+          font: panelLabelFontCss(25, fontBoost),
           color: '#ffffff',
           lineHeight: 1,
         }}
@@ -156,7 +155,7 @@ export const RightPanel: React.FC<{
   fontBoost: number;
   widthOverride?: number;
 }> = ({ state, designHeight, compact, fontBoost, widthOverride }) => {
-  // EditorView.swift :: RightPanel
+
   const [labelAlpha, setLabelAlpha] = useState(1);
   const [labelFadeTransition, setLabelFadeTransition] = useState('none');
   const timerRef = useRef<number | null>(null);
@@ -175,7 +174,7 @@ export const RightPanel: React.FC<{
   const pitch = RightPanelConstants.pitch(designHeight, state.editing, compact, iconScale, editTopCount);
 
   const restartLabelTimer = (active: boolean) => {
-    // EditorView.swift :: RightPanel.restartLabelTimer
+
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -184,14 +183,11 @@ export const RightPanel: React.FC<{
     setLabelFadeTransition('none');
     setLabelAlpha(1);
     timerRef.current = window.setTimeout(() => {
-      setLabelFadeTransition('opacity 0.7s ease-out'); // EditorView.swift :: RightPanel.restartLabelTimer (0.7s easeOut)
+      setLabelFadeTransition('opacity 0.7s ease-out');
       setLabelAlpha(0);
-    }, 2600); // EditorView.swift :: RightPanel.restartLabelTimer (2.6s)
+    }, 2600);
   };
 
-  // editing / metaOpen のどちらかが変わるたびにタイマーを張り直す。
-  // (以前は effect が2つに分かれていて、マウント時に後ろの effect が
-  //  前の effect のタイマーを消してしまっていた)
   useEffect(() => {
     restartLabelTimer(state.bpmDetectMode || state.editing || state.metaOpen);
     return () => {
@@ -209,9 +205,9 @@ export const RightPanel: React.FC<{
     'Adv.',
     'More',
     ...(state.touchUndoRedo ? [] : ['Undo / Redo']),
-  ]; // EditorView.swift :: RightPanel.editLabels
+  ];
 
-  const metaLabels = ['Back', 'Information', 'More', 'Review', 'BPM特定', 'Quit']; // EditorView.swift :: RightPanel.metaLabels
+  const metaLabels = ['Back', 'Information', 'More', 'Review', 'BPM特定', 'Quit'];
   const bpmDetectLabels = [
     'Back',
     'Note',
@@ -227,11 +223,11 @@ export const RightPanel: React.FC<{
     <div
       style={{
         position: 'relative',
-        zIndex: 1, // EditorView.swift :: EditorView (LaneView .zIndex(-1) -> LaneView zIndex 0 below panels zIndex 1)
-        width: panelWidth, // EditorView.swift :: RightPanel
+        zIndex: 1,
+        width: panelWidth,
         height: '100%',
-        backgroundColor: 'rgba(0, 0, 0, 0.35)', // EditorView.swift :: RightPanel
-        borderLeft: '1px solid rgba(255, 255, 255, 0.6)', // EditorView.swift :: RightPanel
+        backgroundColor: 'rgba(0, 0, 0, 0.35)',
+        borderLeft: '1px solid rgba(255, 255, 255, 0.6)',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -239,12 +235,12 @@ export const RightPanel: React.FC<{
         paddingBottom: edgeInset,
         paddingRight: rightPad,
         flexShrink: 0,
-        opacity: state.sidePanel === null ? 1 : 0, // EditorView.swift :: RightPanel (.opacity(state.sidePanel == nil ? 1 : 0))
-        transition: state.sidePanel !== null ? 'opacity 0.16s ease-out' : 'opacity 0.12s ease-in', // SideWindow.swift :: openAnimation / closeAnimation
+        opacity: state.sidePanel === null ? 1 : 0,
+        transition: state.sidePanel !== null ? 'opacity 0.16s ease-out' : 'opacity 0.12s ease-in',
         pointerEvents: state.sidePanel === null ? 'auto' : 'none',
       }}
     >
-      {/* Top column: Main / Edit / Meta (TEST omitted per 1.txt & user choice) */}
+
       <div
         key={columnKey}
         className="panel-swap-in"
@@ -534,7 +530,6 @@ export const RightPanel: React.FC<{
 
       <div style={{ flex: 1 }} />
 
-      {/* Bottom 2 buttons: Speed & Divide */}
       <PanelButton
         glyph="⏱"
         iconScale={iconScale}
@@ -556,16 +551,15 @@ export const RightPanel: React.FC<{
         }}
       />
 
-      {/* Save status overlay right above the bottom 2 icons (EditorView.swift :: RightPanel) */}
       <div
         style={{
           position: 'absolute',
           left: 2,
           right: 2,
-          bottom: edgeInset + pitch * RightPanelConstants.bottomCount + 1, // EditorView.swift :: RightPanel
+          bottom: edgeInset + pitch * RightPanelConstants.bottomCount + 1,
           textAlign: 'center',
-          fontSize: compact ? 12 : 9, // EditorView.swift :: RightPanel
-          color: 'rgba(255, 255, 255, 0.55)', // EditorView.swift :: RightPanel
+          fontSize: compact ? 12 : 9,
+          color: 'rgba(255, 255, 255, 0.55)',
           pointerEvents: 'none',
           lineHeight: 1.1,
         }}
@@ -573,17 +567,13 @@ export const RightPanel: React.FC<{
         {state.saveStatus}
       </div>
 
-      {/* Edit / Meta floating name column (EditorView.swift :: RightPanel.labelColumn) */}
       {(state.bpmDetectMode || state.editing || state.metaOpen) && (
-        // 外側: フェードアウト(opacity)担当。
-        // 内側: panel-swap-in アニメ担当。
-        // 同じ要素に両方あると、アニメの fill-mode:both が opacity:1 を保持し続けて
-        // インラインの opacity(=フェード)が上書きされ、いつまでも消えなくなる。
+
         <div
           style={{
             position: 'absolute',
             top: edgeInset,
-            left: -RightPanelConstants.labelGap, // EditorView.swift :: RightPanel.labelGap (12.4pt)
+            left: -RightPanelConstants.labelGap,
             width: 0,
             display: 'flex',
             flexDirection: 'column',

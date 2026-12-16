@@ -1,6 +1,3 @@
-// PluginImageTools & rendering helpers ported from PluginImagePreview.swift.
-// Shared by DecodeImage (Lua bridge) and ShowImagePreview UI so preview matches created holds identically.
-
 import { decodeImageToUpright, PLUGIN_MAX_LONG_SIDE } from '../core/ImageNormalize';
 
 export const PLUGIN_IMAGE_LANE_WIDTH = 256;
@@ -76,7 +73,7 @@ export async function loadPluginSourceImage(bytes: Uint8Array): Promise<DecodedS
           close: () => resized.close(),
         };
       } catch {
-        // Fall through to full-size source if resize options are unsupported
+
       }
     }
     return {
@@ -109,7 +106,6 @@ export function resizeSourceImageToGray(
   }
   if (!ctx) return null;
 
-  // Transparent pixels are composited onto opaque white (matching PluginImageTools.gray)
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
@@ -121,7 +117,7 @@ export function resizeSourceImageToGray(
   const imgData = ctx.getImageData(0, 0, w, h).data;
   const out = new Uint8Array(w * h);
   for (let i = 0, p = 0; i < out.length; i++, p += 4) {
-    // BT.601 luminance matching CGColorSpaceCreateDeviceGray conversion
+
     const y = Math.round(0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2]);
     out[i] = y < 0 ? 0 : y > 255 ? 255 : y;
   }

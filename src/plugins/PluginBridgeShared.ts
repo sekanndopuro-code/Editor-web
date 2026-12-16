@@ -1,6 +1,3 @@
-// Pure helpers shared between PluginBridgeMain (main-thread interactive plugins)
-// and PluginBridgeWorker (Worker one-shot plugins) to eliminate divergence and duplication.
-
 import { Beat, gcdInt } from '../core/Beat';
 import type { SerializedBeat } from './PluginTypes';
 

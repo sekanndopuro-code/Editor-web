@@ -1,5 +1,3 @@
-// Converts an in-memory ChartData into a playable PlayChart structure for TestPlay.
-
 import { Beat } from './Beat';
 import { ChartData } from './ChartModel';
 import { EffectEvent, EffectMap } from './Effects';
@@ -49,10 +47,6 @@ function asInt(v: unknown): number | undefined {
   return undefined;
 }
 
-/**
- * Builds PlayNote / EffectMap directly from in-memory ChartData using exact
- * beat -> seconds accumulation order and monotonic slide filtering.
- */
 export function buildPlayChart(chart: ChartData): PlayChart {
   const jb = (b: Beat): number => {
     const t = b.json;

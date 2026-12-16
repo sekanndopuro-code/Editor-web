@@ -113,11 +113,9 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     expect(state.bpmDetectMode).toBe(true);
     expect(state.bpmDetect.snapFirstMarker).toBe(false);
 
-    // Free placement (default OFF): 1.99s stays at 1990ms (not snapped to 2000ms)
     const first = state.addBPMDetectMarker(1.99, 128);
     expect(first.timeMs).toBeCloseTo(1990.0, 4);
 
-    // Clear and enable snapFirstMarker ON
     state.clearAllBPMMarkers();
     state.toggleBPMDetectSnapFirstMarker();
     expect(state.bpmDetect.snapFirstMarker).toBe(true);
@@ -130,18 +128,16 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
   it('Bug 1 fix: deleting the 1st marker preserves Beat alignment of remaining markers', () => {
     const state = makeEditorState(120);
     state.enterBPMDetectMode();
-    const m1 = state.addBPMDetectMarker(2.0, 128); // anchor 4:0/1
-    const m2 = state.addBPMDetectMarker(3.6, 128); // +4 beats -> 8:0/1
-    const m3 = state.addBPMDetectMarker(5.2, 128); // +4 beats -> 12:0/1
+    const m1 = state.addBPMDetectMarker(2.0, 128);
+    const m2 = state.addBPMDetectMarker(3.6, 128);
+    const m3 = state.addBPMDetectMarker(5.2, 128);
 
     expect(state.bpmDetect.computed().beatsByID.get(m2.id)?.label).toBe('8:0/1');
     expect(state.bpmDetect.computed().beatsByID.get(m3.id)?.label).toBe('12:0/1');
 
-    // Select and delete only m1
     state.bpmDetect.selectedIDs = new Set([m1.id]);
     expect(state.removeSelectedBPMMarkers()).toBe(1);
 
-    // m2 is now first, and its Beat must remain 8:0/1 (NOT jump back to 4:0/1!)
     const calc = state.bpmDetect.computed();
     expect(calc.ordered.map((m) => m.id)).toEqual([m2.id, m3.id]);
     expect(state.bpmDetect.anchor.label).toBe('8:0/1');
@@ -152,20 +148,19 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
   it('Bug 2 & 3 fix: pinch-cancel restores both timeMs and anchor without corrupting history', () => {
     const state = makeEditorState(120);
     state.enterBPMDetectMode();
-    state.toggleBPMDetectSnapFirstMarker(); // ON so dragging 1st marker mutates anchor
-    const m1 = state.addBPMDetectMarker(2.0, 128); // snapped to 4:0/1 (2000ms)
+    state.toggleBPMDetectSnapFirstMarker();
+    const m1 = state.addBPMDetectMarker(2.0, 128);
     expect(state.bpmDetect.anchor.label).toBe('4:0/1');
 
     const size = { width: 400, height: 800 };
     const g = state.geo(size.width, size.height);
     const startPt = { x: g.px(m1.x), y: g.py(2.0) - 8 };
-    const movedPt = { x: startPt.x, y: startPt.y - 120 }; // drag upward in time
+    const movedPt = { x: startPt.x, y: startPt.y - 120 };
 
     state.laneTouch(startPt, startPt, size, 'began');
     state.laneTouch(startPt, movedPt, size, 'changed');
     expect(state.bpmDetect.markers[0].timeMs).not.toBeCloseTo(2000.0, 1);
 
-    // Pinch starts mid-drag -> cancelLaneTouch restores timeMs AND anchor!
     state.cancelLaneTouch();
     expect(state.bpmDetect.markers[0].timeMs).toBeCloseTo(2000.0, 4);
     expect(state.bpmDetect.anchor.label).toBe('4:0/1');
@@ -173,7 +168,7 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
 
   it('Bug 4 fix: Undo/Redo in BPM Detect Mode only affects markers, never the hidden main chart', () => {
     const state = makeEditorState(120);
-    // Add a note on the main chart first (pushes main Undo)
+
     state.pushUndo();
     state.chart.times.push({ beat: new Beat(8, 0, 1), bpm: 140 });
     state.chartChanged();
@@ -184,12 +179,10 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     state.addBPMDetectMarker(2.6, 128);
     expect(state.bpmDetect.markers).toHaveLength(2);
 
-    // Undo in BPM Detect Mode removes 2nd marker, leaving main chart untouched
     state.undo();
     expect(state.bpmDetect.markers).toHaveLength(1);
     expect(state.chart.times).toHaveLength(2);
 
-    // Redo restores 2nd marker
     state.redo();
     expect(state.bpmDetect.markers).toHaveLength(2);
     expect(state.chart.times).toHaveLength(2);
@@ -199,13 +192,13 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     const state = makeEditorState(120);
     state.enterBPMDetectMode();
     state.addBPMDetectMarker(1.0, 128);
-    state.addBPMDetectMarker(2.6, 128); // seg 1: 4 beats / 1.6s = 150 BPM (spb = 0.4s)
-    state.addBPMDetectMarker(4.6, 128); // seg 2: 4 beats / 2.0s = 120 BPM (spb = 0.5s)
-    state.bpmDetect.selectedIDs = new Set(); // nothing selected
+    state.addBPMDetectMarker(2.6, 128);
+    state.addBPMDetectMarker(4.6, 128);
+    state.bpmDetect.selectedIDs = new Set();
     state.toggleBPMDetectPreviewClick();
 
     const times = state.bpmDetectKeySoundTimes();
-    // Should contain beats from seg 1 (e.g. 1.4s, 1.8s, 2.2s) AND seg 2 (e.g. 3.1s, 3.6s, 4.1s)
+
     expect(times.some((t) => Math.abs(t - 1.4) < 1e-4)).toBe(true);
     expect(times.some((t) => Math.abs(t - 3.1) < 1e-4)).toBe(true);
     expect(times.some((t) => Math.abs(t - 4.1) < 1e-4)).toBe(true);
@@ -217,8 +210,6 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     state.enterBPMDetectMode();
     state.bpmDetect.viewSec = 2.0;
 
-    // Consistent with normal Edit mode: dragging empty space while Note tool is active
-    // does NOT scroll viewSec and does NOT place a marker.
     const size = { width: 400, height: 800 };
     const startPt = { x: 200, y: 400 };
     const dragPt = { x: 200, y: 500 };
@@ -228,7 +219,6 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     expect(state.bpmDetect.markers).toHaveLength(0);
     expect(state.bpmDetect.viewSec).toBeCloseTo(2.0, 4);
 
-    // Sliding finger away in remove tool cancels deletion
     const temp = state.addBPMDetectMarker(2.0, 128);
     state.bpmDetect.tool = 'remove';
     const g = state.geo(size.width, size.height);
@@ -239,16 +229,14 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     expect(state.bpmDetect.markers).toHaveLength(0);
     state.bpmDetect.tool = 'note';
 
-    // Place 2 markers, nudge ms, edit anchor beat, and commit rounded BPM
     state.addBPMDetectMarker(10.0, 128);
-    state.addBPMDetectMarker(11.602, 128); // 4 beats / 1.602s = 149.8127 BPM -> rounds to 150
+    state.addBPMDetectMarker(11.602, 128);
     expect(state.nudgeFocusedBPMMarker(-2)).toBe(true);
     expect(state.bpmDetectFocusedMarker()?.marker.timeMs).toBeCloseTo(11600, 4);
 
     expect(state.updateBPMDetectAnchorBeat('32:0/1')).toBe(true);
     expect(state.bpmDetect.anchor.label).toBe('32:0/1');
 
-    // Commit to BPM list and verify Undo after leaving BPM Detect Mode
     expect(state.commitSelectedBPMSegment(150)).toBe(true);
     expect(state.chart.times.some((t) => t.beat.label === '32:0/1' && Math.abs(t.bpm - 150) < 1e-6)).toBe(true);
 
@@ -262,7 +250,6 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     const state = makeEditorState(120);
     state.enterBPMDetectMode();
 
-    // Prepend with snapFirstMarker OFF updates anchor consistently
     const first = state.addBPMDetectMarker(2.0, 128);
     expect(state.bpmDetect.anchor.label).toBe('4:0/1');
     const earlier = state.addBPMDetectMarker(1.0, 128);
@@ -270,7 +257,6 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     expect(state.bpmDetect.anchor.label).toBe('2:0/1');
     expect(state.bpmDetect.computed().ordered.map((m) => m.id)).toEqual([earlier.id, first.id]);
 
-    // Width slider Undo / Redo
     state.bpmDetect.selectedIDs = new Set([first.id]);
     const origW = state.bpmDetect.markers.find((m) => m.id === first.id)!.w;
     state.widthSliderBegan();
@@ -283,7 +269,6 @@ describe('EditorState BPM Detection Mode — Bug Fixes & UX Improvements', () =>
     state.redo();
     expect(state.bpmDetect.markers.find((m) => m.id === first.id)!.w).toBe(updatedW);
 
-    // High-BPM preview beats (> 512 beats) do not disappear
     const fastSeg = {
       id: 'fast',
       index: 0,

@@ -1,9 +1,3 @@
-// LuaEngine.swift ported to Web Worker orchestration.
-// Runs LuaEngineSource (Lua -> JS transpiler + stdlib + Editor API) inside a dedicated Web Worker
-// so heavy scripts never freeze the UI and pressing 「停止」 can immediately terminate execution.
-// Interactive UI prompts (GetUserInput / GetUserOption / ReadBytesSelect / ShowImagePreview) and
-// async DecodeImage suspend Worker execution cleanly and replay with accumulated answers.
-
 import { base64ToBytes, bytesToBase64, decodeImageBytesToGray } from './PluginImageTools';
 import type {
   LuaWorkerRequest,
@@ -59,9 +53,7 @@ function releaseLuaWorker(w: Worker | null, recycle: boolean): void {
 }
 
 export const LuaEngine = {
-  /**
-   * 読み込み時の検査 (PluginName などを読む。譜面には触らない)
-   */
+
   inspect(inputs: InspectInput[]): Promise<Record<string, PluginInfo>> {
     if (inputs.length === 0) return Promise.resolve({});
     return new Promise((resolve) => {
@@ -89,7 +81,6 @@ export const LuaEngine = {
         return;
       }
 
-      // 10秒たっても終わらないとき (トップレベルで無限ループなど) は打ち切る (LuaEngine.swift :: inspect)
       const timeout = window.setTimeout(() => {
         if (settled) return;
         settled = true;
@@ -148,10 +139,6 @@ export const LuaEngine = {
     });
   },
 
-  /**
-   * プラグインの Run() を別スレッド (Web Worker) で実行する。
-   * 戻り値の stop() を呼ぶと即座に Worker を停止し aborted として終了する。
-   */
   run(params: {
     source: string;
     fileName: string;

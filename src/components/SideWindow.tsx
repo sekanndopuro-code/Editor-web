@@ -1,4 +1,3 @@
-// SideWindow.swift :: SidePanelLayer / SideWindowShape / SideWindow / BPMWindowContent / EffectWindowContent
 import React, { useEffect, useRef, useState } from 'react';
 import { KeySound, NOTE_SOUND_OPTIONS } from '../audio/KeySound';
 import {
@@ -28,25 +27,25 @@ import {
 } from './SettingCatalog';
 import { StorageManager } from './StorageManager';
 
-const SIDE_WINDOW_WIDTH = 445.5; // SideWindow.swift :: SideWindow.width
-const SIDE_WINDOW_WIDTH_MAX_RATIO = 0.62; // SideWindow.swift :: SidePanelLayer (size.width * 0.62)
-const SIDE_WINDOW_TOP_RATIO = 23.4 / 820; // SideWindow.swift :: SideWindow.topRatio
-const SIDE_WINDOW_BOTTOM_RATIO = 22.7 / 820; // SideWindow.swift :: SideWindow.bottomRatio
-const SIDE_WINDOW_MIN_HEIGHT = 240; // SideWindow.swift :: SidePanelLayer (min height 240)
-const SIDE_WINDOW_OPEN_DURATION_S = 0.16; // SideWindow.swift :: SideWindow.openAnimation
-const SIDE_WINDOW_CLOSE_DURATION_S = 0.12; // SideWindow.swift :: SideWindow.closeAnimation
-const SIDE_WINDOW_LEADING_PAD = 34; // SideWindow.swift :: SideWindow.leadingPad
-const SIDE_WINDOW_TRAILING_PAD = 34; // SideWindow.swift :: SideWindow.trailingPad
-const SIDE_WINDOW_FORM_TRAILING_EXTRA = 12; // SideWindow.swift :: SideWindow.formTrailingExtra
+const SIDE_WINDOW_WIDTH = 445.5;
+const SIDE_WINDOW_WIDTH_MAX_RATIO = 0.62;
+const SIDE_WINDOW_TOP_RATIO = 23.4 / 820;
+const SIDE_WINDOW_BOTTOM_RATIO = 22.7 / 820;
+const SIDE_WINDOW_MIN_HEIGHT = 240;
+const SIDE_WINDOW_OPEN_DURATION_S = 0.16;
+const SIDE_WINDOW_CLOSE_DURATION_S = 0.12;
+const SIDE_WINDOW_LEADING_PAD = 34;
+const SIDE_WINDOW_TRAILING_PAD = 34;
+const SIDE_WINDOW_FORM_TRAILING_EXTRA = 12;
 
 function sideWindowHitExtra(scale: number, compact: boolean): number {
-  // SideWindow.swift :: SideWindow.hitExtra(scale:phoneCompact:)
-  return Math.max(0, (DesignScreen.hitLength(44, scale, compact) - 44) / 2); // SideWindow.swift :: SideWindow.hitExtra (44pt)
+
+  return Math.max(0, (DesignScreen.hitLength(44, scale, compact) - 44) / 2);
 }
 
 function sideWindowFormSpacing(hitExtra: number): number {
-  // SideWindow.swift :: SideWindow.formSpacing(hitExtra:)
-  return Math.max(12, hitExtra * 2); // SideWindow.swift :: SideWindow.formSpacing (12pt)
+
+  return Math.max(12, hitExtra * 2);
 }
 
 const SideWindowShapeSvg: React.FC<{ width: number; height: number }> = ({ width, height }) => (
@@ -77,15 +76,15 @@ const SideWindowShapeSvg: React.FC<{ width: number; height: number }> = ({ width
 );
 
 const SideTitle: React.FC<{ text: string; fontBoost: number }> = ({ text, fontBoost }) => (
-  // SideWindow.swift :: SideTitle
+
   <div
     style={{
-      font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideTitle (PanelFont.label(22))
+      font: panelLabelFontCss(22, fontBoost),
       color: '#ffffff',
       width: '100%',
       textAlign: 'left',
-      paddingTop: 47, // SideWindow.swift :: SideTitle
-      paddingBottom: 2, // SideWindow.swift :: SideTitle
+      paddingTop: 47,
+      paddingBottom: 2,
       lineHeight: 1.2,
       flexShrink: 0,
     }}
@@ -100,24 +99,24 @@ const SideListRow: React.FC<{
   onClick: () => void;
   children: React.ReactNode;
 }> = ({ selected, fontBoost, onClick, children }) => {
-  const rowH = fontBoost > 1 ? 52 : 31; // スマホ縮小時は指で押しやすい高さに広げる
+  const rowH = fontBoost > 1 ? 52 : 31;
   return (
-  // SideWindow.swift :: SideListRow
+
   <button
     type="button"
     onClick={onClick}
     style={{
       width: '100%',
-      height: rowH, // SideWindow.swift :: SideListRow
-      minHeight: rowH, // SideWindow.swift :: SideListRow
+      height: rowH,
+      minHeight: rowH,
       paddingTop: 0,
       paddingBottom: 0,
       paddingRight: 0,
-      paddingLeft: 16.5, // SideWindow.swift :: SideListRow
+      paddingLeft: 16.5,
       border: 'none',
-      backgroundColor: selected ? 'rgba(255, 255, 255, 0.41)' : 'transparent', // SideWindow.swift :: SideListRow
-      color: selected ? '#ffffff' : SwiftColors.panelBlue, // SideWindow.swift :: SideListRow
-      font: panelLabelFontCss(15, fontBoost), // SideWindow.swift :: SideListRow (PanelFont.label(15))
+      backgroundColor: selected ? 'rgba(255, 255, 255, 0.41)' : 'transparent',
+      color: selected ? '#ffffff' : SwiftColors.panelBlue,
+      font: panelLabelFontCss(15, fontBoost),
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'flex-start',
@@ -137,7 +136,7 @@ const SideFormRow: React.FC<{
   fontBoost: number;
   children: React.ReactNode;
 }> = ({ label, fontBoost, children }) => (
-  // SideWindow.swift :: SideFormRow
+
   <div
     style={{
       display: 'flex',
@@ -148,8 +147,8 @@ const SideFormRow: React.FC<{
   >
     <div
       style={{
-        width: 70, // SideWindow.swift :: SideFormRow
-        font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideFormRow (PanelFont.label(22))
+        width: 70,
+        font: panelLabelFontCss(22, fontBoost),
         color: '#ffffff',
         textAlign: 'left',
         lineHeight: 1.2,
@@ -171,7 +170,7 @@ const SideField: React.FC<{
   hitExtra: number;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }> = ({ value, onChange, placeholder, fontBoost, hitExtra, inputMode }) => {
-  // SideWindow.swift :: SideField
+
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   return (
@@ -182,11 +181,11 @@ const SideField: React.FC<{
       }}
       style={{
         position: 'relative',
-        width: 170, // SideWindow.swift :: SideField
-        height: 44, // SideWindow.swift :: SideField
-        paddingLeft: 6, // SideWindow.swift :: SideField
-        paddingRight: 6, // SideWindow.swift :: SideField
-        border: '2px solid #ffffff', // SideWindow.swift :: SideField (lineWidth: 2)
+        width: 170,
+        height: 44,
+        paddingLeft: 6,
+        paddingRight: 6,
+        border: '2px solid #ffffff',
         boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
@@ -227,7 +226,7 @@ const SideField: React.FC<{
           padding: 0,
           margin: 0,
           textAlign: 'center',
-          font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideField (PanelFont.label(22))
+          font: panelLabelFontCss(22, fontBoost),
           color: '#ffffff',
           caretColor: '#ffffff',
         }}
@@ -240,8 +239,8 @@ const SideField: React.FC<{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            font: panelLabelFontCss(18, fontBoost), // SideWindow.swift :: SideField (PanelFont.label(18))
-            color: 'rgba(255, 255, 255, 0.3)', // SideWindow.swift :: SideField
+            font: panelLabelFontCss(18, fontBoost),
+            color: 'rgba(255, 255, 255, 0.3)',
             pointerEvents: 'none',
           }}
         >
@@ -259,7 +258,7 @@ const SideButton: React.FC<{
   fullWidth?: boolean;
   onClick: () => void;
 }> = ({ title, fontBoost, hitExtra, fullWidth = false, onClick }) => {
-  // SideWindow.swift :: SideButton + SidePressStyle
+
   const [pressed, setPressed] = useState(false);
 
   return (
@@ -277,15 +276,15 @@ const SideButton: React.FC<{
         position: 'relative',
         flex: fullWidth ? 'none' : 1,
         width: fullWidth ? '100%' : undefined,
-        minHeight: 44, // SideWindow.swift :: SideButton
-        paddingTop: 6, // SideWindow.swift :: SideButton
-        paddingBottom: 6, // SideWindow.swift :: SideButton
+        minHeight: 44,
+        paddingTop: 6,
+        paddingBottom: 6,
         paddingLeft: 0,
         paddingRight: 0,
-        border: '2px solid #ffffff', // SideWindow.swift :: SideButton (lineWidth: 2)
+        border: '2px solid #ffffff',
         background: 'transparent',
         color: '#ffffff',
-        font: panelLabelFontCss(26, fontBoost), // SideWindow.swift :: SideButton (PanelFont.label(26))
+        font: panelLabelFontCss(26, fontBoost),
         lineHeight: 1.1,
         textAlign: 'center',
         display: 'flex',
@@ -293,7 +292,7 @@ const SideButton: React.FC<{
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.55 : 1,
         flexShrink: 0,
       }}
     >
@@ -319,7 +318,7 @@ const SideSmallButton: React.FC<{
   hitExtra: number;
   onClick: () => void;
 }> = ({ title, fontBoost, hitExtra, onClick }) => {
-  // SideWindow.swift :: SideSmallButton + SidePressStyle
+
   const [pressed, setPressed] = useState(false);
 
   return (
@@ -335,15 +334,15 @@ const SideSmallButton: React.FC<{
       onPointerCancel={() => setPressed(false)}
       style={{
         position: 'relative',
-        height: 44, // SideWindow.swift :: SideSmallButton
-        paddingLeft: 10, // SideWindow.swift :: SideSmallButton
-        paddingRight: 10, // SideWindow.swift :: SideSmallButton
+        height: 44,
+        paddingLeft: 10,
+        paddingRight: 10,
         paddingTop: 0,
         paddingBottom: 0,
-        border: '1.5px solid rgba(255, 255, 255, 0.7)', // SideWindow.swift :: SideSmallButton
+        border: '1.5px solid rgba(255, 255, 255, 0.7)',
         background: 'transparent',
         color: '#ffffff',
-        font: panelLabelFontCss(16, fontBoost), // SideWindow.swift :: SideSmallButton (PanelFont.label(16))
+        font: panelLabelFontCss(16, fontBoost),
         lineHeight: 1.1,
         whiteSpace: 'nowrap',
         display: 'flex',
@@ -351,7 +350,7 @@ const SideSmallButton: React.FC<{
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.55 : 1,
         flexShrink: 0,
       }}
     >
@@ -378,9 +377,9 @@ const SideChoice: React.FC<{
   hitExtra: number;
   onClick: () => void;
 }> = ({ title, selected, fontBoost, hitExtra, onClick }) => {
-  // SideWindow.swift :: SideChoice + SidePressStyle
+
   const [pressed, setPressed] = useState(false);
-  const fg = selected ? SwiftColors.panelBlue : '#ffffff'; // SideWindow.swift :: SideChoice
+  const fg = selected ? SwiftColors.panelBlue : '#ffffff';
 
   return (
     <button
@@ -396,19 +395,19 @@ const SideChoice: React.FC<{
       style={{
         position: 'relative',
         flex: 1,
-        height: 44, // SideWindow.swift :: SideChoice
+        height: 44,
         padding: 0,
-        border: `2px solid ${fg}`, // SideWindow.swift :: SideChoice (lineWidth: 2)
+        border: `2px solid ${fg}`,
         background: 'transparent',
         color: fg,
-        font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideChoice (PanelFont.label(22))
+        font: panelLabelFontCss(22, fontBoost),
         lineHeight: 1.1,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         boxSizing: 'border-box',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+        opacity: pressed ? 0.55 : 1,
       }}
     >
       {hitExtra > 0 && (
@@ -433,12 +432,12 @@ const BPMWindowContent: React.FC<{
   compact: boolean;
   fontBoost: number;
 }> = ({ state, designScale, compact, fontBoost }) => {
-  // SideWindow.swift :: BPMWindowContent
-  const [selected, setSelected] = useState(0); // SideWindow.swift :: BPMWindowContent.selected
-  const [beatText, setBeatText] = useState(() => state.snapBeat(state.currentBeat()).label); // SideWindow.swift :: BPMWindowContent.init
+
+  const [selected, setSelected] = useState(0);
+  const [beatText, setBeatText] = useState(() => state.snapBeat(state.currentBeat()).label);
   const [bpmText, setBpmText] = useState(() => {
     const first = state.chart.times[0];
-    return first ? first.bpm.toFixed(3) : ''; // SideWindow.swift :: BPMWindowContent.init ("%.3f")
+    return first ? first.bpm.toFixed(3) : '';
   });
 
   const hitExtra = sideWindowHitExtra(designScale, compact);
@@ -487,7 +486,7 @@ const BPMWindowContent: React.FC<{
               <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
                 <span
                   style={{
-                    width: 57, // SideWindow.swift :: BPMWindowContent
+                    width: 57,
                     textAlign: 'left',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
@@ -507,14 +506,14 @@ const BPMWindowContent: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           gap: formSpacing,
-          paddingRight: SIDE_WINDOW_FORM_TRAILING_EXTRA, // SideWindow.swift :: SideWindow.formTrailingExtra (12)
-          paddingTop: 10, // SideWindow.swift :: BPMWindowContent
-          paddingBottom: 35, // SideWindow.swift :: BPMWindowContent (35 when not compact keyboard)
+          paddingRight: SIDE_WINDOW_FORM_TRAILING_EXTRA,
+          paddingTop: 10,
+          paddingBottom: 35,
           flexShrink: 0,
         }}
       >
         <SideFormRow label="Beat" fontBoost={fontBoost}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}> {/* SideWindow.swift :: BPMWindowContent (spacing: 8) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <SideSmallButton
               title="現在位置"
               fontBoost={fontBoost}
@@ -545,8 +544,8 @@ const BPMWindowContent: React.FC<{
         <div
           style={{
             display: 'flex',
-            gap: 24, // SideWindow.swift :: BPMWindowContent (spacing: 24)
-            paddingTop: 52, // SideWindow.swift :: BPMWindowContent (compact ? 0 : 52)
+            gap: 24,
+            paddingTop: 52,
           }}
         >
           <SideButton
@@ -572,7 +571,7 @@ const BPMWindowContent: React.FC<{
             hitExtra={hitExtra}
             onClick={() => {
               state.removeBPM(selected);
-              setSelected(0); // SideWindow.swift :: BPMWindowContent
+              setSelected(0);
             }}
           />
         </div>
@@ -587,11 +586,11 @@ const EffectWindowContent: React.FC<{
   compact: boolean;
   fontBoost: number;
 }> = ({ state, designScale, compact, fontBoost }) => {
-  // SideWindow.swift :: EffectWindowContent
-  const [selected, setSelected] = useState(-1); // SideWindow.swift :: EffectWindowContent.selected
-  const [beatText, setBeatText] = useState(() => state.snapBeat(state.currentBeat()).label); // SideWindow.swift :: EffectWindowContent.init
-  const [kind, setKind] = useState<EffectKind>('scroll'); // SideWindow.swift :: EffectWindowContent.kind
-  const [valueText, setValueText] = useState('1'); // SideWindow.swift :: EffectWindowContent.valueText
+
+  const [selected, setSelected] = useState(-1);
+  const [beatText, setBeatText] = useState(() => state.snapBeat(state.currentBeat()).label);
+  const [kind, setKind] = useState<EffectKind>('scroll');
+  const [valueText, setValueText] = useState('1');
 
   const hitExtra = sideWindowHitExtra(designScale, compact);
   const formSpacing = sideWindowFormSpacing(hitExtra);
@@ -606,10 +605,10 @@ const EffectWindowContent: React.FC<{
           {effects.length === 0 && (
             <div
               style={{
-                font: panelLabelFontCss(15, fontBoost), // SideWindow.swift :: EffectWindowContent (PanelFont.label(15))
-                color: 'rgba(255, 255, 255, 0.5)', // SideWindow.swift :: EffectWindowContent
-                paddingLeft: 16.5, // SideWindow.swift :: EffectWindowContent
-                height: 31, // SideWindow.swift :: EffectWindowContent
+                font: panelLabelFontCss(15, fontBoost),
+                color: 'rgba(255, 255, 255, 0.5)',
+                paddingLeft: 16.5,
+                height: 31,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'flex-start',
@@ -633,7 +632,7 @@ const EffectWindowContent: React.FC<{
               <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
                 <span
                   style={{
-                    width: 100, // SideWindow.swift :: EffectWindowContent
+                    width: 100,
                     textAlign: 'left',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
@@ -643,7 +642,7 @@ const EffectWindowContent: React.FC<{
                 </span>
                 <span
                   style={{
-                    width: 70, // SideWindow.swift :: EffectWindowContent
+                    width: 70,
                     textAlign: 'left',
                     flexShrink: 0,
                   }}
@@ -654,7 +653,7 @@ const EffectWindowContent: React.FC<{
                   style={{
                     flex: 1,
                     textAlign: 'right',
-                    paddingRight: 16.5, // SideWindow.swift :: EffectWindowContent
+                    paddingRight: 16.5,
                   }}
                 >
                   {formatEffectValue(e.value)}
@@ -670,14 +669,14 @@ const EffectWindowContent: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           gap: formSpacing,
-          paddingRight: SIDE_WINDOW_FORM_TRAILING_EXTRA, // SideWindow.swift :: SideWindow.formTrailingExtra (12)
-          paddingTop: 10, // SideWindow.swift :: EffectWindowContent
-          paddingBottom: 35, // SideWindow.swift :: EffectWindowContent (35 when not compact keyboard)
+          paddingRight: SIDE_WINDOW_FORM_TRAILING_EXTRA,
+          paddingTop: 10,
+          paddingBottom: 35,
           flexShrink: 0,
         }}
       >
         <SideFormRow label="Beat" fontBoost={fontBoost}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}> {/* SideWindow.swift :: EffectWindowContent (spacing: 8) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <SideSmallButton
               title="現在位置"
               fontBoost={fontBoost}
@@ -694,7 +693,7 @@ const EffectWindowContent: React.FC<{
           </div>
         </SideFormRow>
 
-        <div style={{ display: 'flex', gap: 24 }}> {/* SideWindow.swift :: EffectWindowContent (spacing: 24) */}
+        <div style={{ display: 'flex', gap: 24 }}>
           <SideChoice
             title="scroll"
             selected={kind === 'scroll'}
@@ -724,8 +723,8 @@ const EffectWindowContent: React.FC<{
         <div
           style={{
             fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: 11 * state.smallTextBoost, // SideWindow.swift :: EffectWindowContent (11 * state.smallTextBoost)
-            color: 'rgba(255, 255, 255, 0.55)', // SideWindow.swift :: EffectWindowContent
+            fontSize: 11 * state.smallTextBoost,
+            color: 'rgba(255, 255, 255, 0.55)',
             lineHeight: 1.35,
             textAlign: 'left',
           }}
@@ -735,7 +734,7 @@ const EffectWindowContent: React.FC<{
             : 'jump: その拍になった瞬間、譜面が先へ一気に飛びます。値は ms で、1000 = 1 秒間に進む距離ぶん (そのときの scroll の値に比例 / -1e46 等の指数表記可)。'}
         </div>
 
-        <div style={{ display: 'flex', gap: 24 }}> {/* SideWindow.swift :: EffectWindowContent (spacing: 24) */}
+        <div style={{ display: 'flex', gap: 24 }}>
           <SideButton
             title="Add"
             fontBoost={fontBoost}
@@ -772,8 +771,6 @@ const EffectWindowContent: React.FC<{
   );
 };
 
-// MARK: - Information (META -> Information) (SideWindow.swift :: SideWideField / InformationWindowContent)
-
 const SideWideField: React.FC<{
   value: string;
   onChange: (next: string) => void;
@@ -782,7 +779,7 @@ const SideWideField: React.FC<{
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   flex?: boolean;
 }> = ({ value, onChange, fontBoost, isFileName = false, inputMode, flex = false }) => {
-  // SideWindow.swift :: SideWideField
+
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   return (
@@ -795,10 +792,10 @@ const SideWideField: React.FC<{
         width: flex ? undefined : '100%',
         flex: flex ? 1 : undefined,
         minWidth: 0,
-        height: 44, // SideWindow.swift :: SideWideField (.frame(height: 44))
-        paddingLeft: 12, // SideWindow.swift :: SideWideField (.padding(.horizontal, 12))
-        paddingRight: 12, // SideWindow.swift :: SideWideField (.padding(.horizontal, 12))
-        border: '2px solid #ffffff', // SideWindow.swift :: SideWideField (lineWidth: 2)
+        height: 44,
+        paddingLeft: 12,
+        paddingRight: 12,
+        border: '2px solid #ffffff',
         boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
@@ -824,8 +821,8 @@ const SideWideField: React.FC<{
           outline: 'none',
           padding: 0,
           margin: 0,
-          textAlign: 'left', // SideWindow.swift :: SideWideField (.multilineTextAlignment(.leading))
-          font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: SideWideField (PanelFont.label(22))
+          textAlign: 'left',
+          font: panelLabelFontCss(22, fontBoost),
           color: '#ffffff',
           caretColor: '#ffffff',
         }}
@@ -838,7 +835,7 @@ const InformationWindowContent: React.FC<{
   state: EditorState;
   fontBoost: number;
 }> = ({ state, fontBoost }) => {
-  // SideWindow.swift :: InformationWindowContent
+
   const [offsetText, setOffsetText] = useState(() => String(state.chart.offsetMs));
   const [soundText, setSoundText] = useState(() => {
     const sound = state.chart.soundFile;
@@ -861,23 +858,23 @@ const InformationWindowContent: React.FC<{
   }, []);
 
   const labeled = (label: string, content: React.ReactNode) => (
-    // SideWindow.swift :: InformationWindowContent.labeled
+
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-start',
-        gap: 6, // SideWindow.swift :: labeled VStack(spacing: 6)
-        paddingBottom: 13, // SideWindow.swift :: labeled (.padding(.bottom, 13))
+        gap: 6,
+        paddingBottom: 13,
         width: '100%',
       }}
     >
       <div
         style={{
-          font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: labeled (PanelFont.label(22))
+          font: panelLabelFontCss(22, fontBoost),
           color: '#ffffff',
           width: '100%',
-          height: 26, // SideWindow.swift :: labeled (.frame(height: 26))
+          height: 26,
           display: 'flex',
           alignItems: 'center',
           textAlign: 'left',
@@ -896,7 +893,7 @@ const InformationWindowContent: React.FC<{
   };
 
   const nudgeOffset = (delta: number) => {
-    // SideWindow.swift :: InformationWindowContent.nudgeOffset(_:)
+
     const next = state.chart.offsetMs + delta;
     setOffsetText(String(next));
     state.setOffset(next);
@@ -917,8 +914,8 @@ const InformationWindowContent: React.FC<{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'flex-start',
-          paddingTop: 14, // SideWindow.swift :: InformationWindowContent (.padding(.top, 14))
-          paddingBottom: 35, // SideWindow.swift :: InformationWindowContent (.padding(.bottom, 35))
+          paddingTop: 14,
+          paddingBottom: 35,
           width: '100%',
         }}
       >
@@ -1033,7 +1030,7 @@ const InformationWindowContent: React.FC<{
                 })();
               }}
             />
-            {/* SideWindow.swift :: InformationWindowContent.photoButton */}
+
             <button
               type="button"
               disabled={photoBusy}
@@ -1047,17 +1044,17 @@ const InformationWindowContent: React.FC<{
               onPointerCancel={() => setPhotoBtnPressed(false)}
               style={{
                 width: '100%',
-                height: 44, // SideWindow.swift :: photoButton (.frame(height: 44))
-                border: '2px solid #ffffff', // SideWindow.swift :: photoButton (lineWidth: 2)
+                height: 44,
+                border: '2px solid #ffffff',
                 background: 'transparent',
                 color: '#ffffff',
-                font: panelLabelFontCss(22, fontBoost), // SideWindow.swift :: photoButton (PanelFont.label(22))
+                font: panelLabelFontCss(22, fontBoost),
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 boxSizing: 'border-box',
                 cursor: photoBusy ? 'default' : 'pointer',
-                opacity: photoBtnPressed || photoBusy ? 0.55 : 1, // SideWindow.swift :: SidePressStyle
+                opacity: photoBtnPressed || photoBusy ? 0.55 : 1,
               }}
             >
               写真から読み込む
@@ -1096,7 +1093,7 @@ const InformationWindowContent: React.FC<{
             />
           </div>
         )}
-        {/* SideWindow.swift :: InformationWindowContent.audioInfo */}
+
         <div
           style={{
             fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
@@ -1116,22 +1113,20 @@ const InformationWindowContent: React.FC<{
   );
 };
 
-// MARK: - SETTING (non-audio settings, persisted in browser localStorage) (SideWindow.swift :: SideDivider / SettingWindowContent)
-
 const SideDivider: React.FC = () => (
-  // SideWindow.swift :: SideDivider
+
   <div
     style={{
       width: '100%',
-      height: 1, // SideWindow.swift :: SideDivider (.frame(height: 1))
-      backgroundColor: 'rgba(255, 255, 255, 0.25)', // SideWindow.swift :: SideDivider (Color.white.opacity(0.25))
+      height: 1,
+      backgroundColor: 'rgba(255, 255, 255, 0.25)',
       flexShrink: 0,
     }}
   />
 );
 
 const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> = ({ state, fontBoost }) => {
-  // SideWindow.swift :: SettingWindowContent (category tabs, collapsible notes, pinning, search)
+
   const [selectedTab, setSelectedTab] = useState<SettingTab>(() =>
     state.pinnedSettingIDs.length > 0 ? 'pinned' : 'audio'
   );
@@ -2096,7 +2091,7 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%' }}>
-      {/* Header bar: SETTING + Search + Notes toggle */}
+
       <div
         style={{
           display: 'flex',
@@ -2166,7 +2161,6 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
         </button>
       </div>
 
-      {/* Search bar */}
       {isSearchOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -2232,7 +2226,6 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
         </div>
       )}
 
-      {/* Category tab bar or Search status row */}
       {!isSearching ? (
         <div
           style={{
@@ -2334,7 +2327,6 @@ const SettingWindowContent: React.FC<{ state: EditorState; fontBoost: number }> 
         <SideDivider />
       </div>
 
-      {/* Scrollable item list */}
       <div
         ref={scrollRef}
         style={{
@@ -2476,7 +2468,7 @@ export const SidePanelLayer: React.FC<{
   compact: boolean;
   fontBoost: number;
 }> = ({ state, designWidth, designHeight, designScale, compact, fontBoost }) => {
-  // SideWindow.swift :: SidePanelLayer + SideWindow
+
   const [renderedKind, setRenderedKind] = useState<SidePanel | null>(state.sidePanel);
   const [slidIn, setSlidIn] = useState(state.sidePanel !== null);
   const closeTimerRef = useRef<number | null>(null);
@@ -2521,10 +2513,10 @@ export const SidePanelLayer: React.FC<{
     isSettingPanel && designWidth > designHeight
       ? Math.max(SIDE_WINDOW_WIDTH, designWidth * 0.45)
       : SIDE_WINDOW_WIDTH;
-  const width = Math.min(baseWidth, designWidth * SIDE_WINDOW_WIDTH_MAX_RATIO); // SideWindow.swift :: SidePanelLayer
-  const top = designHeight * SIDE_WINDOW_TOP_RATIO; // SideWindow.swift :: SidePanelLayer
-  const bottom = designHeight * SIDE_WINDOW_BOTTOM_RATIO; // SideWindow.swift :: SidePanelLayer
-  const height = Math.max(designHeight - top - bottom, SIDE_WINDOW_MIN_HEIGHT); // SideWindow.swift :: SidePanelLayer
+  const width = Math.min(baseWidth, designWidth * SIDE_WINDOW_WIDTH_MAX_RATIO);
+  const top = designHeight * SIDE_WINDOW_TOP_RATIO;
+  const bottom = designHeight * SIDE_WINDOW_BOTTOM_RATIO;
+  const height = Math.max(designHeight - top - bottom, SIDE_WINDOW_MIN_HEIGHT);
 
   if (renderedKind === null && state.sidePanel === null) {
     return null;
@@ -2535,17 +2527,17 @@ export const SidePanelLayer: React.FC<{
       style={{
         position: 'absolute',
         inset: 0,
-        pointerEvents: state.sidePanel !== null ? 'auto' : 'none', // SideWindow.swift :: SidePanelLayer.allowsHitTesting
+        pointerEvents: state.sidePanel !== null ? 'auto' : 'none',
       }}
     >
-      {/* Tap outside window (left area) closes immediately */}
+
       {state.sidePanel !== null && (
         <div
           onClick={() => state.closeSidePanel()}
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.001)', // SideWindow.swift :: SidePanelLayer
+            backgroundColor: 'rgba(0, 0, 0, 0.001)',
           }}
         />
       )}
@@ -2553,7 +2545,7 @@ export const SidePanelLayer: React.FC<{
       {renderedKind !== null && (
         <div
           onClick={() => {
-            // SideWindow.swift :: SideWindow (dismiss keyboard when tapping empty space inside window)
+
             if (document.activeElement instanceof HTMLElement) {
               document.activeElement.blur();
             }
@@ -2564,15 +2556,15 @@ export const SidePanelLayer: React.FC<{
             right: 0,
             width,
             height,
-            paddingLeft: isSettingPanel ? 24 : SIDE_WINDOW_LEADING_PAD, // SideWindow.swift :: SideWindow.leadingPad
-            paddingRight: isSettingPanel ? 24 : SIDE_WINDOW_TRAILING_PAD, // SideWindow.swift :: SideWindow.trailingPad
+            paddingLeft: isSettingPanel ? 24 : SIDE_WINDOW_LEADING_PAD,
+            paddingRight: isSettingPanel ? 24 : SIDE_WINDOW_TRAILING_PAD,
             boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',
             transform: slidIn ? 'translateX(0px)' : `translateX(${width}px)`,
             transition: slidIn
-              ? `transform ${SIDE_WINDOW_OPEN_DURATION_S}s ease-out` // SideWindow.swift :: SideWindow.openAnimation
-              : `transform ${SIDE_WINDOW_CLOSE_DURATION_S}s ease-in`, // SideWindow.swift :: SideWindow.closeAnimation
+              ? `transform ${SIDE_WINDOW_OPEN_DURATION_S}s ease-out`
+              : `transform ${SIDE_WINDOW_CLOSE_DURATION_S}s ease-in`,
           }}
         >
           <SideWindowShapeSvg width={width} height={height} />

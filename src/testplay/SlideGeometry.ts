@@ -1,12 +1,9 @@
-// Exact port of SlideGameView.swift :: collectSlide, append3SliceNote, appendTexturedQuad, appendSolidRect.
-// Pure TypeScript (zero WebGL/DOM dependencies) so it can be unit-tested directly against chart edge cases.
 import type { SlideNote } from './SlideCore';
 import { SlidePlane, SlideScroll } from './SlideLayout';
 import type { AtlasFrame } from './SlideSkinAtlas';
 
-const FLOAT32_ULP_OF_ONE = 1.1920928955078125e-7; // 2^-23 (Float.ulpOfOne)
+const FLOAT32_ULP_OF_ONE = 1.1920928955078125e-7;
 
-// Precomputed unit-circle cos/sin tables for zero-trig-per-frame WebGL2 touch rings & circles
 const CIRCLE_SEGMENTS = 24;
 const UNIT_COS = new Float32Array(CIRCLE_SEGMENTS + 1);
 const UNIT_SIN = new Float32Array(CIRCLE_SEGMENTS + 1);
@@ -16,10 +13,9 @@ for (let i = 0; i <= CIRCLE_SEGMENTS; i++) {
   UNIT_SIN[i] = Math.sin(angle);
 }
 
-/** Growable typed vertex buffer for zero-GC per-frame batching */
 export class FloatVertexBuffer {
   data: Float32Array;
-  count = 0; // number of floats written
+  count = 0;
 
   constructor(initialFloats = 4096) {
     this.data = new Float32Array(initialFloats);
@@ -39,7 +35,6 @@ export class FloatVertexBuffer {
     this.data = grown;
   }
 
-  /** Append all vertices from another buffer with the same vertex layout */
   append(other: FloatVertexBuffer): void {
     if (other.count === 0) return;
     this.ensure(other.count);
@@ -47,7 +42,6 @@ export class FloatVertexBuffer {
     this.count += other.count;
   }
 
-  /** Solid vertex: (x, y, r, g, b, a) = 6 floats */
   pushSolidQuad(
     x0: number,
     y0: number,
@@ -65,11 +59,11 @@ export class FloatVertexBuffer {
     this.ensure(36);
     const d = this.data;
     let o = this.count;
-    // tri 1: v0, v1, v2
+
     d[o++] = x0; d[o++] = y0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x1; d[o++] = y1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x2; d[o++] = y2; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
-    // tri 2: v0, v2, v3
+
     d[o++] = x0; d[o++] = y0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x2; d[o++] = y2; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x3; d[o++] = y3; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
@@ -89,7 +83,6 @@ export class FloatVertexBuffer {
     this.pushSolidQuad(x, y, x + w, y, x + w, y + h, x, y + h, r, g, b, a);
   }
 
-  /** Solid ring (for WebGL2 touch feedback without a separate 2D canvas) */
   pushSolidRing(
     cx: number,
     cy: number,
@@ -118,11 +111,11 @@ export class FloatVertexBuffer {
       const oy1 = cy + s1 * outerR;
       const ix1 = cx + c1 * r0;
       const iy1 = cy + s1 * r0;
-      // tri 1
+
       d[o++] = ix0; d[o++] = iy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
       d[o++] = ox0; d[o++] = oy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
       d[o++] = ox1; d[o++] = oy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
-      // tri 2
+
       d[o++] = ix0; d[o++] = iy0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
       d[o++] = ox1; d[o++] = oy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
       d[o++] = ix1; d[o++] = iy1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
@@ -130,7 +123,6 @@ export class FloatVertexBuffer {
     this.count = o;
   }
 
-  /** Solid filled circle (for WebGL2 hold dot without a separate 2D canvas) */
   pushSolidCircle(
     cx: number,
     cy: number,
@@ -156,7 +148,6 @@ export class FloatVertexBuffer {
     this.count = o;
   }
 
-  /** Textured vertex: (x, y, u, v, r, g, b, a) = 8 floats */
   pushTexturedQuad(
     x0: number,
     y0: number,
@@ -174,18 +165,17 @@ export class FloatVertexBuffer {
     this.ensure(48);
     const d = this.data;
     let o = this.count;
-    // tri 1: (x0,y0), (x1,y0), (x1,y1)
+
     d[o++] = x0; d[o++] = y0; d[o++] = u0; d[o++] = v0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x1; d[o++] = y0; d[o++] = u1; d[o++] = v0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x1; d[o++] = y1; d[o++] = u1; d[o++] = v1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
-    // tri 2: (x0,y0), (x1,y1), (x0,y1)
+
     d[o++] = x0; d[o++] = y0; d[o++] = u0; d[o++] = v0; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x1; d[o++] = y1; d[o++] = u1; d[o++] = v1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     d[o++] = x0; d[o++] = y1; d[o++] = u0; d[o++] = v1; d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
     this.count = o;
   }
 
-  /** Push a sprite quad mapped into a texture atlas */
   pushAtlasSprite(
     frame: AtlasFrame,
     atlasW: number,
@@ -210,7 +200,6 @@ export class FloatVertexBuffer {
     this.pushTexturedQuad(x0, y0, x1, y1, u0, v0, u1, v1, r, g, b, a);
   }
 
-  /** Exact port of SlideGameView.swift :: append3SliceNote mapped into atlas UVs */
   pushAtlas3SliceNote(
     frame: AtlasFrame,
     atlasW: number,
@@ -256,14 +245,6 @@ export interface CollectSlideResult {
   headCap: SlideHeadCap | null;
 }
 
-/**
- * Exact 1:1 port of SlideGameView.swift :: collectSlide (zero per-segment object allocations).
- * Preserves:
- * - Non-monotone (future <-> past) segments via lo/hi sorting before [yMin, yMax] clamping
- * - Decorative backward/zero-time segment protection via `judgedSeg`
- * - Float32 cumulative-length quantization (`segCumLen32`, `cutLen32`) and short-segment horizontal explosion
- * - Translucent white ribbon (rgba 255,255,255,102/255) with zero seams
- */
 export function collectSlideGeometry(
   note: SlideNote,
   pNow: number,
@@ -382,7 +363,6 @@ export function collectSlideGeometry(
     let yB = (bLen32 - nowLen64) * speedFactor;
     k += 1;
 
-    // Float32 quantization: short seg crushed to same Y -> horizontal explosion sliver
     if (Math.abs(yB - yA) < 1e-4) {
       const trueLen = (bp - ap) * baseScale;
       if (Math.abs(trueLen) > 1e-6 && Math.abs(bx - ax) > 1e-6) {
@@ -399,7 +379,6 @@ export function collectSlideGeometry(
 
     if ((yA > yB ? yA : yB) < yMin || (yA < yB ? yA : yB) > yMax) continue;
 
-    // Sort lo/hi so backward (future -> past, yB < yA) segments clamp identically to forward segments!
     const loX = yA < yB ? ax : bx;
     const loY = yA < yB ? yA : yB;
     const hiX = yA < yB ? bx : ax;
@@ -439,7 +418,6 @@ export function collectSlideGeometry(
     emitted += 1;
   }
 
-  // Unheld head (!cut) moves smoothly in float64; held cap (cut) trembles along float32 cutLen32
   const yH = cut ? (cutLen32 - nowLen64) * speedFactor : (note.pStart - pNow) * scale;
   let headCap: SlideHeadCap | null = null;
   if (gotHead && yH >= -80 && yH <= SlidePlane.planeHeight + 80) {

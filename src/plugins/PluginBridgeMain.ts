@@ -1,7 +1,3 @@
-// PluginBridge.swift ported for synchronous main-thread interactive tool plugins (PluginSession).
-// Mutates EditorState directly on touch events, batches 1 gesture = 1 Undo step via beginGesture(),
-// and manages PluginSprite overlays displayed on top of the lane.
-
 import { Beat } from '../core/Beat';
 import { nextNoteID, type Note } from '../core/ChartModel';
 import type { EditorState } from '../state/EditorState';
@@ -88,8 +84,6 @@ export class PluginBridgeMain {
       this.state.emitFrame();
     }
   }
-
-  // MARK: - Helpers
 
   private parseArgs(s: string): unknown[] {
     return parseBridgeArgs(s);
@@ -198,8 +192,6 @@ export class PluginBridgeMain {
     return n;
   }
 
-  // MARK: - Main entry
-
   handle(name: string, argsJSON: string): string {
     const a = this.parseArgs(argsJSON);
 
@@ -264,7 +256,7 @@ export class PluginBridgeMain {
           if (nums.length % 5 !== 0) return NULL_JSON;
           return this.json(`ok ${this.addWipes(nums)}`);
         }
-        // Interactive plugin on main thread: non-blocking display only (PluginBridge.swift :: dialogOnMain)
+
         this.flushMain();
         this.state.showPluginMessage(this.pluginName, title);
         return NULL_JSON;
@@ -276,7 +268,6 @@ export class PluginBridgeMain {
       case 'decodeImage':
         return NULL_JSON;
 
-      // ---- 情報の取得 ----
       case 'currentTimeMs':
         return this.json(this.state.currentSec() * 1000.0);
 
@@ -434,7 +425,6 @@ export class PluginBridgeMain {
         return this.json([e.beat.m, e.beat.n, e.beat.d, e.kind, e.value]);
       }
 
-      // ---- ノーツの編集 ----
       case 'addNote': {
         this.touch();
         const t = this.intv(a, 0);
@@ -603,7 +593,6 @@ export class PluginBridgeMain {
         return NULL_JSON;
       }
 
-      // ---- BPM・エフェクト ----
       case 'addTime': {
         const b = PluginBridgeMain.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
         if (b.value < 0) return NULL_JSON;
@@ -647,7 +636,6 @@ export class PluginBridgeMain {
         return NULL_JSON;
       }
 
-      // ---- スプライト (レーンの上に重ねる画像) ----
       case 'spriteAdd': {
         const spriteName = this.text(a, 0);
         const image = this.text(a, 1);
@@ -729,7 +717,6 @@ export class PluginBridgeMain {
         return NULL_JSON;
       }
 
-      // ---- 画面 ----
       case 'setGrid':
         this.state.gridLines = Math.max(1, Math.min(255, this.intv(a, 0)));
         this.uiDirty = true;

@@ -1,5 +1,3 @@
-// Shared types for Lua plugin execution, persistent storage & main-thread ↔ Worker communication
-
 export interface PluginInfo {
   name: string;
   mode: number | null;

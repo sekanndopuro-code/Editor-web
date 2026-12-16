@@ -12,18 +12,16 @@ describe('EffectMap', () => {
   it('evaluates scroll speed changes and jump offsets continuously per segment', () => {
     const fx = EffectMap.make([
       { t: 2, scroll: 2.0, jumpMs: 0 },
-      { t: 5, scroll: 0.5, jumpMs: 1000 }, // jumpSec = (1000/1000) * 0.5 = +0.5
+      { t: 5, scroll: 0.5, jumpMs: 1000 },
     ]);
 
     expect(fx.p(1)).toBeCloseTo(1, 9);
     expect(fx.scrollAt(1)).toBe(1.0);
 
-    // At t=2: p=2, slope=2 => at t=4: p = 2 + 2*(4-2) = 6
     expect(fx.p(2)).toBeCloseTo(2, 9);
     expect(fx.p(4)).toBeCloseTo(6, 9);
     expect(fx.scrollAt(4)).toBe(2.0);
 
-    // At t=5: pBefore = 2 + 2*3 = 8; + jumpSec(0.5) => base = 8.5, slope = 0.5
     expect(fx.p(5)).toBeCloseTo(8.5, 9);
     expect(fx.p(7)).toBeCloseTo(9.5, 9);
     expect(fx.negFrom).toBe(Infinity);
@@ -32,14 +30,14 @@ describe('EffectMap', () => {
   it('merges same-timestamp scroll and jump events and tracks negative scroll', () => {
     const fx = EffectMap.make([
       { t: 4, scroll: -1.0, jumpMs: 0 },
-      { t: 4, scroll: null, jumpMs: 500 }, // jumpSec = 0.5 * (-1.0) = -0.5
+      { t: 4, scroll: null, jumpMs: 500 },
       { t: 6, scroll: 1.0, jumpMs: 0 },
     ]);
 
     expect(fx.negFrom).toBe(4);
     expect(fx.p(4)).toBeCloseTo(3.5, 9);
     expect(fx.p(5)).toBeCloseTo(2.5, 9);
-    // Ranges covering p in [2, 3] should hit pre-event [2, 3], negative segment [4.5, 5.5], and post-event [6.5, 7.5]
+
     const ranges = fx.timeRanges(2, 3);
     expect(ranges.length).toBeGreaterThanOrEqual(2);
     expect(ranges[0]).toEqual({ lo: 2, hi: 3 });
@@ -69,7 +67,7 @@ describe('EffectMap', () => {
     const fx = EffectMap.make([
       { t: 1, scroll: null, jumpMs: -1e46 },
       { t: 2, scroll: 1e32, jumpMs: 0 },
-      { t: 3, scroll: 1e300, jumpMs: 1e30 }, // product overflows Infinity
+      { t: 3, scroll: 1e300, jumpMs: 1e30 },
     ]);
     const ranges = fx.timeRanges(0, 5);
     for (const r of ranges) {

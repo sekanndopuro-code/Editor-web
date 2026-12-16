@@ -1,7 +1,3 @@
-// PluginPanel.swift + PluginImagePreview.swift ported for Stage 2:
-// - AdvPanel with import button (.lua / .zip / bundled images), PluginIcon display, and long-press delete confirmation
-// - PluginDialogLayer supporting .message, .input, .choice, .filePick (ReadBytesSelect), and .imagePreview (ShowImagePreview)
-
 import React, { useEffect, useRef, useState } from 'react';
 import { SwiftColors } from '../state/EditorConstants';
 import { EditorState } from '../state/EditorState';
@@ -37,9 +33,9 @@ export const AdvPanel: React.FC<{
   const isOpen = state.editing && state.advOpen;
   const panelWidth = state.advPanelWidth;
   const compact = state.compactLayout;
-  const textBoost = state.smallTextBoost; // PluginPanel.swift :: textBoost = state.smallTextBoost
+  const textBoost = state.smallTextBoost;
   const rowTextBoost = compact ? Math.max(textBoost, 1.35) : textBoost;
-  const headerScale = Math.max(1, textBoost / 1.5); // PluginPanel.swift :: headerScale
+  const headerScale = Math.max(1, textBoost / 1.5);
 
   const items = PluginStore.shared.items;
 
@@ -65,7 +61,7 @@ export const AdvPanel: React.FC<{
         overflow: 'hidden',
         flexShrink: 0,
         position: 'relative',
-        zIndex: 2, // EditorView.swift :: AdvPanel above LaneView (.zIndex(-1))
+        zIndex: 2,
         pointerEvents: isOpen && width > 0 ? 'auto' : 'none',
       }}
     >
@@ -75,13 +71,13 @@ export const AdvPanel: React.FC<{
           height: designHeight,
           display: 'flex',
           flexDirection: 'column',
-          backgroundColor: 'rgb(15, 15, 15)', // PluginPanel.swift :: Color(white: 0.06)
-          borderRight: '1px solid rgba(255, 255, 255, 0.3)', // PluginPanel.swift :: overlay alignment: .trailing
+          backgroundColor: 'rgb(15, 15, 15)',
+          borderRight: '1px solid rgba(255, 255, 255, 0.3)',
           boxSizing: 'border-box',
           position: 'relative',
         }}
       >
-        {/* Header (PluginPanel.swift :: AdvPanel.header) */}
+
         <div
           style={{
             display: 'flex',
@@ -146,7 +142,7 @@ export const AdvPanel: React.FC<{
                   color: '#ffffff',
                   padding: '4px 8px',
                   borderRadius: 5,
-                  backgroundColor: 'rgba(255, 59, 48, 0.7)', // PluginPanel.swift :: Color.red.opacity(0.7)
+                  backgroundColor: 'rgba(255, 59, 48, 0.7)',
                   border: 'none',
                   cursor: 'pointer',
                   lineHeight: 1.1,
@@ -185,7 +181,6 @@ export const AdvPanel: React.FC<{
           )}
         </div>
 
-        {/* Divider */}
         <div
           style={{
             width: '100%',
@@ -195,7 +190,6 @@ export const AdvPanel: React.FC<{
           }}
         />
 
-        {/* Vertically scrollable plugin list (PluginPanel.swift :: ScrollView(.vertical)) */}
         <div
           style={{
             flex: 1,
@@ -221,7 +215,6 @@ export const AdvPanel: React.FC<{
           ))}
         </div>
 
-        {/* print() / message output log box (PluginPanel.swift :: logView) */}
         {state.pluginLog.length > 0 && (
           <div
             style={{
@@ -289,7 +282,6 @@ export const AdvPanel: React.FC<{
           </div>
         )}
 
-        {/* Divider + importButton (PluginPanel.swift :: importButton) */}
         <div
           style={{
             width: '100%',
@@ -335,7 +327,6 @@ export const AdvPanel: React.FC<{
           </button>
         </div>
 
-        {/* Long-press / context-menu delete confirmation overlay */}
         {deleteTarget && (
           <div
             onClick={(e) => {
@@ -606,7 +597,6 @@ const PluginRow: React.FC<{
   );
 };
 
-// PluginDialogLayer (PluginPanel.swift :: PluginDialogLayer + PluginDialogCard + PluginImagePreviewCard)
 export const PluginDialogLayer: React.FC<{
   state: EditorState;
 }> = ({ state }) => {
@@ -704,7 +694,7 @@ const PluginDialogCard: React.FC<{
           maxWidth: 420,
           padding: 16,
           borderRadius: 12,
-          backgroundColor: 'rgb(31, 31, 31)', // PluginPanel.swift :: Color(white: 0.12)
+          backgroundColor: 'rgb(31, 31, 31)',
           border: '1px solid rgba(255, 255, 255, 0.35)',
           display: 'flex',
           flexDirection: 'column',
@@ -892,7 +882,6 @@ const PluginDialogCard: React.FC<{
   );
 };
 
-// PluginImagePreviewCard (PluginImagePreview.swift)
 const PluginImagePreviewCard: React.FC<{
   state: EditorState;
   dialog: Extract<PluginDialog, { kind: 'imagePreview' }>;
@@ -923,7 +912,6 @@ const PluginImagePreviewCard: React.FC<{
   const grayCacheRef = useRef<{ h: number; gray: Uint8Array } | null>(null);
   const genRef = useRef(0);
 
-  // Measure preview pane size dynamically
   useEffect(() => {
     const el = previewPaneRef.current;
     if (!el) return;
@@ -943,7 +931,6 @@ const PluginImagePreviewCard: React.FC<{
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  // Cleanup source bitmap on unmount
   useEffect(() => {
     return () => {
       sourceRef.current?.close();
@@ -951,7 +938,6 @@ const PluginImagePreviewCard: React.FC<{
     };
   }, []);
 
-  // Recompute gray + RGBA preview whenever parameters change (latest-wins generation guard)
   useEffect(() => {
     const gen = ++genRef.current;
     const w = PLUGIN_IMAGE_LANE_WIDTH;
@@ -1075,7 +1061,7 @@ const PluginImagePreviewCard: React.FC<{
           boxSizing: 'border-box',
         }}
       >
-        {/* Header */}
+
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <span
             style={{
@@ -1100,9 +1086,8 @@ const PluginImagePreviewCard: React.FC<{
           )}
         </div>
 
-        {/* Main 2-column content */}
         <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 12 }}>
-          {/* Left Preview Pane */}
+
           <div
             ref={previewPaneRef}
             style={{
@@ -1194,7 +1179,6 @@ const PluginImagePreviewCard: React.FC<{
             )}
           </div>
 
-          {/* Right Controls Pane */}
           <div
             style={{
               width: 288,
@@ -1209,7 +1193,7 @@ const PluginImagePreviewCard: React.FC<{
               boxSizing: 'border-box',
             }}
           >
-            {/* Length */}
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <SectionHeader title="長さ" value={`${Number(length.toFixed(2))} 拍`} />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1232,7 +1216,6 @@ const PluginImagePreviewCard: React.FC<{
               />
             </div>
 
-            {/* Ticks */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <SectionHeader title="分割数 (1拍あたりの tick)" value={`1/${ticks}`} />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1255,7 +1238,6 @@ const PluginImagePreviewCard: React.FC<{
               />
             </div>
 
-            {/* Threshold */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <SectionHeader title="しきい値 (これより暗い所がホールド)" value={`${threshold}`} />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1273,7 +1255,6 @@ const PluginImagePreviewCard: React.FC<{
               </div>
             </div>
 
-            {/* Invert & Display Mode */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <label
                 style={{
@@ -1313,7 +1294,6 @@ const PluginImagePreviewCard: React.FC<{
               </div>
             </div>
 
-            {/* Info stats */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               {shownRows > 0 && !failed ? (
                 <>
@@ -1355,7 +1335,6 @@ const PluginImagePreviewCard: React.FC<{
           </div>
         </div>
 
-        {/* Footer Buttons */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexShrink: 0 }}>
           <button
             type="button"

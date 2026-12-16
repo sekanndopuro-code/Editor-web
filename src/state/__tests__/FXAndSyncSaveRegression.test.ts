@@ -56,9 +56,7 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
   });
 
   it('draws a slide in FX mode when its head is above top of screen but a segment folds back via negative scroll', () => {
-    // BPM 60 -> 1 beat = 1 second.
-    // Slide starts at beat 10 (well above screen at now=0), then negative scroll (-4x) at beat 10
-    // pulls beat 12.5 back down to p = 10 - 4*2.5 = 0 (right at playline).
+
     const chart = ChartData.parse(
       JSON.stringify({
         meta: { version: 'Test', song: { title: 'FXNegScroll', artist: 'A' } },
@@ -143,7 +141,7 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
 
     const g = state.geo(400, 820);
     expect(g.fx).not.toBeNull();
-    // Pass a wide range explicitly so culling is tested inside drawFXNotes itself.
+
     const { ctx, fills } = makeMockCanvasCtx();
     drawFXNotes(ctx, g, g.fx!, state, [{ lo: 0, hi: 30, pxPerBeat: g.ppb }]);
     expect(fills.length).toBe(0);
@@ -152,7 +150,7 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
   it('synchronously persists pending edits on flushPendingSave and clears on clearSession', async () => {
     const storage = makeMemoryStorage();
     vi.stubGlobal('localStorage', storage);
-    // Simulate environment where IndexedDB is unavailable/killed before async open finishes
+
     vi.stubGlobal('indexedDB', undefined);
 
     let timerCallback: (() => void) | null = null;
@@ -175,16 +173,13 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
     );
     const state = new EditorState(chart, 'sync_test.mc');
 
-    // Schedule a debounced save (1.2s timer pending, not yet fired)
     state.scheduleSave();
     expect(timerCallback).not.toBeNull();
     expect(storage.length).toBe(0);
 
-    // App closes / backgrounds immediately within 1.2s -> flushPendingSave writes sync backup
     state.flushPendingSave();
     expect(storage.length).toBe(1);
 
-    // On next launch, loadChartOnly and loadSession recover the synchronously backed-up chart
     const restoredOnly = await EditorSessionStorage.loadChartOnly();
     expect(restoredOnly).not.toBeNull();
     expect(restoredOnly?.mcName).toBe('sync_test.mc');
@@ -194,7 +189,6 @@ describe('FX negative scroll/jump slide culling & sync backup on close', () => {
     expect(restoredSession).not.toBeNull();
     expect(restoredSession?.chart.mcName).toBe('sync_test.mc');
 
-    // Pressing Quit (clearSession) synchronously removes the emergency backup
     await EditorSessionStorage.clearSession();
     expect(storage.length).toBe(0);
     expect(await EditorSessionStorage.loadChartOnly()).toBeNull();

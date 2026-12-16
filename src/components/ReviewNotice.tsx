@@ -1,10 +1,9 @@
-// ReviewNotice.swift :: ReviewNoticeShape + ReviewNoticeLayer
 import React, { useEffect, useRef, useState } from 'react';
 import { DesignScreen, panelLabelFontCss } from '../state/EditorConstants';
 
-const FADE_IN_MS = 80; // ReviewNotice.swift :: ReviewNoticeLayer.fadeIn (0.08s)
-const HOLD_MS = 400; // ReviewNotice.swift :: ReviewNoticeLayer.hold (0.4s)
-const FADE_OUT_MS = 220; // ReviewNotice.swift :: ReviewNoticeLayer.fadeOut (0.22s)
+const FADE_IN_MS = 80;
+const HOLD_MS = 400;
+const FADE_OUT_MS = 220;
 
 export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = ({ tick, compact }) => {
   const [opacity, setOpacity] = useState(0);
@@ -32,14 +31,14 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
   }, [tick]);
 
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
-  const W = 168; // ReviewNotice.swift :: ReviewNoticeLayer (width: 168)
-  const H = 34; // ReviewNotice.swift :: ReviewNoticeLayer (height: 34)
+  const W = 168;
+  const H = 34;
 
   return (
     <div
       style={{
         position: 'absolute',
-        top: 22, // ReviewNotice.swift :: ReviewNoticeLayer (padding .top 22)
+        top: 22,
         left: '50%',
         transform: 'translateX(-50%)',
         width: W,
@@ -73,7 +72,7 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
       <span
         style={{
           position: 'relative',
-          font: panelLabelFontCss(16, fontBoost), // ReviewNotice.swift :: ReviewNoticeLayer (font 16)
+          font: panelLabelFontCss(16, fontBoost),
           color: '#ffffff',
           lineHeight: 1,
         }}

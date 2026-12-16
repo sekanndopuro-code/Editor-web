@@ -34,7 +34,6 @@ describe('Pack 3 spatial query & audio recovery regression checks', () => {
     state.selectNotes(Beat.ticks(100, 1), Beat.ticks(104, 1));
     expect(state.selectedIDs.size).toBe(17);
 
-    // Tap the slide at beat 100 (x=100)
     const hitPt = { x: g.px(100), y: g.py(100) };
     for (let k = 0; k < 50; k++) {
       state.orderTap(hitPt, g);

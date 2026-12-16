@@ -1,5 +1,3 @@
-// RubberBandPCMSource.swift + AudioController.swift (PCMSource, SongPCMSource)
-// Backed by upstream Rubber Band Library (v4.0.0, GPL-2.0-or-later) compiled to WebAssembly.
 import { RubberBandInterface, RubberBandOption, type RubberBandState } from './RubberBandWasm';
 
 function resolveRubberBandWasmUrl(): string {
@@ -44,7 +42,7 @@ export function getCachedRubberBand(): RubberBandInterface | null {
 
 export function preloadRubberBand(): void {
   void ensureRubberBand().catch(() => {
-    // Retried on explicit playback start if preloading failed transiently
+
   });
 }
 
@@ -79,10 +77,6 @@ export async function ensureRubberBand(): Promise<RubberBandInterface> {
   return loadingPromise;
 }
 
-/**
- * AudioController.swift :: SongPCMSource
- * Lightweight view over already-decoded SongPCM buffers.
- */
 export class SongPCMSource implements PCMSource {
   readonly song: SongPCMView;
   private pos = 0;
@@ -115,16 +109,10 @@ export class SongPCMSource implements PCMSource {
   }
 }
 
-/**
- * RubberBandPCMSource.swift :: RubberBandPCMSource
- * Pitch-preserving time-stretcher matching the Swift implementation's exact options and latency alignment:
- *   ProcessRealTime | ThreadingNever | ChannelsTogether | EngineFiner (R3) or WindowShort (R2)
- * Output frame n corresponds to source frame (want + n * rate) with startup delay trimmed via pad + skip.
- */
 export class RubberBandPCMSource implements PCMSource {
-  /** RubberBandPCMSource.swift :: RubberBandPCMSource.trimFrames */
+
   static trimFrames = 0;
-  /** RubberBandPCMSource.swift :: RubberBandPCMSource.finerMinRate (0.0 = always use EngineFiner R3) */
+
   static finerMinRate = 0.0;
 
   readonly sampleRate: number;
@@ -155,7 +143,7 @@ export class RubberBandPCMSource implements PCMSource {
   private disposed = false;
 
   constructor(rb: RubberBandInterface, base: PCMSource, rate: number, sharp = false) {
-    // RubberBandPCMSource.swift :: init(base:rate:sharp:)
+
     const r = Math.min(Math.max(rate, 0.05), 1.0);
     let opts =
       RubberBandOption.RubberBandOptionProcessRealTime |
@@ -193,7 +181,7 @@ export class RubberBandPCMSource implements PCMSource {
   }
 
   dispose(): void {
-    // RubberBandPCMSource.swift :: deinit
+
     if (this.disposed) return;
     this.disposed = true;
     this.rb.rubberband_delete(this.state);
@@ -208,7 +196,7 @@ export class RubberBandPCMSource implements PCMSource {
   }
 
   seek(frame: number): void {
-    // RubberBandPCMSource.swift :: seek(to:)
+
     if (this.disposed) return;
     const want = Math.max(0, Math.trunc(frame));
     this.rb.rubberband_reset(this.state);
@@ -246,7 +234,7 @@ export class RubberBandPCMSource implements PCMSource {
     rOffset: number,
     frames: number
   ): number {
-    // RubberBandPCMSource.swift :: read(into:_:frames:)
+
     if (this.disposed || frames <= 0) return 0;
     let done = 0;
     let spins = 0;
@@ -297,7 +285,7 @@ export class RubberBandPCMSource implements PCMSource {
   }
 
   private feedMore(): void {
-    // RubberBandPCMSource.swift :: feedMore(_:)
+
     let req = this.rb.rubberband_get_samples_required(this.state);
     if (req <= 0) req = 256;
     req = Math.min(req, this.maxIn);
@@ -311,7 +299,7 @@ export class RubberBandPCMSource implements PCMSource {
   }
 
   private fill(n: number, zeroLead: number): number {
-    // RubberBandPCMSource.swift :: fill(_:zeroLead:)
+
     let off = 0;
     if (zeroLead > 0) {
       const z = Math.min(zeroLead, n);
@@ -336,7 +324,7 @@ export class RubberBandPCMSource implements PCMSource {
   }
 
   private process(n: number, isFinal: boolean): void {
-    // RubberBandPCMSource.swift :: process(_:_:final:)
+
     this.rb.memWrite(this.inLPtr, this.jsInL.subarray(0, n));
     this.rb.memWrite(this.inRPtr, this.jsInR.subarray(0, n));
     this.rb.memWritePtr(this.inPtrs, this.inLPtr);

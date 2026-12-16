@@ -28,11 +28,11 @@ function makeSlide(startBeat: number, segOffsets: number[]): Note {
 describe('NoteIndex', () => {
   it('finds all taps and slides overlapping a beat window in ascending index order', () => {
     const notes: Note[] = [
-      makeTap(1),             // idx 0: [1, 1]
-      makeSlide(2, [3, 6]),   // idx 1: [2, 8]
-      makeTap(5),             // idx 2: [5, 5]
-      makeSlide(10, [-2, 1]), // idx 3: [8, 11] (backward seg)
-      makeTap(15),            // idx 4: [15, 15]
+      makeTap(1),
+      makeSlide(2, [3, 6]),
+      makeTap(5),
+      makeSlide(10, [-2, 1]),
+      makeTap(15),
     ];
     const index = new NoteIndex();
 
@@ -60,7 +60,6 @@ describe('NoteIndex', () => {
     expect(index.indices(0, 5, chartA)).toEqual([0, 1]);
     expect(index.positionOfID(chartA[1].id, chartA)).toBe(1);
 
-    // Same length (2), different array reference (simulates loadChartJSON with notesRevision=0)
     expect(index.indices(0, 5, chartB)).toEqual([]);
     expect(index.indices(45, 65, chartB)).toEqual([0, 1]);
     expect(index.positionOfID(chartA[1].id, chartB)).toBeUndefined();

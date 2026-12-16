@@ -40,9 +40,9 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
           x: 80,
           w: 40,
           segs: [
-            { beat: makeSlideBeat(2), x: 60 }, // forward to beat 3
-            { beat: makeSlideBeat(1), x: 20 }, // backward to beat 2 (future -> past!)
-            { beat: makeSlideBeat(3), x: 100 }, // forward to beat 4
+            { beat: makeSlideBeat(2), x: 60 },
+            { beat: makeSlideBeat(1), x: 20 },
+            { beat: makeSlideBeat(3), x: 100 },
           ],
         },
       ],
@@ -54,14 +54,14 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
     const buf = new FloatVertexBuffer(256);
     const holding = new Set<number>();
     const res = collectSlideGeometry(note, chart.pNow(500), 10, 1440, false, buf, holding);
-    // All 3 segments (forward, backward, forward) must be emitted!
+
     expect(res.emittedQuads).toBe(3);
     expect(buf.count).toBe(3 * 36);
     expect(res.headCap).not.toBeNull();
   });
 
   it('reproduces float32 cumulative-length quantization tremble & holding head cap on very long slide', () => {
-    // High-BPM / high-scroll long slide where cumulative length exceeds 2^23 float32 ULP steps
+
     const segs = [];
     for (let i = 1; i <= 20; i++) {
       segs.push({ beat: makeSlideBeat(10000 + i, 0, 16), x: (i % 2 === 0 ? 40 : -40) });
@@ -74,14 +74,14 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
       notes: [{ beat: makeSlideBeat(1), x: 128, w: 64, segs }],
     })!;
     const note = chart.notes[0];
-    note.state = 5; // holding
+    note.state = 5;
     const pMid = chart.pNow(note.startMs + 5_000_250);
     const buf = new FloatVertexBuffer(512);
     const holding = new Set<number>();
     const res = collectSlideGeometry(note, pMid, 10, 1440, false, buf, holding);
     expect(holding.has(note.index)).toBe(true);
     expect(res.headCap).not.toBeNull();
-    // Quantized float32 cutLen32 differs from float64 nowLen64, causing non-zero tremble offset on headCap.cy
+
     expect(Math.abs(res.headCap!.cy - SlidePlane.planeHeight)).toBeGreaterThan(0);
   });
 
@@ -144,13 +144,11 @@ describe('SlideGeometry & SlidePlane WebGL2 parity', () => {
     eng.fieldWidth = 255;
     eng.setAutoPlay(true);
 
-    // Manual touch before note should not register or judge
     eng.touchBegan(1, 64, 480, false);
     eng.follow(480);
     expect(eng.activeTouches).toBe(0);
     expect(chart.notes[0].judged).toBe(false);
 
-    // AutoPlay hits slide at 500ms; manual touch/release elsewhere must NOT break AutoPlay hold
     eng.update(500);
     expect(chart.notes[0].holding).toBe(true);
     eng.touchBegan(1, 200, 600, false);

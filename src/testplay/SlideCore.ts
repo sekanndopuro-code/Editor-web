@@ -1,8 +1,3 @@
-// Slide mode (mode 7) core game engine.
-// Ported from Sources/TestPlay/SlideCore.swift. Pure TypeScript, zero DOM dependencies.
-
-// MARK: - Numeric conversion (32-bit integer saturation rounding)
-
 function satInt32(v: number): number {
   if (Number.isNaN(v)) return 0;
   if (v >= 2147483647) return 2147483647;
@@ -10,19 +5,15 @@ function satInt32(v: number): number {
   return v | 0;
 }
 
-/** Truncate toward zero (int32 saturated) */
 export function slideTrunc(v: number): number {
   return satInt32(Math.trunc(v));
 }
 
-/** Round to nearest integer, ties away from zero (int32 saturated) */
 export function slideRoundAway(v: number): number {
   if (Number.isNaN(v)) return 0;
   const r = v >= 0 ? Math.floor(v + 0.5) : Math.ceil(v - 0.5);
   return satInt32(r);
 }
-
-// MARK: - Beat
 
 export interface SlideBeat {
   readonly m: number;
@@ -50,8 +41,6 @@ export function slideBeatLexLess(a: SlideBeat, b: SlideBeat): boolean {
   const flip = (a.d < 0) !== (b.d < 0);
   return flip ? lhs > rhs : lhs < rhs;
 }
-
-// MARK: - Raw chart
 
 export interface SlideRawTime {
   beat: SlideBeat;
@@ -86,17 +75,13 @@ export interface SlideRawChart {
   offsetMs: number;
 }
 
-// MARK: - Timing
-
 export interface SlideTimingRec {
   beat: SlideBeat;
   value: number;
   ms: number;
   delay: number;
-  rate: number; // 60000 / bpm (ms / beat)
+  rate: number;
 }
-
-// MARK: - Note
 
 export const FLAG_NORMAL = 0x1;
 export const FLAG_SIMUL = 0x100;
@@ -105,15 +90,14 @@ export const FLAG_SLIDE = 0x800;
 
 export class SlideNote {
   readonly flags: number;
-  readonly x: number; // 0..255
-  readonly w: number; // 0..255
+  readonly x: number;
+  readonly w: number;
   readonly startMs: number;
   readonly endMs: number;
   readonly segRel: number[];
   readonly segX: number[];
   private readonly prefixMaxSegRel: number[];
 
-  // Visuals (P space, filled by SlideChart)
   pStart = 0;
   pEnd = 0;
   segP: number[] = [];
@@ -124,15 +108,13 @@ export class SlideNote {
   hasDecor = false;
   cutP = -Infinity;
 
-  // Judge state
-  state = 0; // bit0 judged / bit2 holding / bit3 completed
+  state = 0;
   nextTick = 2147483647;
   slot = -1;
   skipped = false;
   hit = false;
   index = 0;
 
-  // Follow error ring buffer (last 20 samples)
   private readonly ring = new Float32Array(20);
   private ringHead = 0;
   private ringCount = 0;
@@ -256,8 +238,6 @@ export class SlideNote {
   }
 }
 
-// MARK: - Carrier & Chart
-
 export interface SlideCarrier {
   startMs: number;
   startPos: number;
@@ -280,7 +260,7 @@ export class SlideChart {
   }
 
   private constructor(raw: SlideRawChart) {
-    // Timing chain
+
     const parsed: { rec: SlideTimingRec; order: number }[] = [];
     let prevRate = 0;
     for (let i = 0; i < raw.times.length; i++) {
@@ -327,7 +307,6 @@ export class SlideChart {
       return r.ms + r.rate * (val - r.value);
     };
 
-    // Notes
     const pend: { raw: SlideRawNote; order: number }[] = [];
     for (let i = 0; i < raw.notes.length; i++) {
       const n = raw.notes[i];
@@ -377,7 +356,6 @@ export class SlideChart {
     this.notes = list;
     this.lengthMs = maxEnd;
 
-    // Base rate A (33.3% percentile weighted by duration)
     let a = recs[0].rate;
     if (list.length > 0) {
       const lo = list[0].startMs;
@@ -405,7 +383,6 @@ export class SlideChart {
     }
     this.baseRate = a;
 
-    // TimeCarrier list
     interface Fx {
       ms: number;
       scroll?: number;
@@ -482,7 +459,6 @@ export class SlideChart {
       .sort((x, y) => (x.c.startMs !== y.c.startMs ? x.c.startMs - y.c.startMs : x.idx - y.idx))
       .map((x) => x.c);
 
-    // Precompute P_start / P_end / segP
     const basePlaneScale = 1080.0 / 632.5;
     let nonMonoPStart = false;
     let prevPStart = -Infinity;
@@ -546,8 +522,6 @@ export class SlideChart {
     return Math.max(0, lo - 1);
   }
 }
-
-// MARK: - Score
 
 export const NO_CODE = 0x40000000;
 const LEVEL_PERCENT = [78, 85, 100, 110, 120] as const;
@@ -636,13 +610,11 @@ export class SlideScore {
   }
 }
 
-// MARK: - Judge Engine
-
 export type SlideJudgeKind = 'head' | 'tick' | 'releasePenalty' | 'wipe';
 
 export interface SlideJudgeEvent {
   kind: SlideJudgeKind;
-  grade: number; // head: 2 / 4 / 8 / 1
+  grade: number;
   early: boolean;
   note: SlideNote;
   x: number;

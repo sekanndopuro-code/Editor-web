@@ -1,4 +1,3 @@
-// BPMDetectModel.swift — Core model, beat-span rational parser, BPM calculator, and localStorage persistence.
 import { Beat } from './Beat';
 import { TimeMap } from './ChartModel';
 
@@ -31,11 +30,6 @@ export interface RationalBeat {
   d: number;
 }
 
-/**
- * Parser and exact rational addition helper for beat spans between two measurement markers.
- * Supports integers ("4"), decimals ("0.5", "1.25"), fractions ("1/2", "3/4", "1/3"),
- * mixed fractions ("1:1/2", "2:3/4"), and full-width Japanese digits/symbols.
- */
 export const BPMBeatSpan = {
   normalize(text: string): string {
     return text
@@ -63,7 +57,6 @@ export const BPMBeatSpan = {
     const s = this.normalize(text);
     if (!s) return null;
 
-    // 1) Mixed fraction "m:n/d"
     const colon = s.indexOf(':');
     if (colon >= 0) {
       const mPart = s.slice(0, colon).trim();
@@ -81,7 +74,6 @@ export const BPMBeatSpan = {
       return this.normalizePositive(m, n, d);
     }
 
-    // 2) Fraction "n/d"
     const slash = s.indexOf('/');
     if (slash >= 0) {
       const nPart = s.slice(0, slash).trim();
@@ -93,14 +85,12 @@ export const BPMBeatSpan = {
       return this.normalizePositive(0, n, d);
     }
 
-    // 3) Integer
     if (/^\d+$/.test(s)) {
       const intVal = Number.parseInt(s, 10);
       if (!Number.isSafeInteger(intVal) || intVal <= 0) return null;
       return { m: intVal, n: 0, d: 1 };
     }
 
-    // 4) Decimal ("0.5", "0.25", "1.5", etc.)
     if (!/^\d+\.\d+$/.test(s)) return null;
     const dbl = Number(s);
     if (!Number.isFinite(dbl) || dbl <= 0 || dbl >= 1_000_000) return null;
@@ -151,9 +141,6 @@ export const BPMBeatSpan = {
     return reduceBeat(Beat.ticks(ticks, 1024));
   },
 
-  /**
-   * Parses an anchor beat string (allows 0, integers like "32", mixed like "32:1/2", fractions like "1/2").
-   */
   parseAnchorBeat(text: string): Beat | null {
     const s = this.normalize(text);
     if (!s) return null;
@@ -199,13 +186,13 @@ export const BPMBeatSpan = {
 
 export interface BPMDetectMarker {
   id: string;
-  /** Chart time in ms (= sec * 1000). Same basis as audio playback, waveform, and SE. */
+
   timeMs: number;
-  /** Lane horizontal center (0..255). */
+
   x: number;
-  /** Marker visual width (1..255). */
+
   w: number;
-  /** Beat span string from the previous marker (e.g. "4", "1/2", "3/4", "1:1/4"). Unused on the first marker. */
+
   beatsFromPrev: string;
 }
 
@@ -226,7 +213,7 @@ export interface BPMDetectSegment {
   toMs: number;
   spanBeats: number;
   spanText: string;
-  /** Calculated BPM (`60_000 * spanBeats / (toMs - fromMs)`), or null if out of [10, 3000] / invalid. */
+
   bpm: number | null;
 }
 
@@ -353,10 +340,6 @@ export const BPMDetectCalculator = {
     return { ordered, beatsByID, segments };
   },
 
-  /**
-   * Returns a nearby clean rounded BPM candidate (nearest integer or 0.5 step)
-   * when raw BPM is close enough to be a human-alignment residual.
-   */
   roundedCandidate(bpm: number): { value: number; label: string } | null {
     if (!Number.isFinite(bpm) || bpm < 10 || bpm > 3000) return null;
     const nearestInt = Math.round(bpm);
@@ -431,7 +414,7 @@ export const BPMDetectPersistence = {
         anchor,
         markers,
         previewClick: Boolean(parsed.previewClick),
-        // Default OFF as requested by user
+
         snapFirstMarker: Boolean(parsed.snapFirstMarker),
       };
     } catch {

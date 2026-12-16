@@ -22,18 +22,12 @@ from typing import Callable, Dict, List, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-# ---------------------------------------------------------------------------
-# Color & vector helpers
-# ---------------------------------------------------------------------------
-
 RGB = Tuple[int, int, int]
 RGBA = Tuple[int, int, int, int]
 Pt = Tuple[float, float]
 
-
 def lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
-
 
 def lerp_rgba(c0: RGBA, c1: RGBA, t: float) -> RGBA:
     t = max(0.0, min(1.0, t))
@@ -43,7 +37,6 @@ def lerp_rgba(c0: RGBA, c1: RGBA, t: float) -> RGBA:
         int(round(lerp(c0[2], c1[2], t))),
         int(round(lerp(c0[3], c1[3], t))),
     )
-
 
 def draw_round_stroke(
     draw: ImageDraw.ImageDraw,
@@ -61,7 +54,6 @@ def draw_round_stroke(
         draw.line([(x0, y0), (x1, y1)], fill=color, width=w_int)
     for x, y in pts:
         draw.ellipse([x - r, y - r, x + r, y + r], fill=color)
-
 
 def make_color_glow(
     size: Tuple[int, int],
@@ -82,7 +74,6 @@ def make_color_glow(
     out.putalpha(mask)
     return out
 
-
 def arc_pts(
     cx: float,
     cy: float,
@@ -98,17 +89,10 @@ def arc_pts(
         out.append((cx + rx * math.cos(a), cy + ry * math.sin(a)))
     return out
 
-
-# ---------------------------------------------------------------------------
-# Pure geometric vector font (unit box [0..1] x [0..1])
-# ---------------------------------------------------------------------------
-
-
 def build_glyph_strokes() -> Dict[str, List[List[Pt]]]:
     """Geometric sans-serif strokes in normalized [0..1] x [0..1] glyph space."""
     g: Dict[str, List[List[Pt]]] = {}
 
-    # Digits
     g["0"] = [
         arc_pts(0.50, 0.30, 0.32, 0.27, 180, 360)
         + [(0.82, 0.70)]
@@ -153,7 +137,6 @@ def build_glyph_strokes() -> Dict[str, List[List[Pt]]]:
     g["."] = [arc_pts(0.50, 0.89, 0.07, 0.07, 0, 360, 12)]
     g["-"] = [[(0.20, 0.52), (0.80, 0.52)]]
 
-    # Uppercase letters for judgment / indicator words
     g["P"] = [
         [(0.18, 0.96), (0.18, 0.04), (0.56, 0.04)]
         + arc_pts(0.56, 0.28, 0.28, 0.24, -90, 90, 18)
@@ -212,9 +195,7 @@ def build_glyph_strokes() -> Dict[str, List[List[Pt]]]:
     ]
     return g
 
-
 GLYPHS = build_glyph_strokes()
-
 
 def draw_glyph(
     draw: ImageDraw.ImageDraw,
@@ -229,7 +210,6 @@ def draw_glyph(
     for path in GLYPHS[ch]:
         pts = [(x + px * w, y + py * h) for (px, py) in path]
         draw_round_stroke(draw, pts, stroke, color)
-
 
 def draw_word_gradient(
     size: Tuple[int, int],
@@ -300,13 +280,6 @@ def draw_word_gradient(
 
     return img.resize(size, Image.Resampling.LANCZOS)
 
-
-# ---------------------------------------------------------------------------
-# Individual skin sprite generators
-# ---------------------------------------------------------------------------
-
-
-
 def _load_inter_font(weight: str, px: int) -> ImageFont.FreeTypeFont:
     candidates = [
         f"/usr/share/fonts/opentype/inter/InterDisplay-{weight}.otf",
@@ -316,8 +289,7 @@ def _load_inter_font(weight: str, px: int) -> ImageFont.FreeTypeFont:
     for path in candidates:
         if Path(path).exists():
             return ImageFont.truetype(path, px)
-    return ImageFont.load_default()  # type: ignore[return-value]
-
+    return ImageFont.load_default()
 
 def render_clean_word(
     size: Tuple[int, int],
@@ -342,7 +314,6 @@ def render_clean_word(
     x = (sw - total_w) * 0.5
     y = (sh - text_h) * 0.5 - bbox[1]
 
-    # Subtle dark backing for legibility without heavy outline or glow
     shadow_col = (12, 12, 14, int(round(color[3] * 0.35)))
     cx = x
     for ch, adv in zip(text, advances):
@@ -352,9 +323,8 @@ def render_clean_word(
 
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_bar0() -> Image.Image:
-    # Minimal dark lane border with crisp emerald edge (zero blur)
+
     w, h = 62, 1080
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -370,9 +340,8 @@ def make_bar0() -> Image.Image:
         d.line([(46, y), (54, y)], fill=(255, 255, 255, 64), width=2)
     return img
 
-
 def make_judge() -> Image.Image:
-    # Sharp minimal judgment line (zero blur, zero gradient)
+
     w, h = 182, 46
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -381,10 +350,8 @@ def make_judge() -> Image.Image:
     d.line([(0, 26), (w - 1, 26)], fill=(16, 185, 129, 170), width=1)
     return img
 
-
 def make_note0_tap() -> Image.Image:
-    # 243x56, 3-slice stretch center [80..166] MUST be horizontally uniform
-    # Flat clean emerald bar with crisp white outline (zero blur, zero gradient)
+
     w, h, ss = 243, 56, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -412,10 +379,8 @@ def make_note0_tap() -> Image.Image:
         )
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_note1_wipe() -> Image.Image:
-    # 46x46, 3-slice center [21..25] MUST be horizontally uniform
-    # Fixed clear yellow wipe note (zero blur, zero gradient)
+
     w, h, ss = 46, 46, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -450,10 +415,8 @@ def make_note1_wipe() -> Image.Image:
     )
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_note3_slide_head() -> Image.Image:
-    # 205x56, 3-slice center [89..128] MUST be horizontally uniform
-    # Crisp flat white + emerald rim with ringed end caps (zero blur)
+
     w, h, ss = 205, 56, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -483,9 +446,8 @@ def make_note3_slide_head() -> Image.Image:
         )
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_hp0() -> Image.Image:
-    # 538x54 frame. hp1 sits at x=[51..520], y=[13..41].
+
     w, h, ss = 538, 54, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -506,9 +468,8 @@ def make_hp0() -> Image.Image:
     d.ellipse([21.5 * ss, 22.5 * ss, 30.5 * ss, 31.5 * ss], fill=(255, 255, 255, 255))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_hp1() -> Image.Image:
-    # Flat solid emerald HP bar (zero gradient)
+
     w, h, ss = 469, 28, 4
     sw, sh = w * ss, h * ss
     img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -519,7 +480,6 @@ def make_hp1() -> Image.Image:
         fill=(52, 211, 153, 255),
     )
     return img.resize((w, h), Image.Resampling.LANCZOS)
-
 
 def make_pause() -> Image.Image:
     w, h, ss = 120, 100, 4
@@ -537,7 +497,6 @@ def make_pause() -> Image.Image:
     d.rounded_rectangle([66 * ss, 31 * ss, 76 * ss, 69 * ss], radius=3 * ss, fill=(255, 255, 255, 250))
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_num(idx: int) -> Image.Image:
     chars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "%", ".", "-"]
     return render_clean_word(
@@ -549,7 +508,6 @@ def make_num(idx: int) -> Image.Image:
         tracking=0.0,
     )
 
-
 def make_combo(idx: int) -> Image.Image:
     return render_clean_word(
         (136, 159),
@@ -560,9 +518,8 @@ def make_combo(idx: int) -> Image.Image:
         tracking=0.0,
     )
 
-
 def make_light_pulse(frame_idx: int) -> Image.Image:
-    # light0..15 (400x400): pure 2D 1:1 Rizline-style crisp rings + clean dots (zero blur)
+
     w, h, ss = 400, 400, 3
     sw, sh = w * ss, h * ss
     cx, cy = sw * 0.5, sh * 0.5
@@ -581,7 +538,6 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
     if alpha <= 0.01:
         return img.resize((w, h), Image.Resampling.LANCZOS)
 
-    # 1) Primary crisp emerald ring
     r_main = lerp(34.0, 152.0, ease) * ss
     w_main = max(2, int(round(lerp(13.0, 2.8, ease) * ss)))
     a_main = int(round(230 * alpha))
@@ -591,7 +547,6 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
         width=w_main,
     )
 
-    # 2) Secondary ultra-thin crisp white ring
     r_thin = lerp(24.0, 178.0, ease_thin) * ss
     w_thin = max(1, int(round(lerp(2.8, 1.3, ease_thin) * ss)))
     a_thin = int(round(180 * alpha))
@@ -601,7 +556,6 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
         width=w_thin,
     )
 
-    # 3) Clean geometric dots expanding in 2D space
     dot_specs = [
         (0.40, 1.02, 10.5, (52, 211, 153)),
         (1.62, 0.92, 7.5, (255, 255, 255)),
@@ -621,11 +575,9 @@ def make_light_pulse(frame_idx: int) -> Image.Image:
 
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
-
 def make_light2_flare(frame_idx: int) -> Image.Image:
-    # Unused 3D plane flare kept minimal transparent so hit FX stay pure 2D 1:1
-    return Image.new("RGBA", (8, 8), (0, 0, 0, 0))
 
+    return Image.new("RGBA", (8, 8), (0, 0, 0, 0))
 
 def make_app_icon_1024() -> Image.Image:
     w, h = 1024, 1024
@@ -668,12 +620,6 @@ def make_app_icon_1024() -> Image.Image:
 
     return img.convert("RGB")
 
-
-# ---------------------------------------------------------------------------
-# Synthesized 16-bit PCM WAV hitsounds
-# ---------------------------------------------------------------------------
-
-
 def write_wav_16(path: Path, left: List[float], right: List[float] | None, sample_rate: int = 44100) -> None:
     peak = max((abs(x) for x in left), default=1e-6)
     if right is not None:
@@ -697,11 +643,9 @@ def write_wav_16(path: Path, left: List[float], right: List[float] | None, sampl
         wf.setframerate(sample_rate)
         wf.writeframes(bytes(frames))
 
-
 def synth_hitsounds() -> Dict[str, Tuple[List[float], List[float] | None]]:
     sr = 44100
 
-    # 1. click (mono, ~65ms)
     n_click = int(sr * 0.065)
     click_l: List[float] = []
     for i in range(n_click):
@@ -718,7 +662,6 @@ def synth_hitsounds() -> Dict[str, Tuple[List[float], List[float] | None]]:
         )
         click_l.append(sig * attack * fade)
 
-    # 2. tick (stereo, ~75ms)
     n_tick = int(sr * 0.075)
     tick_l: List[float] = []
     tick_r: List[float] = []
@@ -741,7 +684,6 @@ def synth_hitsounds() -> Dict[str, Tuple[List[float], List[float] | None]]:
         tick_l.append(base_l * attack * fade)
         tick_r.append(base_r * attack * fade)
 
-    # 3. wood (stereo, ~90ms)
     n_wood = int(sr * 0.090)
     wood_l: List[float] = []
     wood_r: List[float] = []
@@ -764,7 +706,6 @@ def synth_hitsounds() -> Dict[str, Tuple[List[float], List[float] | None]]:
         wood_l.append(s_l * attack * fade)
         wood_r.append(s_r * attack * fade)
 
-    # 4. soft (mono, ~105ms)
     n_soft = int(sr * 0.105)
     soft_l: List[float] = []
     for i in range(n_soft):
@@ -785,12 +726,6 @@ def synth_hitsounds() -> Dict[str, Tuple[List[float], List[float] | None]]:
         "wood": (wood_l, wood_r),
         "soft": (soft_l, None),
     }
-
-
-# ---------------------------------------------------------------------------
-# Sprite generation & atlas packing
-# ---------------------------------------------------------------------------
-
 
 def build_all_skins() -> Dict[str, Image.Image]:
     skins: Dict[str, Image.Image] = {}
@@ -865,7 +800,6 @@ def build_all_skins() -> Dict[str, Image.Image]:
 
     return skins
 
-
 def pack_atlas(skins: Dict[str, Image.Image], max_width: int = 2048, pad: int = 2) -> Tuple[Image.Image, dict]:
     items = sorted(skins.items(), key=lambda kv: (-kv[1].height, -kv[1].width, kv[0]))
     x = pad
@@ -894,7 +828,6 @@ def pack_atlas(skins: Dict[str, Image.Image], max_width: int = 2048, pad: int = 
     frames = {k: [v[0], v[1], v[2], v[3]] for k, v in sorted(placements.items())}
     meta = {"width": atlas_w, "height": atlas_h, "frames": frames}
     return atlas, meta
-
 
 def main() -> None:
     repo_root = Path(__file__).resolve().parent.parent
@@ -940,7 +873,6 @@ def main() -> None:
             f"[Web] Generated {len(skins)}-sprite atlas ({atlas_img.size[0]}x{atlas_img.size[1]}) "
             f"and {len(sounds)} sounds in {repo_root}"
         )
-
 
 if __name__ == "__main__":
     main()

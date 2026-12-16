@@ -1,6 +1,3 @@
-// BPMDetectOverlay.tsx — Responsive floating HUD for BPM Detection Mode
-// Includes: ms display + direct edit + ±1/±5ms nudge, Anchor Beat edit, 1st-marker auto-snap toggle (default OFF),
-// beat-span quick presets + custom input, calculated BPM + rounding helper, preview click toggle, commit 1 / commit all.
 import React, { useEffect, useState } from 'react';
 import { BPMDetectCalculator } from '../core/BPMDetectModel';
 import { SwiftColors } from '../state/EditorConstants';
@@ -32,7 +29,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
     });
   }, [state]);
 
-  // Compensate for DesignCanvas downscaling on phones while keeping the HUD sleek in 2 horizontal rows.
   const compact = state.compactLayout;
   const baseK = compact ? Math.min(1.75, Math.max(1.35, 0.78 / Math.max(0.38, designScale))) : 1;
   const k = baseK * 1.1;
@@ -52,12 +48,10 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
   const rawBpm = activeSeg?.bpm ?? null;
   const roundedCand = rawBpm !== null ? BPMDetectCalculator.roundedCandidate(rawBpm) : null;
 
-  // Reset rounded toggle when switching segments or when no rounding candidate applies
   useEffect(() => {
     if (!roundedCand) setUseRounded(false);
   }, [activeSeg?.id, roundedCand?.value]);
 
-  // Keep open popover inputs synchronized when markers/selection/anchor change externally (nudge, Undo, tap, etc.)
   useEffect(() => {
     if (popover === 'span') {
       if (activeSeg) {
@@ -188,7 +182,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
         pointerEvents: 'none',
       }}
     >
-      {/* Main responsive floating HUD */}
+
       <div
         onPointerDown={stopProp}
         onPointerUp={stopProp}
@@ -209,7 +203,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
           boxSizing: 'border-box',
         }}
       >
-        {/* Row 1: ms + nudge + Beat (anchor edit) + 1st-marker snap toggle */}
+
         <div
           style={{
             display: 'flex',
@@ -218,7 +212,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             gap: sz(6),
           }}
         >
-          {/* Time (ms) clickable for direct input */}
+
           <button
             type="button"
             onClick={openMsPopover}
@@ -234,7 +228,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             {Math.max(0, displayMs).toFixed(1)} ms
           </button>
 
-          {/* ±1ms / ±5ms nudge buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: sz(3.5) }}>
             {([-5, -1, 1, 5] as const).map((delta) => (
               <button
@@ -258,7 +251,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
 
           <div style={{ width: 1, height: sz(18), background: 'rgba(255,255,255,0.22)' }} />
 
-          {/* Beat (clickable to edit 1st marker Anchor Beat) */}
           <button
             type="button"
             onClick={openAnchorPopover}
@@ -275,7 +267,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             Beat {displayBeatLabel}
           </button>
 
-          {/* 1st marker auto-snap toggle (default OFF) */}
           <button
             type="button"
             onClick={() => state.toggleBPMDetectSnapFirstMarker()}
@@ -298,7 +289,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
           </button>
         </div>
 
-        {/* Row 2: Beat span + Calculated BPM (+ round helper) + Preview Click + Commit */}
         <div
           style={{
             display: 'flex',
@@ -307,7 +297,7 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             gap: sz(6),
           }}
         >
-          {/* Beat Span selector */}
+
           <button
             type="button"
             onClick={openSpanPopover}
@@ -339,7 +329,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             </span>
           </button>
 
-          {/* Calculated BPM readout */}
           <div style={{ display: 'flex', alignItems: 'center', gap: sz(5) }}>
             <span style={{ fontSize: sz(10), color: 'rgba(255,255,255,0.70)' }}>BPM</span>
             <span
@@ -374,7 +363,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
 
           <div style={{ width: 1, height: sz(18), background: 'rgba(255,255,255,0.22)' }} />
 
-          {/* Preview Click / Grid toggle */}
           <button
             type="button"
             onClick={() => state.toggleBPMDetectPreviewClick()}
@@ -400,7 +388,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             仮クリック {state.bpmDetect.previewClick ? 'ON' : 'OFF'}
           </button>
 
-          {/* Commit active segment */}
           <button
             type="button"
             disabled={rawBpm === null}
@@ -426,7 +413,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
             確定
           </button>
 
-          {/* Commit all valid segments */}
           {validSegmentCount >= 2 && (
             <button
               type="button"
@@ -454,7 +440,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
         </div>
       </div>
 
-      {/* Inline Popover: Beat Span Presets + Custom Input */}
       {popover === 'span' && activeSeg && (
         <div
           onPointerDown={stopProp}
@@ -549,7 +534,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
         </div>
       )}
 
-      {/* Inline Popover: Direct ms input */}
       {popover === 'ms' && focused && (
         <form
           onPointerDown={stopProp}
@@ -613,7 +597,6 @@ export const BPMDetectOverlay: React.FC<{ state: EditorState; designScale?: numb
         </form>
       )}
 
-      {/* Inline Popover: Anchor Beat input */}
       {popover === 'anchor' && (
         <form
           onPointerDown={stopProp}

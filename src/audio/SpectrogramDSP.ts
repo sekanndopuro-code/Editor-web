@@ -1,7 +1,3 @@
-// Pure TypeScript spectrogram DSP (standard 1024-pt, melody 4096/2048 HPSS + AGC, 2D edge 512-pt Mel)
-// with M/S channel separation, flutter suppression, S-curve contrast, and RGBA LUT rendering.
-// Ported from Sources/Audio/AudioVisualDSP.swift.
-
 export type SpectrogramMode = 'standard' | 'melody' | 'edge2D';
 export type SpectrogramChannel = 'mid' | 'center' | 'side';
 
@@ -22,7 +18,7 @@ export interface SpectrogramRGTile {
   t1: number;
   width: number;
   rows: number;
-  rg: Uint8Array; // width * rows * 2 bytes (R = base, G = mode emphasis)
+  rg: Uint8Array;
 }
 
 export interface SpectrogramRGResult {
@@ -85,7 +81,6 @@ export function spectrogramOptionsLabel(opts: SpectrogramOptions): string {
   return parts.length === 0 ? 'スペクトログラム' : `スペクトログラム (${parts.join('・')})`;
 }
 
-/** 0..1 の値に 0 と 1 を固定したまま S 字コントラストカーブを適用 (AudioVisualDSP.swift :: applyContrast) */
 export function applyContrast(v: number, contrast: number): number {
   const x = v < 0 ? 0 : v > 1 ? 1 : v;
   if (x <= 0 || x >= 1) return x;
@@ -97,8 +92,6 @@ export function applyContrast(v: number, contrast: number): number {
   return 1.0 - 0.5 * Math.pow(2.0 * (1.0 - x), c);
 }
 
-// 256-entry straight-alpha RGBA color LUT (黒 → 濃い藍 → 赤 → だいだい → 金色)
-// Canvas 2D ImageData expects unpremultiplied (straight) RGBA.
 const COLOR_LUT: Uint8Array = (() => {
   const stops: readonly [number, number, number, number, number][] = [
     [0.0, 0, 0, 0, 0],
@@ -132,10 +125,6 @@ const COLOR_LUT: Uint8Array = (() => {
   return lut;
 })();
 
-/**
- * Convert an RG8 tile into straight-alpha RGBA8 pixels using mode/strength/threshold/contrast + COLOR_LUT.
- * Fast linear pass (~2–5 ms per tile) without re-running FFT.
- */
 export function renderRGToRGBA(
   rg: Uint8Array,
   mode: SpectrogramMode,
@@ -146,7 +135,6 @@ export function renderRGToRGBA(
   const rgba = outRgba && outRgba.length === pixelCount * 4 ? outRgba : new Uint8ClampedArray(pixelCount * 4);
   const contrast = params.contrast < 0.1 ? 0.1 : params.contrast;
 
-  // Build 256-entry post-curve LUT (val 0..255 -> RGBA index 0..255)
   const curveLut = new Uint8Array(256);
   const th = mode === 'standard' ? 0 : Math.min(Math.max(params.threshold, 0), 0.92);
   const invDenom = 1.0 / Math.max(1.0 - th, 1e-4);
@@ -185,8 +173,6 @@ export function renderRGToRGBA(
 
   return rgba;
 }
-
-// MARK: - Radix-2 FFT tables & reusable scratch
 
 interface FFTPlan {
   readonly n: number;
@@ -461,14 +447,12 @@ function medianHorizontal(
 
 const TILE_ROWS = 512;
 const SPEC_WIDTH = 256;
-const MELODY_WIDTH = 288; // C1..C7 (72 semitones * 4)
+const MELODY_WIDTH = 288;
 const MELODY_MIDI_MIN = 24.0;
 const MELODY_BINS_PER_SEMITONE = 4;
 const EDGE_WIDTH = 256;
 const EDGE_MIN_FREQ = 35.0;
 const EDGE_MAX_FREQ = 16000.0;
-
-// MARK: - Mode 1: Standard (1024-pt linear 256px)
 
 function computeStandardRowDb(
   plan1024: FFTPlan,
@@ -602,8 +586,6 @@ export function computeStandardSpectrogramRG(
   return { options, duration, width, rowsPerSec, tiles };
 }
 
-// MARK: - Mode 2: Melody (4096/2048 multi-res log C1..C7 + HPSS + onset G + local AGC)
-
 function computeMelodyLogRow(
   planLow: FFTPlan,
   planHigh: FFTPlan,
@@ -674,7 +656,6 @@ export function computeMelodySpectrogramRG(
     highMix[b] = t < 0 ? 0 : t > 1 ? 1 : t;
   }
 
-  // Pass 1: global reference level
   const histBins = 256;
   const dbMin = -120;
   const dbMax = 12;
@@ -714,7 +695,6 @@ export function computeMelodySpectrogramRG(
   const p998Db = histogramPercentile(globalDbHist, sampledRowCount * width, 0.9985, dbMin, dbMax, -12);
   const globalRefMaxDb = Math.max(-28, Math.min(6, p998Db + 1.5));
 
-  // Pass 2: HPSS + harmonic onset + local AGC per tile
   const tileCount = Math.ceil(totalRows / TILE_ROWS);
   const tiles: SpectrogramRGTile[] = [];
   const timeHalf = suppressFlutter ? 6 : 3;
@@ -831,8 +811,6 @@ export function computeMelodySpectrogramRG(
   return { options, duration, width, rowsPerSec, tiles };
 }
 
-// MARK: - Mode 3: 2D Edge (512-pt high-rate Mel + decay removal + 2D attack sharpening)
-
 function computeEdgeMelRow(
   plan512: FFTPlan,
   left: Float32Array,
@@ -902,7 +880,6 @@ export function computeEdge2DSpectrogramRG(
     melBinPos[x] = Math.max(1.0, hz * binScale);
   }
 
-  // Pass 1: sampled block histograms
   const histBins = 256;
   const dbMin = -120;
   const dbMax = 12;
@@ -996,7 +973,6 @@ export function computeEdge2DSpectrogramRG(
   const refMaxEdge = Math.max(8.0, Math.min(60.0, p995Edge * 1.05));
   const invEdgeRange = 1.0 / refMaxEdge;
 
-  // Pass 2: tile generation
   const tileCount = Math.ceil(totalRows / TILE_ROWS);
   const tiles: SpectrogramRGTile[] = [];
   const tileWarmup = suppressFlutter ? 16 : 8;

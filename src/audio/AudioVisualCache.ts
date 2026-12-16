@@ -1,7 +1,3 @@
-// Manages precomputed waveform mipmaps and composite-key LRU cached spectrogram tiles (RG8 -> lazy Canvas2D tiles).
-// Ported from Sources/Audio/AudioVisuals.swift with resilient Web Worker recovery, watchdogs,
-// zero-copy chunked waveform computation, idle worker PCM reclamation, windowed tile eviction,
-// and main-thread spectrogram fallback.
 import type { SongPCM } from './AudioEngine';
 import {
   computeSpectrogramRG,
@@ -77,13 +73,13 @@ function closeTileImage(tile: SpectrogramTile): void {
     try {
       img.close();
     } catch {
-      // Ignore already-closed bitmap
+
     }
   } else if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
     img.width = 0;
     img.height = 0;
   } else if (img && typeof img === 'object' && 'width' in img && 'height' in img) {
-    // Support lightweight canvas mocks in unit tests
+
     (img as { width: number; height: number }).width = 0;
     (img as { width: number; height: number }).height = 0;
   }
@@ -105,7 +101,6 @@ function renderTileCanvasSync(
   const rgba = renderRGToRGBA(tile.rg, mode, params);
   const imgData = new ImageData(rgba as ImageDataArray, tile.width, tile.height);
 
-  // Reuse an existing offscreen canvas on recolor to avoid DOM/surface churn during slider drags
   let canvas: HTMLCanvasElement | null = null;
   if (
     tile.image &&
@@ -197,11 +192,6 @@ export class AudioVisualCache {
     return this.spectrograms.size;
   }
 
-  /**
-   * Synchronously returns a ready-to-draw tile canvas for `tileIndex`, lazily materializing
-   * it from compact RG8 data on demand and evicting least-recently-used distant tiles so
-   * GPU/canvas backing memory remains bounded even on 8–10+ minute songs on iPhone Safari.
-   */
   getTileImage(
     spec: SpectrogramData,
     tileIndex: number,
@@ -256,8 +246,6 @@ export class AudioVisualCache {
     const expectedSongId = this.songId;
     const song = this.song;
 
-    // Run zero-copy chunked waveform computation asynchronously so it never copies 50MB PCM,
-    // never blocks behind spectrogram FFTs, and never fails from iPad Safari Worker kills.
     setTimeout(() => {
       if (this.songId !== expectedSongId || this.waveformSeq !== seq) return;
       void computeWaveformMipmapAsync(
@@ -315,14 +303,11 @@ export class AudioVisualCache {
       return;
     }
 
-    // Already computing this exact key?
     if (this.inFlightSpecKey === key) {
       this.pendingSpecOptions = null;
       return;
     }
 
-    // If another spectrogram job is currently running, coalesce rapid option changes
-    // so only the latest requested option runs next.
     if (this.inFlightSpecJobId !== null || this.fallbackRunning) {
       this.pendingSpecOptions = { ...options };
       return;
@@ -393,7 +378,6 @@ export class AudioVisualCache {
     this.accessOrder = [];
   }
 
-  /** Release tile canvases of non-active cached entries while keeping compact RG8 data in RAM */
   private releaseInactiveTileImages(activeKey: string): void {
     for (const [k, entry] of this.spectrograms.entries()) {
       if (k === activeKey) continue;
@@ -499,8 +483,6 @@ export class AudioVisualCache {
       return;
     }
 
-    // Worker repeatedly failed (e.g. iPhone/iPad Safari memory pressure or stale SW chunk after deploy):
-    // fall back to zero-copy main-thread computation so the spectrogram still loads reliably.
     this.workerDisabled = true;
     this.runMainThreadSpectrogramFallback(failedOptions);
   }
@@ -592,8 +574,6 @@ export class AudioVisualCache {
     const old = this.spectrograms.get(key);
     if (old) closeSpectrogramData(old);
 
-    // Store compact RG8 tiles with image: null; individual tiles are materialized lazily
-    // on demand via getTileImage() so long songs never spike GPU memory on load.
     this.spectrograms.set(key, {
       options: { ...options },
       duration,
@@ -632,7 +612,7 @@ export class AudioVisualCache {
       try {
         this.worker.terminate();
       } catch {
-        // Ignore terminate errors
+
       }
       this.worker = null;
     }
@@ -733,14 +713,11 @@ export class AudioVisualCache {
         return;
       }
 
-      // If user already switched to a newer option, keep the worker warm and run pending right away
       if (this.pendingSpecOptions !== null) {
         this.maybeDispatchPending();
         return;
       }
 
-      // Terminate the idle worker immediately so the duplicated PCM buffer (e.g. ~187MB for an
-      // 8–9 min song) and FFT scratch buffers are reclaimed by iOS Safari right away.
       this.resetWorker();
 
       const tiles: SpectrogramTile[] = msg.tiles.map((t: SpectrogramRGTileTransfer) => ({

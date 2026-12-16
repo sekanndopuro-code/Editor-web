@@ -1,5 +1,3 @@
-// EditorState.swift + EditorState+FX.swift + EditorState+Tools.swift + EditorState+Meta.swift + EditorState+Plugins.swift (orderTap)
-
 import { Beat, gcdInt, normalizeNumberInput } from '../core/Beat';
 import {
   BPMBeatSpan,
@@ -73,19 +71,19 @@ import {
 } from './ChartReviewTools';
 
 export type EditTool =
-  | 'unselected' // EditorState.swift :: EditTool.unselected
-  | 'note' // EditorState.swift :: EditTool.note
-  | 'wipe' // EditorState.swift :: EditTool.wipe
-  | 'slide' // EditorState.swift :: EditTool.slide
-  | 'remove' // EditorState.swift :: EditTool.remove
-  | 'lasso' // EditorState.swift :: EditTool.lasso
-  | 'order' // EditorState.swift :: EditTool.order
-  | 'plugin' // EditorState.swift :: EditTool.plugin
-  | 'selectRange' // EditorState.swift :: EditTool.selectRange
-  | 'slideModify' // EditorState.swift :: EditTool.slideModify
-  | 'addSegment'; // EditorState.swift :: EditTool.addSegment
+  | 'unselected'
+  | 'note'
+  | 'wipe'
+  | 'slide'
+  | 'remove'
+  | 'lasso'
+  | 'order'
+  | 'plugin'
+  | 'selectRange'
+  | 'slideModify'
+  | 'addSegment';
 
-export type LanePhase = 'began' | 'changed' | 'ended'; // EditorState.swift :: LanePhase
+export type LanePhase = 'began' | 'changed' | 'ended';
 
 export type LaneDragMode =
   | 'idle'
@@ -95,18 +93,18 @@ export type LaneDragMode =
   | 'moving'
   | 'legacy'
   | 'segDrag'
-  | 'lasso'; // EditorState.swift :: LaneDragMode
+  | 'lasso';
 
-export type EditPopup = 'none' | 'speed' | 'divide' | 'more' | 'review'; // EditorState.swift :: EditPopup (+ review menu)
+export type EditPopup = 'none' | 'speed' | 'divide' | 'more' | 'review';
 
-export type SidePanel = 'bpm' | 'effect' | 'information' | 'setting'; // EditorState.swift :: SidePanel
+export type SidePanel = 'bpm' | 'effect' | 'information' | 'setting';
 
 export interface SlideDraft {
   beat: Beat;
   x: number;
   w: number;
   noteID: NoteID;
-} // EditorState.swift :: SlideDraft
+}
 
 export interface Ghost {
   tool: EditTool;
@@ -115,7 +113,7 @@ export interface Ghost {
   w: number;
   endBeat?: Beat;
   endX?: number;
-} // EditorState.swift :: Ghost
+}
 
 export interface Point2D {
   x: number;
@@ -132,13 +130,13 @@ export class FXWarp {
   constructor(map: EffectMap, time: TimeMap, nowSec: number) {
     this.map = map;
     this.time = time;
-    this.spbRef = Math.max(1e-6, time.firstSecPerBeat); // EditorState.swift :: FXWarp.init
+    this.spbRef = Math.max(1e-6, time.firstSecPerBeat);
     this.nowSec = nowSec;
-    this.pNow = map.p(nowSec); // EditorState.swift :: FXWarp.init
+    this.pNow = map.p(nowSec);
   }
 
   pSec(b: number): number {
-    return this.map.p(this.time.secAtBeat(b)); // EditorState.swift :: FXWarp.pSec(ofBeat:)
+    return this.map.p(this.time.secAtBeat(b));
   }
 }
 
@@ -148,7 +146,7 @@ export class LaneGeo {
   viewBeat: number;
   ppb: number;
   fx: FXWarp | null;
-  /** ノーツ (タップ / ワイプ) の縦幅の倍率 (1.0 = 従来の大きさ) */
+
   noteScale: number;
   bpmDetectMode: boolean;
 
@@ -171,38 +169,38 @@ export class LaneGeo {
   }
 
   get trackL(): number {
-    return 25.2; // EditorState.swift :: LaneGeo.trackL
+    return 25.2;
   }
 
   get trackW(): number {
-    return Math.max(10, this.W - 35.4); // EditorState.swift :: LaneGeo.trackW
+    return Math.max(10, this.W - 35.4);
   }
 
   get playY(): number {
-    return this.H * 0.9134; // EditorState.swift :: LaneGeo.playY
+    return this.H * 0.9134;
   }
 
   px(x: number): number {
-    return this.trackL + (x / 255.0) * this.trackW; // EditorState.swift :: LaneGeo.px(_:)
+    return this.trackL + (x / 255.0) * this.trackW;
   }
 
   xOf(p: number): number {
-    return ((p - this.trackL) / this.trackW) * 255.0; // EditorState.swift :: LaneGeo.xOf(_:)
+    return ((p - this.trackL) / this.trackW) * 255.0;
   }
 
   py(b: number): number {
     if (this.fx) {
-      return this.playY - (this.fx.pSec(b) - this.fx.pNow) * this.fxPxPerSec(this.fx); // EditorState.swift :: LaneGeo.py(_:)
+      return this.playY - (this.fx.pSec(b) - this.fx.pNow) * this.fxPxPerSec(this.fx);
     }
-    return this.playY - (b - this.viewBeat) * this.ppb; // EditorState.swift :: LaneGeo.py(_:)
+    return this.playY - (b - this.viewBeat) * this.ppb;
   }
 
   beatOf(y: number): number {
-    return this.viewBeat + (this.playY - y) / this.ppb; // EditorState.swift :: LaneGeo.beatOf(_:)
+    return this.viewBeat + (this.playY - y) / this.ppb;
   }
 
   fxPxPerSec(f: FXWarp): number {
-    return this.ppb / f.spbRef; // EditorState.swift :: LaneGeo.fxPxPerSec(_:)
+    return this.ppb / f.spbRef;
   }
 }
 
@@ -212,16 +210,16 @@ interface Snapshot {
   effects: EffectPoint[];
   selectedIDs: Set<NoteID>;
   orderIDs: NoteID[];
-} // EditorState.swift :: EditorState.Snapshot
+}
 
-const BAR_LIFT = 8; // Renderers.swift :: LaneRenderer.barLift
+const BAR_LIFT = 8;
 
 function hypot(dx: number, dy: number): number {
   return Math.hypot(dx, dy);
 }
 
 function pointInPolygon(p: Point2D, poly: Point2D[]): boolean {
-  // EditorState+Tools.swift :: pointInPolygon(_:_:)
+
   let inside = false;
   let j = poly.length - 1;
   for (let i = 0; i < poly.length; i++) {
@@ -237,7 +235,7 @@ function pointInPolygon(p: Point2D, poly: Point2D[]): boolean {
 }
 
 function windingContains(p: Point2D, poly: Point2D[]): boolean {
-  // EditorState+Tools.swift :: windingContains(_:_:)
+
   let wn = 0;
   let j = poly.length - 1;
   for (let i = 0; i < poly.length; i++) {
@@ -255,52 +253,49 @@ function windingContains(p: Point2D, poly: Point2D[]): boolean {
 }
 
 export class EditorState {
-  static readonly speeds: readonly number[] = [1.0, 0.75, 0.5, 0.25, 0.1]; // EditorState.swift :: EditorState.speeds
-  static readonly divides: readonly number[] = [2, 3, 4, 6, 8, 12, 16, 24, 32]; // EditorState.swift :: EditorState.divides
-  static readonly speedMin = 0.1; // EditorState.swift :: EditorState.speedRange.lowerBound
-  static readonly speedMax = 1.0; // EditorState.swift :: EditorState.speedRange.upperBound
-  static readonly divideMin = 2; // EditorState.swift :: EditorState.divideRange.lowerBound
-  static readonly divideMax = 1024; // EditorState.swift :: EditorState.divideRange.upperBound
-  static readonly zoomCount = 17; // EditorState.swift :: EditorState.zoomCount
-  static readonly playLead = 0.05; // EditorState.swift :: EditorState.playLead
-  // Web版: 描画が一瞬詰まってもノーツSEの予約が間に合うよう、先読みを 0.25 → 0.5 秒に延長 (停止時は cancelScheduled で破棄される)
-  static readonly keyLookahead = 0.5; // EditorState.swift :: EditorState.keyLookahead (0.25)
+  static readonly speeds: readonly number[] = [1.0, 0.75, 0.5, 0.25, 0.1];
+  static readonly divides: readonly number[] = [2, 3, 4, 6, 8, 12, 16, 24, 32];
+  static readonly speedMin = 0.1;
+  static readonly speedMax = 1.0;
+  static readonly divideMin = 2;
+  static readonly divideMax = 1024;
+  static readonly zoomCount = 17;
+  static readonly playLead = 0.05;
+
+  static readonly keyLookahead = 0.5;
 
   chart: ChartData;
   timeMap: TimeMap;
   mcName: string;
   song: SongPCM | null;
 
-  // Background & file info (EditorState.swift)
   bgUrl: string | null = null;
   bgData: Uint8Array | null = null;
   bgFileName = '';
   oggData: Uint8Array | null = null;
   oggFileName = '';
   private ownedBgUrl: string | null = null;
-  private _bgDim = 0.7; // EditorState.swift :: EditorState.bgDim
-  private _musicVolume = 1.0; // EditorState.swift :: EditorState.musicVolume
-  private _noteVolume = 0.8; // EditorState.swift :: EditorState.noteVolume
-  private _noteSound: NoteSoundId = DEFAULT_NOTE_SOUND; // ノーツサウンドの種類 (hitsound の4種類から選択)
-  private _noteHeightScale: number = NoteHeightConstants.min; // ノーツの縦幅 (100% 〜 240%)
+  private _bgDim = 0.7;
+  private _musicVolume = 1.0;
+  private _noteVolume = 0.8;
+  private _noteSound: NoteSoundId = DEFAULT_NOTE_SOUND;
+  private _noteHeightScale: number = NoteHeightConstants.min;
 
-  // View & Control State
-  private _viewBeat = 0; // EditorState.swift :: EditorState.viewBeat
-  isPlaying = false; // EditorState.swift :: EditorState.isPlaying
-  zoomLevel = 8; // EditorState.swift :: EditorState.zoomLevel
-  fxMode = false; // EditorState.swift :: EditorState.fxMode
-  compactLayout = false; // EditorState.swift :: EditorState.compactLayout
+  private _viewBeat = 0;
+  isPlaying = false;
+  zoomLevel = 8;
+  fxMode = false;
+  compactLayout = false;
 
-  /** タップとドラッグを切り替える移動閾値 (design px)。スマホ縮小時は指ブレ吸収のため広げる */
   get tapDragThreshold(): number {
     return this.compactLayout ? 18 : 10;
   }
-  snapDen = 4; // EditorState.swift :: EditorState.snapDen
-  playSpeed = 1.0; // EditorState.swift :: EditorState.playSpeed
+  snapDen = 4;
+  playSpeed = 1.0;
   readonly bpmDetect = new BPMDetectState();
   get bpmDetectMode(): boolean { return this.bpmDetect.active; }
-  editing = false; // EditorState.swift :: EditorState.editing
-  private _tool: EditTool = 'unselected'; // EditorState.swift :: EditorState.tool
+  editing = false;
+  private _tool: EditTool = 'unselected';
 
   slideDraft: SlideDraft | null = null;
   selectedIDs = new Set<NoteID>();
@@ -308,62 +303,61 @@ export class EditorState {
   modifySlideID: NoteID | null = null;
   modifySegIndex: number | null = null;
   popup: EditPopup = 'none';
-  gridLines = 32; // EditorState.swift :: EditorState.gridLines
-  gridAlign = true; // EditorState.swift :: EditorState.gridAlign
-  widthUnits = 64; // EditorState.swift :: EditorState.widthUnits
+  gridLines = 32;
+  gridAlign = true;
+  widthUnits = 64;
   lassoPoints: Point2D[] = [];
   rangeStart: Beat | null = null;
   rangeEnd: Beat | null = null;
   clip: Note[] = [];
 
-  private _advOpen = false; // EditorState.swift :: EditorState.advOpen
-  private _advPanelWidth = 196; // EditorState.swift :: EditorState.advPanelWidth
-  pluginRunning = false; // EditorState.swift :: EditorState.pluginRunning
-  pluginLog = ''; // EditorState.swift :: EditorState.pluginLog
-  pluginDialog: PluginDialog | null = null; // EditorState.swift :: EditorState.pluginDialog
-  activePluginID: string | null = null; // EditorState.swift :: EditorState.activePluginID
-  pluginSprites: PluginSprite[] = []; // EditorState.swift :: EditorState.pluginSprites
-  private pluginSession: PluginSession | null = null; // EditorState.swift :: EditorState.pluginSession
+  private _advOpen = false;
+  private _advPanelWidth = 196;
+  pluginRunning = false;
+  pluginLog = '';
+  pluginDialog: PluginDialog | null = null;
+  activePluginID: string | null = null;
+  pluginSprites: PluginSprite[] = [];
+  private pluginSession: PluginSession | null = null;
   private pluginSessionLoadGen = 0;
-  private pluginDragStarted = false; // EditorState.swift :: EditorState.pluginDragStarted
+  private pluginDragStarted = false;
   private activePluginHandle: RunningPluginHandle | null = null;
   private pluginDialogResolver: ((answer: string | null) => void) | null = null;
   private pluginDialogSeq = 0;
   ghost: Ghost | null = null;
   toast: string | null = null;
-  saveStatus = '保存済み'; // EditorState.swift :: EditorState.saveStatus
+  saveStatus = '保存済み';
   private sessionPersistenceEnabled = true;
-  metaOpen = false; // EditorState.swift :: EditorState.metaOpen
-  reviewNoticeTick = 0; // EditorState.swift :: EditorState.reviewNoticeTick
+  metaOpen = false;
+  reviewNoticeTick = 0;
   showGridDialog = false;
   showTestDialog = false;
   testLaunch: TestPlayLaunch | null = null;
-  private testLaunchSeq = 0; // EditorState.swift :: EditorState.showGridDialog
-  sidePanel: SidePanel | null = null; // EditorState.swift :: EditorState.sidePanel
-  uiAdjustMode = false; // EditorState.swift :: EditorState.uiAdjustMode
-  onClose: (() => void) | null = null; // EditorState.swift :: EditorState.onClose
-  playInfo = ''; // EditorState.swift :: EditorState.playInfo
+  private testLaunchSeq = 0;
+  sidePanel: SidePanel | null = null;
+  uiAdjustMode = false;
+  onClose: (() => void) | null = null;
+  playInfo = '';
   undoCount = 0;
   redoCount = 0;
 
-  // Settings (kept matching Swift defaults + persisted in localStorage)
-  private _holdDeselectSec = 2.0; // EditorState.swift :: EditorState.holdDeselectSec
-  private _touchEffect = false; // EditorState.swift :: EditorState.touchEffect
-  private _smallTextScale = 1.5; // EditorState.swift :: EditorState.smallTextScale
-  private _menuScale = 1.0; // EditorState.swift :: EditorState.menuScale
-  private _renderDprCap = 2.0; // Web版: 描画解像度(devicePixelRatio)の上限。iPad の Retina 画質を保ちつつ過剰描画を防ぐ
-  private _stripWidth: number = UIAdjustConstants.stripWidthDefault; // EditorState.swift :: EditorState.stripWidth
-  private _rightPanelWidth: number = UIAdjustConstants.panelWidthDefault; // EditorState.swift :: EditorState.rightPanelWidth
-  private _clipNotesToTrack = false; // EditorState.swift :: EditorState.clipNotesToTrack
-  private _sharpStretch = false; // EditorState.swift :: EditorState.sharpStretch
-  private _allowUnorderedSeg = false; // EditorState.swift :: EditorState.allowUnorderedSeg
-  private _gridCenterAlign = true; // EditorState.swift :: EditorState.gridCenterAlign
-  private _allowNoteOverflow = false; // EditorState.swift :: EditorState.allowNoteOverflow
-  private _allowSegVerticalMove = false; // EditorState.swift :: EditorState.allowSegVerticalMove
-  private _addSegPromoteHead = false; // EditorSettings.swift :: EditorSettings.addSegPromoteHead
-  private _snapViewToLFB = true; // EditorState.swift :: EditorState.snapViewToLFB
-  private _resnapExistingNotes = false; // EditorState.swift :: EditorState.resnapExistingNotes
-  private _copyKeepsRangeOffset = false; // EditorState.swift :: EditorState.copyKeepsRangeOffset
+  private _holdDeselectSec = 2.0;
+  private _touchEffect = false;
+  private _smallTextScale = 1.5;
+  private _menuScale = 1.0;
+  private _renderDprCap = 2.0;
+  private _stripWidth: number = UIAdjustConstants.stripWidthDefault;
+  private _rightPanelWidth: number = UIAdjustConstants.panelWidthDefault;
+  private _clipNotesToTrack = false;
+  private _sharpStretch = false;
+  private _allowUnorderedSeg = false;
+  private _gridCenterAlign = true;
+  private _allowNoteOverflow = false;
+  private _allowSegVerticalMove = false;
+  private _addSegPromoteHead = false;
+  private _snapViewToLFB = true;
+  private _resnapExistingNotes = false;
+  private _copyKeepsRangeOffset = false;
   private _clampChartRange = true;
   private _touchUndoRedo = false;
   private _showWaveform = false;
@@ -379,34 +373,29 @@ export class EditorState {
   private _melodyThreshold = 0.15;
   private _edgeStrength = 0.85;
   private _edgeThreshold = 0.22;
-  private _showSettingNotes = false; // EditorSettings.swift :: EditorSettings.showSettingNotes
-  private _pinnedSettingIDs: string[] = []; // EditorSettings.swift :: EditorSettings.pinnedSettingIDs
+  private _showSettingNotes = false;
+  private _pinnedSettingIDs: string[] = [];
   readonly audioVisuals: AudioVisualCache;
 
-  // Cached FX map
   private fxCache: EffectMap = EffectMap.none;
   private fxRevision = 0;
   private fxBuiltRevision = -1;
 
-  // Cached totalSec / minSec
-  private totalCache = 1.0; // EditorState.swift :: EditorState.totalCache
+  private totalCache = 1.0;
   private minSecCache = 0.0;
   private ignoredCache = 0;
   private totalDirty = true;
 
-  // Cached SeekDensity
   private densityRatios: number[] = [];
   private densityDirty = true;
   private densityTotal = -1.0;
   private densityMin = 0.0;
 
-  // Cached NoteIndex
   private noteIndexCache = new NoteIndex();
   private noteIndexRevision = -1;
   private memoID: NoteID = 0;
   private memoPos = -1;
 
-  // Playback engine & wall clock fallback (EditorState.swift)
   private engineAudio: GameAudio | null = null;
   private useEngine = false;
   private startWall = 0;
@@ -418,13 +407,11 @@ export class EditorState {
   audioVisualRevision = 0;
   seekWasPlaying = false;
 
-  // Key sound scheduling (EditorState.swift)
   private keyTimes: number[] = [];
   private keyDirty = true;
   private keyDone = -1.0;
   private lastAudioLaunchSeq = -1;
 
-  // Drag / Move / Width / SegDrag internals
   private holdTimer: number | null = null;
   private toastTimer: number | null = null;
   private saveTimer: number | null = null;
@@ -458,7 +445,6 @@ export class EditorState {
   private prevRedoStack: Snapshot[] | null = null;
   private stashedSelectedIDs = new Set<NoteID>();
 
-  // Subscribers for React UI + Canvas frames
   private uiListeners = new Set<() => void>();
   private frameListeners = new Set<() => void>();
 
@@ -478,7 +464,7 @@ export class EditorState {
     try {
       window.localStorage.removeItem('slide_chart_editor.lastChart');
     } catch {
-      // Ignore storage access errors
+
     }
     this.audioVisuals = new AudioVisualCache(
       () => {
@@ -530,12 +516,12 @@ export class EditorState {
     try {
       window.localStorage.setItem(key, String(value));
     } catch {
-      // Ignore storage quota or private-browsing failures
+
     }
   }
 
   private loadPersistedSettings(): void {
-    // EditorState.swift :: EditorState.init UserDefaults restore
+
     const musicVol = EditorState.readStoredNumber('editor.musicVolume');
     if (musicVol !== null) this._musicVolume = Math.min(Math.max(musicVol, 0), 1);
 
@@ -576,7 +562,7 @@ export class EditorState {
           );
         }
       } catch {
-        // ignore corrupted pinned list
+
       }
     }
 
@@ -622,7 +608,7 @@ export class EditorState {
     if (panel !== null) {
       this._rightPanelWidth = Math.min(Math.max(panel, UIAdjustConstants.panelWidthDefault), UIAdjustConstants.panelWidthMax);
     } else if (typeof window !== 'undefined' && DesignScreen.isCompact(window.innerHeight)) {
-      this._rightPanelWidth = UIAdjustConstants.panelWidthPhone; // UIAdjust.swift :: UIAdjust.panelWidthInitial
+      this._rightPanelWidth = UIAdjustConstants.panelWidthPhone;
     }
 
     const adv = EditorState.readStoredNumber('editor.advPanelWidth');
@@ -706,7 +692,7 @@ export class EditorState {
   }
 
   private prepareEngineAudio(): void {
-    // EditorState.swift :: EditorState.prepareEngineAudio()
+
     if (this.engineAudio !== null || !this.song) return;
     try {
       const g = new GameAudio(this.song);
@@ -723,7 +709,7 @@ export class EditorState {
   }
 
   applyVolumes(): void {
-    // EditorState.swift :: EditorState.applyVolumes()
+
     this.engineAudio?.setVolume(this._musicVolume);
     KeySound.shared.volume = this._noteVolume;
   }
@@ -1035,7 +1021,6 @@ export class EditorState {
     return () => this.frameListeners.delete(fn);
   }
 
-  /** Update React UI subscribers without forcing a full-screen Lane canvas repaint */
   emitUIOnly(): void {
     for (const fn of this.uiListeners) fn();
   }
@@ -1045,7 +1030,6 @@ export class EditorState {
     this.emitFrame();
   }
 
-  /** Coalesce high-frequency pointer/state frame requests to at most 1 paint per display vsync */
   emitFrame(): void {
     if (typeof requestAnimationFrame !== 'function') {
       for (const fn of this.frameListeners) fn();
@@ -1058,7 +1042,6 @@ export class EditorState {
     });
   }
 
-  /** Flush frame listeners immediately (used inside the playback rAF tick to avoid 1-frame lag) */
   flushFrameNow(): void {
     if (this.frameRafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.frameRafId);
@@ -1083,7 +1066,7 @@ export class EditorState {
     if (this._advOpen === v) return;
     this._advOpen = v;
     if (!v) {
-      // EditorState.swift :: Adv. を閉じたときは操作型プラグインも後始末する
+
       this.stopInteractivePlugin();
       if (this._tool === 'plugin') this._tool = 'unselected';
     }
@@ -1105,11 +1088,11 @@ export class EditorState {
     const prev = this._tool;
     if (next === prev) return;
     this.flushActiveDragAndWidth();
-    if (prev === 'plugin' && next !== 'plugin') this.stopInteractivePlugin(); // EditorState.swift :: tool didSet
+    if (prev === 'plugin' && next !== 'plugin') this.stopInteractivePlugin();
     this._tool = next;
     this.ghost = null;
-    if (prev === 'slide') this.slideDraft = null; // EditorState.swift :: tool didSet
-    if (next === 'remove' && this.selectedIDs.size > 0) this.selectedIDs = new Set(); // EditorState.swift :: tool didSet
+    if (prev === 'slide') this.slideDraft = null;
+    if (next === 'remove' && this.selectedIDs.size > 0) this.selectedIDs = new Set();
     if (prev === 'selectRange') {
       this.rangeStart = null;
       this.rangeEnd = null;
@@ -1132,11 +1115,11 @@ export class EditorState {
   }
 
   static isPlacementTool(t: EditTool): boolean {
-    return t === 'note' || t === 'wipe' || t === 'slide'; // EditorState.swift :: EditTool.isPlacement
+    return t === 'note' || t === 'wipe' || t === 'slide';
   }
 
   static isSlideEditTool(t: EditTool): boolean {
-    return t === 'slideModify' || t === 'addSegment'; // EditorState.swift :: EditTool.isSlideEditTool
+    return t === 'slideModify' || t === 'addSegment';
   }
 
   get totalSec(): number {
@@ -1154,41 +1137,39 @@ export class EditorState {
     return this.ignoredCache;
   }
 
-  // MARK: Zoom & Beat math (EditorState.swift)
-
   static visibleBeats(z: number): number {
-    // EditorState.swift :: EditorState.visibleBeats(forLevel:)
+
     const zz = Math.max(0.0, Math.min(EditorState.zoomCount - 1, z));
     if (zz <= 15.0) return 16.0 * Math.pow(1.0 / 16.0, zz / 15.0);
     return Math.pow(1.0 / 32.0, zz - 15.0);
   }
 
   static levelForVisibleBeats(v: number): number {
-    // EditorState.swift :: EditorState.level(forVisibleBeats:)
+
     const vb = Math.max(1.0 / 32.0, Math.min(16.0, v));
     if (vb >= 1.0) return 15.0 * (1.0 - Math.log(vb) / Math.log(16.0));
     return 15.0 + -Math.log(vb) / Math.log(32.0);
   }
 
   get zoomIndex(): number {
-    return Math.round(this.zoomLevel); // EditorState.swift :: EditorState.zoomIndex
+    return Math.round(this.zoomLevel);
   }
 
   get visibleBeats(): number {
-    return EditorState.visibleBeats(this.zoomLevel); // EditorState.swift :: EditorState.visibleBeats
+    return EditorState.visibleBeats(this.zoomLevel);
   }
 
   get stripBeats(): number {
-    return 4.6; // EditorState.swift :: EditorState.stripBeats
+    return 4.6;
   }
 
   get stripScrollBeats(): number {
-    return this.visibleBeats; // EditorState.swift :: EditorState.stripScrollBeats
+    return this.visibleBeats;
   }
 
   get zoomLabel(): string {
     if (this.bpmDetect.active) return this.bpmDetect.zoomLabel;
-    return this.zoomIndex >= 16 ? '1/32拍' : `${this.zoomIndex + 1}/16`; // EditorState.swift :: EditorState.zoomLabel
+    return this.zoomIndex >= 16 ? '1/32拍' : `${this.zoomIndex + 1}/16`;
   }
 
   get minBeat(): number {
@@ -1197,7 +1178,7 @@ export class EditorState {
   }
 
   get maxBeat(): number {
-    return Math.max(1, this.timeMap.beatAtSec(this.totalSec)); // EditorState.swift :: EditorState.maxBeat
+    return Math.max(1, this.timeMap.beatAtSec(this.totalSec));
   }
 
   recomputeTotal(): void {
@@ -1206,7 +1187,7 @@ export class EditorState {
   }
 
   private computeTotal(): void {
-    // EditorState.swift :: EditorState.computeTotal()
+
     this.totalDirty = false;
     const audioSec = (this.song?.duration ?? 0) + (this.chart.offsetMs ?? 0) / 1000.0;
     const limitSec = audioSec > 1 ? audioSec + 60.0 : 3.0 * 3600.0;
@@ -1251,8 +1232,8 @@ export class EditorState {
       this.minSecCache = first < 0 ? Math.min(0, this.timeMap.secAtBeat(first) - 2.0) : 0.0;
     }
     this.ignoredCache = ignored;
-    const noteSec = this.timeMap.secAtBeat(last) + 2.0; // EditorState.swift :: EditorState.computeTotal()
-    this.totalCache = Math.max(audioSec, noteSec, 1.0); // EditorState.swift :: EditorState.computeTotal()
+    const noteSec = this.timeMap.secAtBeat(last) + 2.0;
+    this.totalCache = Math.max(audioSec, noteSec, 1.0);
   }
 
   seekDensityRatios(): number[] {
@@ -1272,7 +1253,7 @@ export class EditorState {
   }
 
   currentSec(): number {
-    // EditorState.swift :: EditorState.currentSec()
+
     if (this.bpmDetect.active) {
       return this.isPlaying ? this.playSec(this.frameHost) : this.bpmDetect.viewSec;
     }
@@ -1281,7 +1262,7 @@ export class EditorState {
   }
 
   private playSec(host: number): number {
-    // EditorState.swift :: EditorState.playSec(atHost:)
+
     if (this.useEngine && this.engineAudio) {
       return Math.max(this.startSec, this.engineAudio.chartTime(host));
     }
@@ -1289,7 +1270,7 @@ export class EditorState {
   }
 
   currentBeat(): number {
-    // EditorState.swift :: EditorState.currentBeat()
+
     if (this.bpmDetect.active) return this.timeMap.beatAtSec(this.currentSec());
     return this.isPlaying ? this.timeMap.beatAtSec(this.currentSec()) : this._viewBeat;
   }
@@ -1299,7 +1280,7 @@ export class EditorState {
   }
 
   get fxEffectMap(): EffectMap {
-    // EditorState+FX.swift :: EditorState.fxEffectMap
+
     if (this.fxBuiltRevision === this.fxRevision) return this.fxCache;
     const events: EffectEvent[] = [...this.chart.effects]
       .sort((a, b) => Beat.compare(a.beat, b.beat))
@@ -1314,7 +1295,7 @@ export class EditorState {
   }
 
   geo(width: number, height: number): LaneGeo {
-    // EditorState.swift :: EditorState.geo(_:)
+
     if (this.bpmDetect.active) {
       const pps = height / Math.max(0.05, this.bpmDetect.visibleSec);
       return new LaneGeo(width, height, this.currentSec(), pps, null, this._noteHeightScale, true);
@@ -1325,7 +1306,7 @@ export class EditorState {
   }
 
   timeString(sec: number): string {
-    // EditorState.swift :: EditorState.timeString(_:)
+
     const neg = !this._clampChartRange && sec < 0;
     const s = neg ? -sec : Math.max(0, sec);
     const ms = Math.round(s * 1000);
@@ -1336,15 +1317,13 @@ export class EditorState {
     return `${sign}${String(min).padStart(2, '0')}:${String(secPart).padStart(2, '0')}.${String(msPart).padStart(3, '0')}`;
   }
 
-  // MARK: Playback (GameAudio sample clock + requestAnimationFrame)
-
   togglePlay(): void {
     if (this.isPlaying) this.pause();
     else this.play();
   }
 
   play(): void {
-    if (this.isPlaying) return; // EditorState.swift :: EditorState.play()
+    if (this.isPlaying) return;
     this.flushActiveDragAndWidth();
     this.popup = 'none';
     unlockAudioContext();
@@ -1369,9 +1348,9 @@ export class EditorState {
     }
     const now = performance.now() / 1000.0;
     this.startSec = sec;
-    this.startWall = now + EditorState.playLead; // EditorState.swift :: EditorState.play()
+    this.startWall = now + EditorState.playLead;
     this.rateNow = this.playSpeed;
-    this.keyDone = sec - 0.000001; // EditorState.swift :: play() - trigger notes right at start beat
+    this.keyDone = sec - 0.000001;
     this.frameHost = now;
     this.isPlaying = true;
     this.emitUI();
@@ -1379,9 +1358,9 @@ export class EditorState {
   }
 
   pause(): void {
-    if (!this.isPlaying) return; // EditorState.swift :: EditorState.pause()
+    if (!this.isPlaying) return;
     const stoppedSec = this.currentSec();
-    // Silence BGM and scheduled SEs first before doing beat/UI bookkeeping.
+
     if (this.useEngine && this.engineAudio) {
       const q = this.engineAudio.queueStats();
       const wasStretched = this.engineAudio.rate < 1.0;
@@ -1406,7 +1385,6 @@ export class EditorState {
     this.emitUI();
   }
 
-  /** Called when the browser tab/app moves to background (iPad app switch / lock screen). */
   handleAppBackground(): void {
     this.flushPendingSave();
     markAudioContextNeedsUnlock();
@@ -1416,7 +1394,6 @@ export class EditorState {
     suspendSharedAudioContextNow();
   }
 
-  /** Called when returning to the browser tab/app from background on iPad Safari. */
   handleAppForeground(): void {
     markAudioContextNeedsUnlock();
     unlockAudioContext();
@@ -1428,7 +1405,6 @@ export class EditorState {
     }
   }
 
-  /** Called on touchend / pointerup / click to wake an iOS-interrupted AudioContext. */
   nudgeAudioFromGesture(): void {
     if (this.engineAudio) {
       this.engineAudio.nudgeFromUserGesture();
@@ -1439,13 +1415,13 @@ export class EditorState {
   }
 
   private rebuildKeyTimes(): void {
-    // EditorState.swift :: EditorState.rebuildKeyTimes()
+
     const out = this.bpmDetect.active
       ? this.bpmDetectKeySoundTimes().sort((a, b) => a - b)
       : this.chart.notes.map((n) => this.timeMap.secAtBeat(n.beat.value)).sort((a, b) => a - b);
     const uniq: number[] = [];
     for (const t of out) {
-      if (uniq.length > 0 && t - uniq[uniq.length - 1] < 0.001) continue; // 同時押しは1発にまとめる
+      if (uniq.length > 0 && t - uniq[uniq.length - 1] < 0.001) continue;
       uniq.push(t);
     }
     this.keyTimes = uniq;
@@ -1453,7 +1429,7 @@ export class EditorState {
   }
 
   private scheduleKeySounds(nowHost: number): void {
-    // EditorState.swift :: EditorState.scheduleKeySounds(now:)
+
     if (!this.isPlaying) return;
     const eng = this.useEngine ? this.engineAudio : null;
     if (eng) {
@@ -1546,7 +1522,7 @@ export class EditorState {
       this.scheduleKeySounds(now);
       this.flushFrameNow();
       if (this.currentSec() > this.totalSec + 0.5) {
-        // EditorState.swift :: EditorState.onFrame(_:)
+
         this.pause();
         return;
       }
@@ -1563,12 +1539,12 @@ export class EditorState {
   }
 
   setViewBeat(b: number): void {
-    this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat); // EditorState.swift :: EditorState.setViewBeat(_:)
+    this._viewBeat = Math.min(Math.max(this.minBeat, b), this.maxBeat);
     this.emitFrame();
   }
 
   scrollViewBeat(b: number): void {
-    // EditorState.swift :: EditorState.scrollViewBeat(_:)
+
     if (!this.snapViewToLFB || !Number.isFinite(b)) {
       this.setViewBeat(b);
       return;
@@ -1583,13 +1559,13 @@ export class EditorState {
   }
 
   seekBegin(): void {
-    // EditorState.swift :: EditorState.seekBegin()
+
     this.seekWasPlaying = this.isPlaying;
     if (this.isPlaying) this.pause();
   }
 
   seek(f: number): void {
-    // EditorState.swift :: EditorState.seek(fraction:)
+
     const lo = this.minSec;
     const sec = lo + Math.min(Math.max(0, f), 1) * (this.totalSec - lo);
     if (this.bpmDetect.active) {
@@ -1600,13 +1576,13 @@ export class EditorState {
   }
 
   seekEnd(): void {
-    // EditorState.swift :: EditorState.seekEnd()
+
     if (this.seekWasPlaying) this.play();
     this.seekWasPlaying = false;
   }
 
   zoomIn(): void {
-    // EditorState.swift :: EditorState.zoomIn()
+
     if (this.bpmDetect.active) {
       this.bpmDetect.zoomIn();
       this.emitUI();
@@ -1617,7 +1593,7 @@ export class EditorState {
   }
 
   zoomOut(): void {
-    // EditorState.swift :: EditorState.zoomOut()
+
     if (this.bpmDetect.active) {
       this.bpmDetect.zoomOut();
       this.emitUI();
@@ -1628,7 +1604,7 @@ export class EditorState {
   }
 
   pinchZoom(startVisibleBeats: number, scale: number): void {
-    // EditorState.swift :: EditorState.pinchZoom(startVisibleBeats:scale:)
+
     if (!Number.isFinite(scale) || scale <= 0.01) return;
     if (this.bpmDetect.active) {
       this.bpmDetect.pinchZoom(startVisibleBeats, scale);
@@ -1645,7 +1621,7 @@ export class EditorState {
   }
 
   setSpeed(v: number): void {
-    // EditorState.swift :: EditorState.setSpeed(_:)
+
     const nv = Math.min(Math.max(v, EditorState.speedMin), EditorState.speedMax);
     const was = this.isPlaying;
     if (was) this.pause();
@@ -1657,7 +1633,7 @@ export class EditorState {
     } else if (nv < 0.999) {
       const eng = this.engineAudio;
       if (eng) {
-        // Yield 1 tick so the speed popup dismisses cleanly before transferring PCM to the Worker
+
         if (typeof setTimeout === 'function') {
           setTimeout(() => {
             if (this.engineAudio === eng && this.playSpeed < 0.999) {
@@ -1672,7 +1648,7 @@ export class EditorState {
   }
 
   setDivide(d: number): void {
-    // EditorState.swift :: EditorState.setDivide(_:)
+
     const nd = Math.min(Math.max(Math.trunc(d), EditorState.divideMin), EditorState.divideMax);
     this.snapDen = nd;
     this.chart.setTest('divide', nd);
@@ -1682,7 +1658,7 @@ export class EditorState {
   }
 
   applyDivideInput(text: string): void {
-    // EditorState.swift :: EditorState.applyDivideInput(_:)
+
     let t = normalizeNumberInput(text).trim();
     if (t.startsWith('1/')) t = t.slice(2);
     const v = Number.parseInt(t, 10);
@@ -1697,32 +1673,30 @@ export class EditorState {
   }
 
   get smallTextBoost(): number {
-    // EditorState.swift :: EditorState.smallTextBoost
+
     return this.compactLayout ? this.smallTextScale : 1;
   }
 
   openSidePanel(panel: SidePanel): void {
-    // SideWindow.swift :: EditorState.openSidePanel(_:)
+
     this.popup = 'none';
     this.sidePanel = panel;
     this.emitUIOnly();
   }
 
   closeSidePanel(): void {
-    // SideWindow.swift :: EditorState.closeSidePanel()
+
     if (this.sidePanel === null) return;
     this.sidePanel = null;
     this.emitUIOnly();
   }
-
-  // MARK: FX (EditorState+FX.swift)
 
   toggleFX(): void {
     this.setFX(!this.fxMode);
   }
 
   setFX(on: boolean): void {
-    // EditorState+FX.swift :: EditorState.setFX(_:)
+
     if (this.fxMode === on) return;
     if (on) {
       if (this.editing) this.leaveEdit();
@@ -1736,7 +1710,7 @@ export class EditorState {
   setEditing(on: boolean): void {
     if (on) {
       this.popup = 'none';
-      this.setFX(false); // EditorView.swift :: RightPanel.mainButtons
+      this.setFX(false);
       this.editing = true;
       this.emitUI();
     } else {
@@ -1745,7 +1719,7 @@ export class EditorState {
   }
 
   leaveEdit(): void {
-    // EditorState+FX.swift :: EditorState.leaveEdit()
+
     this.flushActiveDragAndWidth();
     this.stopPlugin();
     this.stopInteractivePlugin();
@@ -1766,8 +1740,6 @@ export class EditorState {
     this.emitUI();
   }
 
-  // MARK: Undo / Redo (EditorState.swift)
-
   private captureSnapshot(): Snapshot {
     const base = this.chart.cloneForSnapshot();
     return {
@@ -1780,12 +1752,12 @@ export class EditorState {
   }
 
   pushUndo(): void {
-    // EditorState.swift :: EditorState.pushUndo()
+
     this.stashedSelectedIDs.clear();
     const snap = this.captureSnapshot();
     this.undoStack.push(snap);
     const undoCap = this.chart.notes.length > 5000 ? 25 : 60;
-    while (this.undoStack.length > undoCap) this.undoStack.shift(); // EditorState.swift :: pushUndo cap 60 (scaled for 5k+ notes)
+    while (this.undoStack.length > undoCap) this.undoStack.shift();
     this.prevRedoStack = this.redoStack;
     this.redoStack = [];
     this.undoCount = this.undoStack.length;
@@ -1793,7 +1765,7 @@ export class EditorState {
   }
 
   dropLastUndo(): void {
-    // EditorState.swift :: EditorState.dropLastUndo()
+
     if (this.undoStack.length === 0) return;
     this.undoStack.pop();
     if (this.prevRedoStack !== null) {
@@ -1813,7 +1785,7 @@ export class EditorState {
   }
 
   undo(): void {
-    // EditorState.swift :: EditorState.undo()
+
     if (this.bpmDetect.active) {
       if (this.bpmDetect.undo()) {
         this.saveBPMDetect();
@@ -1852,7 +1824,7 @@ export class EditorState {
   }
 
   redo(): void {
-    // EditorState.swift :: EditorState.redo()
+
     if (this.bpmDetect.active) {
       if (this.bpmDetect.redo()) {
         this.saveBPMDetect();
@@ -1887,7 +1859,7 @@ export class EditorState {
     snapshotOrderIDs?: NoteID[];
     beforeNoteIDs?: Set<NoteID>;
   }): void {
-    // EditorState.swift :: EditorState.chartChanged()
+
     this.prevRedoStack = null;
     this.chart.bumpNotesRevision();
     this.fxRevision += 1;
@@ -1905,7 +1877,7 @@ export class EditorState {
     snapshotOrderIDs?: NoteID[];
     beforeNoteIDs?: Set<NoteID>;
   }): void {
-    // EditorState.swift :: EditorState.pruneSelection()
+
     const preserveInStash = opts?.preserveInStash ?? false;
     const snapshotSelectedIDs = opts?.snapshotSelectedIDs;
     const snapshotOrderIDs = opts?.snapshotOrderIDs;
@@ -2013,8 +1985,6 @@ export class EditorState {
     return found;
   }
 
-  // MARK: NoteIndex (EditorState.swift)
-
   private get currentNoteIndex(): NoteIndex {
     const rev = this.chart.notesRevision;
     if (rev !== this.noteIndexRevision) {
@@ -2041,14 +2011,14 @@ export class EditorState {
   }
 
   visibleNoteIndices(g: LaneGeo): number[] {
-    // EditorState.swift :: EditorState.visibleNoteIndices(_:)
+
     const ppb = g.ppb;
     if (!Number.isFinite(ppb) || ppb <= 0) {
       return this.chart.notes.map((_, i) => i);
     }
     const margin = 0.05 + 40.0 / ppb;
     const base = this.notesOverlapping(g.beatOf(g.H) - margin, g.beatOf(0) + margin);
-    // Keep actively dragged notes/segments visible even before NoteIndex is rebuilt on pointer release.
+
     if (this.dragMode === 'moving' && this.moveTargets.length > 0) {
       const seen = new Set(base);
       const out = base.slice();
@@ -2068,8 +2038,6 @@ export class EditorState {
     }
     return base;
   }
-
-  // MARK: Save / Toast
 
   reportSessionSaveError(message: string): void {
     if (!this.sessionPersistenceEnabled) return;
@@ -2118,7 +2086,7 @@ export class EditorState {
   }
 
   scheduleSave(): void {
-    // EditorState.swift :: EditorState.scheduleSave()
+
     this.saveStatus = '未保存…';
     if (typeof window === 'undefined') return;
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
@@ -2133,11 +2101,11 @@ export class EditorState {
         return;
       }
       this.startChartSave(serialized, false);
-    }, 1200); // EditorState.swift :: scheduleSave deadline 1.2s
+    }, 1200);
   }
 
   saveNow(syncBackup = false): void {
-    // EditorState.swift :: EditorState.saveNow()
+
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -2198,7 +2166,7 @@ export class EditorState {
   }
 
   showToast(s: string, seconds = 2.2): void {
-    // EditorState.swift :: EditorState.showToast(_:seconds:)
+
     this.toast = s;
     if (typeof window !== 'undefined') {
       if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
@@ -2211,13 +2179,10 @@ export class EditorState {
   }
 
   showPluginNotice(s: string): void {
-    // EditorState.swift :: EditorState.showPluginNotice(_:)
+
     this.showToast(s, Math.min(6.0, 2.2 + s.length * 0.05));
   }
 
-  // MARK: UIAdjust (UIAdjust.swift)
-
-  // MARK: TestPlay (EditorState.swift :: openTestPlayDialog / startTestPlay)
   openTestPlayDialog(): void {
     if (this.isPlaying) this.pause();
     this.popup = 'none';
@@ -2227,8 +2192,7 @@ export class EditorState {
   }
 
   startTestPlay(fromBeginning: boolean): void {
-    // Unlock Web Audio synchronously inside the TestStartDialog click gesture so Safari/Android
-    // do not block AudioContext.resume() when TestPlayScreen mounts asynchronously.
+
     unlockAudioContext();
     KeySound.shared.prepare();
     this.showTestDialog = false;
@@ -2273,7 +2237,7 @@ export class EditorState {
   }
 
   enterUIAdjust(): void {
-    // UIAdjust.swift :: EditorState.enterUIAdjust()
+
     if (this.isPlaying) this.pause();
     this.popup = 'none';
     if (this.sidePanel !== null) this.closeSidePanel();
@@ -2282,20 +2246,18 @@ export class EditorState {
   }
 
   exitUIAdjust(): void {
-    // UIAdjust.swift :: EditorState.exitUIAdjust()
+
     this.uiAdjustMode = false;
     this.emitUI();
   }
 
   resetUIAdjust(compact = this.compactLayout): void {
-    // UIAdjust.swift :: EditorState.resetUIAdjust()
+
     this.stripWidth = UIAdjustConstants.stripWidthDefault;
     this.rightPanelWidth = compact
       ? UIAdjustConstants.panelWidthPhone
       : UIAdjustConstants.panelWidthDefault;
   }
-
-  // MARK: Meta menu (EditorState+Meta.swift)
 
   openMetaMenu(): void {
     this.popup = 'none';
@@ -2310,7 +2272,7 @@ export class EditorState {
   }
 
   quitEditor(): void {
-    // EditorState+Meta.swift :: EditorState.quitEditor()
+
     this.popup = 'none';
     this.stopPlugin();
     this.stopInteractivePlugin();
@@ -2325,28 +2287,28 @@ export class EditorState {
     try {
       localStorage.removeItem('slide_chart_editor.lastChart');
     } catch {
-      // Ignore storage errors
+
     }
     void EditorSessionStorage.clearSession();
     this.onClose?.();
   }
 
   metaChanged(): void {
-    // EditorState.swift :: EditorState.metaChanged()
+
     this.recomputeTotal();
     this.scheduleSave();
     this.emitUI();
   }
 
   setOffset(ms: number): void {
-    // EditorState.swift :: EditorState.setOffset(_:)
+
     if (this.isPlaying) this.pause();
     this.chart.offsetMs = ms;
     this.metaChanged();
   }
 
   applyBackground(bytes: Uint8Array, sourceName = ''): string | null {
-    // EditorState.swift :: EditorState.applyBackground(jpeg:)
+
     let name = this.chart.metaString(['background']).trim();
     if (!name) name = this.bgFileName.trim();
     if (!name) name = sourceName.trim();
@@ -2446,12 +2408,12 @@ export class EditorState {
   }
 
   overflowNotes(): { count: number; firstBeat: Beat | null } {
-    // EditorState+Meta.swift :: EditorState.overflowNotes()
+
     return findOverflowNotes(this.chart.notes);
   }
 
   fixOverflowNotes(): void {
-    // EditorState+Meta.swift :: EditorState.fixOverflowNotes()
+
     if (this.guardPluginEditing()) return;
     const { count } = this.overflowNotes();
     if (count === 0) {
@@ -2505,7 +2467,7 @@ export class EditorState {
   }
 
   reviewChart(): void {
-    // EditorState+Meta.swift :: EditorState.reviewChart()
+
     this.popup = 'none';
     const beat = this.firstOverlapBeat();
     if (beat) {
@@ -2540,7 +2502,7 @@ export class EditorState {
   }
 
   private firstOverlapBeat(): Beat | null {
-    // EditorState+Meta.swift :: EditorState.firstOverlapBeat()
+
     return findFirstOverlapBeat(this.chart.notes);
   }
 
@@ -2594,14 +2556,12 @@ export class EditorState {
     this.saveNow();
   }
 
-  // MARK: Snap & Width Helpers (EditorState+Tools.swift)
-
   snapBeat(v: number): Beat {
-    return Beat.nearest(this._clampChartRange ? Math.max(0, v) : v, this.snapDen); // EditorState+Tools.swift :: snapBeat(_:)
+    return Beat.nearest(this._clampChartRange ? Math.max(0, v) : v, this.snapDen);
   }
 
   snapNote(centerX: number, wu: number): { x: number; w: number } {
-    // EditorState+Tools.swift :: snapNote(centerX:widthUnits:)
+
     if (this.gridAlign && this.gridLines >= 1) {
       const n = this.gridLines;
       const cell = 255.0 / n;
@@ -2616,21 +2576,21 @@ export class EditorState {
   }
 
   laneCenterRange(w: number): [number, number] {
-    // EditorState+Tools.swift :: laneCenterRange(width:)
+
     const lo = Math.trunc((Math.max(1, Math.min(255, w)) + 1) / 2);
     const hi = 255 - lo;
     return lo <= hi ? [lo, hi] : [hi, lo];
   }
 
   laneFitted(x: number, w: number): number {
-    // EditorState+Tools.swift :: laneFitted(_:width:)
+
     if (this.allowNoteOverflow) return x;
     const [lo, hi] = this.laneCenterRange(w);
     return Math.max(lo, Math.min(hi, x));
   }
 
   laneFittedHead(head: number, w: number, relMin: number, relMax: number, origHead: number | null): number {
-    // EditorState+Tools.swift :: laneFittedHead(_:width:relMin:relMax:origHead:)
+
     const [rLo, rHi] = this.laneCenterRange(w);
     let minAbs = rLo;
     let maxAbs = rHi;
@@ -2665,7 +2625,7 @@ export class EditorState {
   }
 
   snapWidth(wu: number): number {
-    // EditorState+Tools.swift :: snapWidth(_:)
+
     if (this.gridAlign && this.gridLines >= 1) {
       const cell = 255.0 / this.gridLines;
       const cells = Math.min(this.gridLines, Math.max(1, Math.round(wu / cell)));
@@ -2674,15 +2634,13 @@ export class EditorState {
     return Math.max(1, Math.min(255, wu));
   }
 
-  // MARK: Lane Interaction (EditorState+Tools.swift)
-
   get laneToolActive(): boolean {
     if (this.bpmDetect.active) return this.bpmDetect.tool !== 'unselected';
-    return this.editing && this._tool !== 'unselected' && !this.fxMode; // EditorState+Tools.swift :: laneToolActive
+    return this.editing && this._tool !== 'unselected' && !this.fxMode;
   }
 
   holdBegan(): void {
-    // EditorState+Tools.swift :: holdBegan()
+
     this.holdCancel();
     if (this.bpmDetect.active) {
       if (this.bpmDetect.selectedIDs.size === 0) return;
@@ -2722,7 +2680,7 @@ export class EditorState {
   }
 
   removeButtonTapped(): void {
-    // EditorState+Tools.swift :: removeButtonTapped()
+
     if (this.selectedIDs.size === 0 || EditorState.isSlideEditTool(this._tool)) {
       this.toggleTool('remove');
     } else if (this.removeSelected()) {
@@ -2753,7 +2711,7 @@ export class EditorState {
   }
 
   laneTouch(start: Point2D, current: Point2D, size: { width: number; height: number }, phase: LanePhase): void {
-    // EditorState+Tools.swift :: laneTouch(start:current:size:phase:)
+
     if (this.bpmDetect.active) {
       this.bpmDetectLaneTouch(start, current, size, phase);
       return;
@@ -2885,7 +2843,7 @@ export class EditorState {
   }
 
   private beginTouch(p: Point2D, g: LaneGeo): void {
-    // EditorState+Tools.swift :: beginTouch(at:g:)
+
     switch (this._tool) {
       case 'note':
       case 'wipe':
@@ -2956,13 +2914,13 @@ export class EditorState {
   }
 
   private laneDrag(start: Point2D, current: Point2D, size: { width: number; height: number }, ended: boolean): void {
-    // EditorState+Tools.swift :: laneDrag(start:current:size:ended:)
+
     if (this.isPlaying) {
       if (ended) this.showToast('再生中は編集できません。停止してから操作してください');
       return;
     }
     const g = this.geo(size.width, size.height);
-    const moved = this.dragMoved || hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold; // EditorState+Tools.swift :: laneDrag
+    const moved = this.dragMoved || hypot(current.x - start.x, current.y - start.y) > this.tapDragThreshold;
 
     switch (this._tool) {
       case 'order':
@@ -3045,7 +3003,7 @@ export class EditorState {
   }
 
   private beginMove(): void {
-    // EditorState+Tools.swift :: beginMove()
+
     const targets: { index: number; orig: Note }[] = [];
     for (let i = 0; i < this.chart.notes.length; i++) {
       if (this.selectedIDs.has(this.chart.notes[i].id)) {
@@ -3094,7 +3052,7 @@ export class EditorState {
   }
 
   private applyMove(start: Point2D, current: Point2D, g: LaneGeo): void {
-    // EditorState+Tools.swift :: applyMove(start:current:g:)
+
     for (const t of this.moveTargets) {
       if (t.index >= this.chart.notes.length || this.chart.notes[t.index].id !== t.orig.id) {
         this.dragMode = 'ignore';
@@ -3141,7 +3099,7 @@ export class EditorState {
   }
 
   private applyCenteredMove(rawX: number, delta: Beat): void {
-    // EditorState+Tools.swift :: applyCenteredMove(rawX:delta:)
+
     this.moveLastDelta = delta;
     this.moveLastDX = 0;
     let dirty = false;
@@ -3199,7 +3157,7 @@ export class EditorState {
   }
 
   private finishMove(): void {
-    // EditorState+Tools.swift :: finishMove()
+
     let changed = !(this.moveLastDelta.equals(Beat.zero) && this.moveLastDX === 0);
     if (!changed) {
       for (const t of this.moveTargets) {
@@ -3226,8 +3184,6 @@ export class EditorState {
       this.emitUI();
     }
   }
-
-  // MARK: Width Slider (EditorState+Tools.swift)
 
   widthSliderBegan(): void {
     if (this.bpmDetect.active) {
@@ -3308,12 +3264,10 @@ export class EditorState {
     return n;
   }
 
-  // MARK: Lasso (EditorState+Tools.swift)
-
   private lassoTouch(current: Point2D, g: LaneGeo, ended: boolean): void {
     if (!ended) {
       const last = this.lassoPoints[this.lassoPoints.length - 1];
-      if (last && hypot(current.x - last.x, current.y - last.y) < 2) return; // EditorState+Tools.swift :: lassoTouch
+      if (last && hypot(current.x - last.x, current.y - last.y) < 2) return;
       this.lassoPoints.push(current);
       this.emitFrame();
       return;
@@ -3393,8 +3347,6 @@ export class EditorState {
     else this.showToast(`${added} 個のノーツを選択に追加しました (選択中 ${ids.size} 個)`);
   }
 
-  // MARK: Add / Hit / Remove (EditorState+Tools.swift)
-
   addNote(n: Note): void {
     if (this._clampChartRange && n.beat.value < 0) return;
     if (n.segs.length === 0) {
@@ -3431,7 +3383,7 @@ export class EditorState {
   }
 
   hitNote(p: Point2D, g: LaneGeo): number | null {
-    // EditorState+Tools.swift :: hitNote(at:g:)
+
     const ppb = g.ppb;
     if (!Number.isFinite(ppb) || ppb <= 0) {
       for (let i = this.chart.notes.length - 1; i >= 0; i--) {
@@ -3440,7 +3392,7 @@ export class EditorState {
       return null;
     }
     const b = g.beatOf(p.y);
-    // EditorState+Tools.swift :: hitNote margin 32.0 + barLift (縦幅を伸ばした分 + スマホ拡大分だけ広げる)
+
     const compactExtra = this.compactLayout ? 16.0 : 0;
     const m = (32.0 + BAR_LIFT + compactExtra + (g.noteScale - 1) * 20.0) / ppb;
     const list = this.notesOverlapping(b - m, b + m);
@@ -3452,18 +3404,18 @@ export class EditorState {
   }
 
   noteHit(n: Note, p: Point2D, g: LaneGeo): boolean {
-    // EditorState+Tools.swift :: noteHit(_:at:g:)
+
     const y0 = g.py(n.beat.value);
     const cx = g.px(n.x);
-    const minHitW = 8; // EditorState+Tools.swift :: minHitW
+    const minHitW = 8;
     const hw = (Math.max(n.w, minHitW) / 255.0) * g.trackW * 0.5;
     const slide = isSlideNote(n);
     const compact = this.compactLayout;
-    // タップ / ワイプだけ、見た目と同じ倍率で当たり判定の縦幅を広げる (スライドは従来どおり)
+
     const yBar = slide ? y0 : y0 - NoteHeightConstants.lift(isWipeNote(n), g.noteScale);
     const baseTolY = slide ? NoteHeightConstants.hitHalfH : NoteHeightConstants.hitHalf(g.noteScale);
     const tolY = compact ? baseTolY * 1.5 : baseTolY;
-    const tolX = compact ? 12 : 6; // EditorState+Tools.swift :: hit tolerance 14 / +6
+    const tolX = compact ? 12 : 6;
     if (Math.abs(p.y - yBar) <= tolY && Math.abs(p.x - cx) <= hw + tolX) return true;
     if (isSlideNote(n)) {
       const pts: Point2D[] = [{ x: cx, y: y0 }];
@@ -3488,7 +3440,7 @@ export class EditorState {
         ];
         if (pointInPolygon(p, poly)) return true;
       }
-      const dotR = compact ? 24 : 16; // EditorState+Tools.swift :: seg dot radius 16
+      const dotR = compact ? 24 : 16;
       for (const q of pts) {
         if (hypot(q.x - p.x, q.y - p.y) < dotR) return true;
       }
@@ -3497,7 +3449,7 @@ export class EditorState {
   }
 
   removeTapped(i: number, p: Point2D, g: LaneGeo): void {
-    // EditorState+Tools.swift :: removeTapped(note:at:g:)
+
     if (i >= this.chart.notes.length) return;
     const n = this.chart.notes[i];
     if (!isSlideNote(n)) {
@@ -3534,8 +3486,6 @@ export class EditorState {
     this.chartChanged();
     this.showToast(`seg #${bestK} 以降 (${removed} 個) を削除しました`);
   }
-
-  // MARK: Selection / Copy / Paste / Flip / Convert (EditorState+Tools.swift)
 
   private selectedIndices(): number[] {
     if (this.selectedIDs.size === 0) return [];
@@ -3625,7 +3575,7 @@ export class EditorState {
   }
 
   flipHorizontal(): void {
-    // EditorState+Tools.swift :: flipHorizontal()
+
     if (this.guardPluginEditing()) return;
     const targets = this.selectedIndices();
     if (targets.length === 0) {
@@ -3662,7 +3612,7 @@ export class EditorState {
   }
 
   slideToWipe(): void {
-    // EditorState+Tools.swift :: slideToWipe()
+
     if (this.guardPluginEditing()) return;
     const r = this.selectedIndices();
     if (r.length === 0) {
@@ -3699,7 +3649,7 @@ export class EditorState {
   }
 
   wipeToSlide(): void {
-    // EditorState+Tools.swift :: wipeToSlide()
+
     if (this.guardPluginEditing()) return;
     const r = this.selectedIndices();
     if (r.length === 0) {
@@ -3726,8 +3676,6 @@ export class EditorState {
     this.chartChanged();
     this.showToast(`Wipe ${wipes.length} 個を1本のスライドにしました`);
   }
-
-  // MARK: Slide Draft (EditorState+Tools.swift)
 
   private slideDraftIndex(): number | null {
     if (!this.slideDraft) return null;
@@ -3797,8 +3745,6 @@ export class EditorState {
     else this.showToast(`スライドを作成しました (seg ${count} 個)`);
   }
 
-  // MARK: Slide modify (EditorState+Tools.swift)
-
   get modifySlideIndex(): number | null {
     return this.modifySlideID !== null ? this.indexOfNote(this.modifySlideID) : null;
   }
@@ -3866,7 +3812,6 @@ export class EditorState {
     this.showToast(`seg #${this.chart.notes[i].segs.length} を追加しました`);
   }
 
-  // MARK: - Add segment (選択中スライドの始点〜終点の間へ中継点挿入 + Slide modify 同等の点移動)
   private slideTailBeat(n: Note): Beat {
     let maxBeat = n.beat;
     for (const s of n.segs) {
@@ -3897,7 +3842,6 @@ export class EditorState {
       const headBeat = n.beat;
       const tailBeat = this.slideTailBeat(n);
 
-      // 終点以降 (終点と同拍を含む) に別スライドがあれば選択を移す (延長は Slide modify の役割)
       if (!b.lessThan(tailBeat)) {
         const otherID = this.hitOtherSlide(p, g, n.id);
         if (otherID !== null) {
@@ -3910,7 +3854,6 @@ export class EditorState {
         }
       }
 
-      // 始点より前: 別スライドなら選択を移す。空きなら addSegPromoteHead がオンのときだけ始点繰り上げ、オフなら選択解除
       if (b.lessThan(headBeat)) {
         const otherID = this.hitOtherSlide(p, g, n.id);
         if (otherID !== null) {
@@ -3983,7 +3926,7 @@ export class EditorState {
   }
 
   private hitSegAny(p: Point2D, g: LaneGeo): [number, number] | null {
-    const reach = this.compactLayout ? 38 : 26; // EditorState+Tools.swift :: hitSegAny reach 26pt
+    const reach = this.compactLayout ? 38 : 26;
     let best: [number, number] | null = null;
     let bestScore = Infinity;
     const list = this.tapCandidateIndices(p, g, reach);
@@ -3992,7 +3935,7 @@ export class EditorState {
       const i = list ? list[k] : k;
       const n = this.chart.notes[i];
       if (!isSlideNote(n)) continue;
-      const bonus = n.id === this.modifySlideID ? 3 : 0; // EditorState+Tools.swift :: hitSegAny bonus 3
+      const bonus = n.id === this.modifySlideID ? 3 : 0;
       for (let j = 0; j < n.segs.length; j++) {
         const s = n.segs[j];
         const qy = g.py(n.beat.value + s.beat.value);
@@ -4071,10 +4014,8 @@ export class EditorState {
     this.chartChanged();
   }
 
-  // MARK: Lua Plugins (EditorState+Plugins.swift)
-
   runPlugin(item: PluginItem): void {
-    // EditorState+Plugins.swift :: EditorState.runPlugin(_:)
+
     if (this.pluginRunning) return;
     if (item.isInteractive) {
       this.toggleInteractivePlugin(item);
@@ -4084,7 +4025,7 @@ export class EditorState {
       this.showToast('このプラグインは実行できません');
       return;
     }
-    // 別の実行型プラグインを動かすときも、操作型プラグインの後始末をしてから実行する
+
     this.stopInteractivePlugin();
     if (this._tool === 'plugin') this._tool = 'unselected';
     if (this.isPlaying) this.pause();
@@ -4250,7 +4191,7 @@ export class EditorState {
   }
 
   stopPlugin(): void {
-    // EditorState+Plugins.swift :: EditorState.stopPlugin()
+
     if (this.activePluginHandle) {
       const h = this.activePluginHandle;
       h.stop();
@@ -4259,7 +4200,7 @@ export class EditorState {
   }
 
   resolvePluginDialog(answer: string | null = null): void {
-    // EditorState+Plugins.swift :: EditorState.resolvePluginDialog(_:)
+
     const res = this.pluginDialogResolver;
     this.pluginDialogResolver = null;
     if (this.pluginDialog) {
@@ -4327,7 +4268,7 @@ export class EditorState {
     };
 
     if (patch.dirty && patch.notes && patch.times && patch.effects) {
-      // 1回の実行 = Undo 1回分 (PluginBridge.swift :: touch / EditorState+Plugins.swift)
+
       this.pushUndo();
       this.chart.notes = patch.notes.map((n) => ({
         id: mapId(n.id),
@@ -4373,10 +4314,8 @@ export class EditorState {
     }
   }
 
-  // MARK: Order tap (EditorState+Plugins.swift)
-
   orderTap(p: Point2D, g: LaneGeo): void {
-    // EditorState+Plugins.swift :: orderTap(at:g:)
+
     let hitAny = false;
     const list = this.tapCandidateIndices(p, g);
     const count = list ? list.length : this.chart.notes.length;
@@ -4400,10 +4339,8 @@ export class EditorState {
     }
   }
 
-  // MARK: Interactive Plugins (EditorState+Plugins.swift :: PluginType 2)
-
   toggleInteractivePlugin(item: PluginItem): void {
-    // EditorState+Plugins.swift :: EditorState.toggleInteractivePlugin(_:)
+
     if (this.pluginRunning) return;
     if (!item.isRunnable) {
       this.showToast('このプラグインは実行できません');
@@ -4445,7 +4382,7 @@ export class EditorState {
   }
 
   stopInteractivePlugin(): void {
-    // EditorState+Plugins.swift :: EditorState.stopInteractivePlugin()
+
     this.pluginSessionLoadGen += 1;
     const s = this.pluginSession;
     if (!s) {
@@ -4463,13 +4400,13 @@ export class EditorState {
   }
 
   pluginTouch(start: Point2D, current: Point2D, g: LaneGeo, phase: LanePhase): void {
-    // EditorState+Plugins.swift :: EditorState.pluginTouch(start:current:g:phase:)
+
     const session = this.pluginSession;
     if (!session) return;
     if (phase === 'began') this.pluginDragStarted = false;
     if (!this.pluginDragStarted && this.dragMoved) {
       this.pluginDragStarted = true;
-      session.setClick(start, g, this); // OnDragStart は指を置いた位置
+      session.setClick(start, g, this);
       session.bridge.beginGesture();
       session.call('OnDragStart');
     }
@@ -4489,13 +4426,11 @@ export class EditorState {
     }
   }
 
-  // MARK: BPM (EditorState+Tools.swift :: addOrReplaceBPM / removeBPM)
-
   addOrReplaceBPM(beat: Beat, bpm: number): void {
-    // EditorState+Tools.swift :: EditorState.addOrReplaceBPM(beat:bpm:)
+
     if (this.guardPluginEditing()) return;
     if (this._clampChartRange && beat.value < 0) return;
-    const v = Math.max(10, Math.min(3000, bpm)); // EditorState+Tools.swift :: addOrReplaceBPM (10...3000)
+    const v = Math.max(10, Math.min(3000, bpm));
     this.pushUndo();
     const idx = this.chart.times.findIndex((t) => t.beat.equals(beat));
     if (idx >= 0) {
@@ -4508,7 +4443,7 @@ export class EditorState {
   }
 
   removeBPM(idx: number): void {
-    // EditorState+Tools.swift :: EditorState.removeBPM(at:)
+
     if (this.guardPluginEditing()) return;
     if (!(idx > 0 && idx < this.chart.times.length)) {
       this.showToast('先頭のBPMは削除できません');
@@ -4519,10 +4454,8 @@ export class EditorState {
     this.chartChanged();
   }
 
-  // MARK: Effect (scroll / jump) (EditorState+Tools.swift :: addOrReplaceEffect / removeEffect)
-
   addOrReplaceEffect(beat: Beat, kind: EffectKind, value: number): void {
-    // EditorState+Tools.swift :: EditorState.addOrReplaceEffect(beat:kind:value:)
+
     if (this.guardPluginEditing()) return;
     if (!Number.isFinite(value)) return;
     this.pushUndo();
@@ -4537,15 +4470,13 @@ export class EditorState {
   }
 
   removeEffect(idx: number): void {
-    // EditorState+Tools.swift :: EditorState.removeEffect(at:)
+
     if (this.guardPluginEditing()) return;
     if (!(idx >= 0 && idx < this.chart.effects.length)) return;
     this.pushUndo();
     this.chart.effects.splice(idx, 1);
     this.chartChanged();
   }
-
-  // MARK: BPM Detection Mode (EditorState+BPMDetect.swift + Web Bug Fixes & UX Upgrades)
 
   bpmDetectChartKey(): string {
     return `${this.mcName}::${this.chart.soundFile}`;
@@ -4620,7 +4551,6 @@ export class EditorState {
     );
   }
 
-  /** Bug 3 fix: Restore timeMs, x, AND anchor (plus drop uncommitted drag Undo snapshot) on pinch/cancel. */
   cancelBPMDetectTouchForPinch(): void {
     this.holdCancel();
     if (this.bpmDetect.dragMode === 'moving' && this.bpmDetect.dragMoved && this.bpmDetect.moveTargets.length > 0) {
@@ -4712,7 +4642,6 @@ export class EditorState {
     this.emitUI();
   }
 
-  /** Bug 1 fix: When the earliest marker is deleted, advance anchor to the new earliest marker's previous Beat. */
   private reanchorAfterBPMRemoval(prevBeatsByID: Map<string, Beat>, prevFirstID: string | null): void {
     if (this.bpmDetect.markers.length === 0) {
       this.bpmDetect.anchor = Beat.zero;
@@ -5071,7 +5000,7 @@ export class EditorState {
           .map((m) => ({ id: m.id, origMs: m.timeMs, origX: m.x, origW: m.w }));
         this.emitUI();
       } else {
-        // Match normal Edit mode: empty space taps place/deselect without scrolling while a tool is active.
+
         this.bpmDetect.dragMode = 'pendingTap';
       }
       return;
@@ -5103,7 +5032,6 @@ export class EditorState {
       const rawDX = g.xOf(current.x) - this.bpmDetect.moveAnchorX;
       const dx = Math.round(rawDX);
 
-      // Bug 2 fix: Lock first-marker identity to dragOrigFirstID captured at drag start
       let effectiveDeltaMs = rawDeltaMs;
       if (this.bpmDetect.snapFirstMarker && this.bpmDetect.dragOrigFirstID !== null) {
         const anchorTarget = this.bpmDetect.moveTargets.find((t) => t.id === this.bpmDetect.dragOrigFirstID);
@@ -5142,7 +5070,6 @@ export class EditorState {
       return;
     }
 
-    // phase === 'ended'
     const mode = this.bpmDetect.dragMode;
     const moved = this.bpmDetect.dragMoved;
     const toggleOnTap = this.bpmDetect.dragToggleOnTap;
@@ -5308,10 +5235,6 @@ export class EditorState {
     this.emitUI();
   }
 
-  /**
-   * Bug 5 fix: When previewClick is ON and no marker is selected, schedule preview clicks
-   * for ALL valid segments so playback seamlessly transitions across multiple segments!
-   */
   bpmDetectKeySoundTimes(): number[] {
     const out: number[] = [];
     for (const m of this.bpmDetect.markers) {

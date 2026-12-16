@@ -50,11 +50,11 @@ describe('TimeMap', () => {
       { beat: new Beat(8, 0, 1), bpm: 240 },
       { beat: new Beat(0, 0, 1), bpm: 120 },
     ]);
-    // 0..8 beats at 120 BPM = 4.0s
+
     expect(tm.secAtBeat(0)).toBeCloseTo(0, 9);
     expect(tm.secAtBeat(4)).toBeCloseTo(2.0, 9);
     expect(tm.secAtBeat(8)).toBeCloseTo(4.0, 9);
-    // 8..12 beats at 240 BPM = +1.0s => 5.0s
+
     expect(tm.secAtBeat(12)).toBeCloseTo(5.0, 9);
 
     expect(tm.beatAtSec(0)).toBeCloseTo(0, 9);
@@ -87,7 +87,7 @@ describe('ChartData', () => {
     const out = chart.serialized();
     const reparsed = ChartData.parse(out);
     expect(reparsed.serialized()).toBe(out);
-    // Notes should be sorted by beat on serialization
+
     expect(reparsed.notes.map((n) => n.beat.value)).toEqual([1, 2, 4]);
     expect(isSlideNote(reparsed.notes[0])).toBe(true);
     expect(isWipeNote(reparsed.notes[1])).toBe(true);
@@ -139,7 +139,7 @@ describe('ChartData', () => {
     expect(parseEffectValue('−１ｅ４６')).toBe(-1e46);
     expect(parseEffectValue('１Ｅ＋３２')).toBe(1e32);
     expect(parseEffectValue('1.5e-4')).toBeCloseTo(1.5e-4, 12);
-    expect(parseEffectValue('1e400')).toBeNull(); // Infinity rejected
+    expect(parseEffectValue('1e400')).toBeNull();
     expect(parseEffectValue('0x10')).toBeNull();
     expect(parseEffectValue('1e')).toBeNull();
     expect(parseEffectValue('')).toBeNull();

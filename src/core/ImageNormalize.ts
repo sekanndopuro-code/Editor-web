@@ -1,7 +1,3 @@
-// Image normalization helpers for background images and image-using plugins:
-// - Decode HEIC / HEIF photos via `heic-to` (with orientation applied) and convert to JPEG
-// - Fix EXIF orientation and convert/downscale background images so the long side is <= 2048px
-
 const HEIC_BRANDS = new Set([
   'heic',
   'heix',
@@ -44,7 +40,7 @@ export function isJpegBytes(bytes: Uint8Array): boolean {
 
 function hasKnownNonHeicMagic(bytes: Uint8Array): boolean {
   if (isJpegBytes(bytes)) return true;
-  // PNG
+
   if (
     bytes.byteLength >= 8 &&
     bytes[0] === 0x89 &&
@@ -54,7 +50,7 @@ function hasKnownNonHeicMagic(bytes: Uint8Array): boolean {
   ) {
     return true;
   }
-  // GIF
+
   if (
     bytes.byteLength >= 6 &&
     bytes[0] === 0x47 &&
@@ -64,7 +60,7 @@ function hasKnownNonHeicMagic(bytes: Uint8Array): boolean {
   ) {
     return true;
   }
-  // WebP
+
   if (
     bytes.byteLength >= 12 &&
     readAscii4(bytes, 0) === 'RIFF' &&
@@ -72,7 +68,7 @@ function hasKnownNonHeicMagic(bytes: Uint8Array): boolean {
   ) {
     return true;
   }
-  // BMP
+
   if (bytes.byteLength >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
     return true;
   }
@@ -191,10 +187,10 @@ export function parseJpegExifOrientation(bytes: Uint8Array): number {
     if (
       marker === 0xe1 &&
       segLen >= 14 &&
-      bytes[pos + 2] === 0x45 && // E
-      bytes[pos + 3] === 0x78 && // x
-      bytes[pos + 4] === 0x69 && // i
-      bytes[pos + 5] === 0x66 && // f
+      bytes[pos + 2] === 0x45 &&
+      bytes[pos + 3] === 0x78 &&
+      bytes[pos + 4] === 0x69 &&
+      bytes[pos + 5] === 0x66 &&
       bytes[pos + 6] === 0x00 &&
       bytes[pos + 7] === 0x00
     ) {
@@ -282,7 +278,7 @@ async function decodeBlobWithBrowser(blob: Blob): Promise<{
           close: () => bitmap.close(),
         };
       } catch {
-        // Fall through to HTMLImageElement
+
       }
     }
   }

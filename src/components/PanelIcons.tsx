@@ -1,4 +1,3 @@
-// Clean geometric vector icons for editor panels, menus, and toolbars
 import React from 'react';
 import { SwiftColors } from '../state/EditorConstants';
 
@@ -522,14 +521,13 @@ export const MoreMenuIcon: React.FC<{ kind: MoreMenuIconKind; color: string; row
   );
 };
 
-
 export const PlayGlyph: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => {
-  // PanelIcons.swift :: PlayGlyph (tint 0.955, outer ~32x28)
-  const tint = SwiftColors.playGlyphTint; // PanelIcons.swift :: PlayGlyph.tint
+
+  const tint = SwiftColors.playGlyphTint;
   if (isPlaying) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-        {/* PanelIcons.swift :: PlayGlyph (spacing: 8, width: 9.5, height: 28, cornerRadius: 2.5) */}
+
         <div style={{ width: 9.5, height: 28, borderRadius: 2.5, backgroundColor: tint }} />
         <div style={{ width: 9.5, height: 28, borderRadius: 2.5, backgroundColor: tint }} />
       </div>
@@ -540,13 +538,13 @@ export const PlayGlyph: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => {
       width={26}
       height={22}
       viewBox="0 0 26 22"
-      style={{ display: 'block', overflow: 'visible', transform: 'translateX(1.7px)' }} // PanelIcons.swift :: PlayGlyph (frame 26x22, offset x: 1.7)
+      style={{ display: 'block', overflow: 'visible', transform: 'translateX(1.7px)' }}
     >
       <polygon
-        points="0,0 0,22 26,11" // PanelIcons.swift :: PlayTriangleShape
+        points="0,0 0,22 26,11"
         fill={tint}
         stroke={tint}
-        strokeWidth={6} // PanelIcons.swift :: PlayGlyph (lineWidth: 6)
+        strokeWidth={6}
         strokeLinejoin="round"
       />
     </svg>

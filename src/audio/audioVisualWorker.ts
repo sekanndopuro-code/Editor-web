@@ -1,4 +1,3 @@
-// Dedicated Web Worker for off-main-thread waveform mipmap and multi-mode spectrogram RG generation.
 import {
   computeSpectrogramRG,
   type SpectrogramOptions,

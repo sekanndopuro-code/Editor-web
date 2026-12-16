@@ -1,6 +1,3 @@
-// Slide mode perspective projection & HUD layout constants.
-// Ported from Sources/TestPlay/SlideLayout.swift (including exact 3D projection matrix for WebGL2).
-
 export interface SlidePoint {
   x: number;
   y: number;
@@ -35,7 +32,6 @@ export class SlidePlane {
     return SlidePlane.invGap0 + SlidePlane.invGapSlope * Y;
   }
 
-  /** Plane (X, Y where Y=0 is judge line, upward positive) -> screen (x, y) */
   screen(X: number, Y: number): SlidePoint {
     const dd = this.d(Y);
     return {
@@ -48,12 +44,6 @@ export class SlidePlane {
     return (this.kx * this.height) / this.d(Y);
   }
 
-  /**
-   * Column-major 4x4 projection matrix for WebGL2 vertex shader:
-   * `gl_Position = u_proj * vec4(lx, ly, 0.0, 1.0)` maps layer coords `(lx = X, ly = 1080 - Y)`
-   * directly to WebGL NDC `[-1, 1] x [-1, 1]` (Y upward), matching `screen(X, Y)` exactly.
-   * Ported verbatim from SlideLayout.swift :: SlidePlane.metalProjectionMatrix.
-   */
   projectionMatrix3D(): Float32Array {
     const W = this.width;
     const H = this.height;
@@ -75,7 +65,6 @@ export class SlidePlane {
     const invW2 = 2.0 / Math.max(W, 1.0);
     const invH2 = 2.0 / Math.max(H, 1.0);
 
-    // Column-major order for GLSL mat4
     return new Float32Array([
       invW2 * a0 - a3, a3 - invH2 * a1, 0, a3,
       invW2 * a4 - a7, a7 - invH2 * a5, 0, a7,
@@ -84,9 +73,6 @@ export class SlidePlane {
     ]);
   }
 
-  /**
-   * Column-major 4x4 orthographic matrix mapping screen coords (0..W, 0..H, Y-down) to WebGL NDC.
-   */
   orthoMatrix2D(): Float32Array {
     const sx = 2.0 / Math.max(this.width, 1.0);
     const sy = -2.0 / Math.max(this.height, 1.0);

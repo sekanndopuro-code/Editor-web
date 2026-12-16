@@ -1,4 +1,3 @@
-// Lazy-loaded single-request WebP sprite atlas for TestPlay skins.
 import atlasMeta from './skinAtlas.json';
 
 export interface AtlasFrame {
@@ -65,7 +64,7 @@ export async function loadSkinAtlas(timeoutMs = 4000): Promise<LoadedSkinAtlas |
           try {
             controller.abort();
           } catch {
-            // ignore
+
           }
         }, timeoutMs)
       : null;
@@ -82,7 +81,7 @@ export async function loadSkinAtlas(timeoutMs = 4000): Promise<LoadedSkinAtlas |
             return cachedAtlas;
           }
         } catch {
-          // Fallback to HTMLImageElement
+
         }
       }
 

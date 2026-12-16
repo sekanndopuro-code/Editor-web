@@ -23,11 +23,10 @@ describe('Edit state regression checks', () => {
     const state = makeState();
     state.editing = true;
     state.tool = 'slide';
-    // Push one prior edit into undoStack
+
     state.pushUndo();
     const beforeUndoCount = state.undoCount;
 
-    // Place only the slide head (draft not yet in chart.notes)
     state.slideDraft = { noteID: 999999, beat: Beat.ticks(4, 1), x: 120, w: 32 };
     state.undo();
 
@@ -68,7 +67,6 @@ describe('Edit state regression checks', () => {
     state.widthSliderMoved(64);
     expect(state.undoCount).toBe(1);
 
-    // Load a new chart while width slider was never ended
     state.loadChartJSON(
       JSON.stringify({
         meta: { version: 'New', song: { title: 'NewChart', artist: 'B' } },
@@ -79,7 +77,7 @@ describe('Edit state regression checks', () => {
     );
     state.pushUndo();
     expect(state.undoCount).toBe(1);
-    // Starting width slider on new chart should not drop the new chart's undo
+
     state.widthSliderBegan();
     expect(state.undoCount).toBe(1);
   });
@@ -87,7 +85,7 @@ describe('Edit state regression checks', () => {
   it('undo/redo restores partially-deleted selectedIDs and orderIDs without re-selecting manually deselected notes', () => {
     const state = makeState();
     state.editing = true;
-    // Add a third slide note so we have 3 notes on the chart
+
     state.loadChartJSON(
       JSON.stringify({
         meta: { version: 'Test', song: { title: 'Test', artist: 'A' } },
@@ -104,7 +102,6 @@ describe('Edit state regression checks', () => {
     state.selectedIDs = new Set([n1.id, n2.id, n3.id]);
     state.orderIDs = [n2.id, n1.id, n3.id];
 
-    // Simulate join plugin deleting n2 & n3 while leaving n1 selected
     state.pushUndo();
     state.chart.notes = [n1];
     state.selectedIDs = new Set([n1.id]);
@@ -112,22 +109,18 @@ describe('Edit state regression checks', () => {
     expect(Array.from(state.selectedIDs)).toEqual([n1.id]);
     expect(state.orderIDs).toEqual([n1.id]);
 
-    // Undo restores n2 & n3 along with their selection and original orderIDs
     state.undo();
     expect(state.selectedIDs).toEqual(new Set([n1.id, n2.id, n3.id]));
     expect(state.orderIDs).toEqual([n2.id, n1.id, n3.id]);
 
-    // Redo prunes back to n1 only
     state.redo();
     expect(state.selectedIDs).toEqual(new Set([n1.id]));
     expect(state.orderIDs).toEqual([n1.id]);
 
-    // Undo again restores all 3
     state.undo();
     expect(state.selectedIDs).toEqual(new Set([n1.id, n2.id, n3.id]));
     expect(state.orderIDs).toEqual([n2.id, n1.id, n3.id]);
 
-    // Manually deselecting n1 before an unrelated edit + undo must not re-select n1
     state.selectedIDs = new Set([n1.id]);
     state.pushUndo();
     state.chart.notes = [...state.chart.notes, { ...n1, segs: [], x: 100, id: 99999 }];

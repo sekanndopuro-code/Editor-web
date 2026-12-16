@@ -1,4 +1,3 @@
-// Pure chart review & repair algorithms extracted from EditorState.ts for testability and modularity.
 import { Beat, gcdInt } from '../core/Beat';
 import { isSlideNote, isWipeNote, type Note } from '../core/ChartModel';
 
@@ -18,9 +17,6 @@ export interface DuplicateSegFixPlan {
   affectedSlides: number;
 }
 
-/**
- * レーン幅 [0, 255] からはみ出しているノーツ数と先頭拍を調べる (EditorState+Meta.swift :: overflowNotes)
- */
 export function findOverflowNotes(notes: readonly Note[]): OverflowSummary {
   let count = 0;
   let first: Beat | null = null;
@@ -44,9 +40,6 @@ export function findOverflowNotes(notes: readonly Note[]): OverflowSummary {
   return { count, firstBeat: first };
 }
 
-/**
- * 同時刻に横幅が重なっているタップノーツの先頭拍を返す (EditorState+Meta.swift :: firstOverlapBeat)
- */
 export function findFirstOverlapBeat(notes: readonly Note[], minGap = 1.0): Beat | null {
   const taps: { beat: Beat; left: number; right: number }[] = [];
   for (const n of notes) {
@@ -73,17 +66,10 @@ export function findFirstOverlapBeat(notes: readonly Note[], minGap = 1.0): Beat
   return null;
 }
 
-/**
- * 各スライドの中継点 (seg) 配列全体でタイミング (beat) が重複しているものを検出し、
- * 後ろに出現した中継点へ +1/65536 拍ずつ加算して一括修正するプランを計算する。
- * - 3点以上の重複や加算後の衝突も連番で回避する
- * - 始点 [0, 0, 1] 自体は重複対象に含めない (seg 同士の重複のみ対象)
- * - 非隣接の重複 (折り返し・逆走スライド等) も含め、スライド内すべての seg の beat を一意にする
- */
 export function computeDuplicateSegBeatFixes(notes: readonly Note[]): DuplicateSegFixPlan {
-  const STEP_DEN = 65_536; // 2^16
+  const STEP_DEN = 65_536;
   const STEP_DEN_BIG = 65_536n;
-  const MAX_EXACT_DEN_BIG = 1_099_511_627_776n; // 2^40 (Beat.ts :: commonDen upper bound)
+  const MAX_EXACT_DEN_BIG = 1_099_511_627_776n;
   const MAX_SAFE_INT_BIG = BigInt(Number.MAX_SAFE_INTEGER);
 
   const gcdBig = (a: bigint, b: bigint): bigint => {
@@ -156,7 +142,7 @@ export function computeDuplicateSegBeatFixes(notes: readonly Note[]): DuplicateS
       const d1 = Number(lBig / gg);
       return { beat: new Beat(m1, n1, d1), key: `${m1}:${n1}/${d1}` };
     }
-    // 分母が極端に大きい非2冪分数のみ 1/65536 拍単位へ丸めてから step を加算する
+
     const baseNum = Math.round((n0 / d0) * STEP_DEN) + step;
     const q = Math.floor(baseNum / STEP_DEN);
     const rem = baseNum - q * STEP_DEN;

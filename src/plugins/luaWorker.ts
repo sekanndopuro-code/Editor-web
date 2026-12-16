@@ -1,7 +1,3 @@
-// Web Worker host for running Lua plugins off the main UI thread.
-// Installs LuaEngineSource (Lua -> JS transpiler + stdlib + Editor API + LuaHost) once in the Worker scope
-// and reuses the warm Worker across runs. Uses __nativeDirect to bypass JSON roundtrips and batches log posts.
-
 import { installLuaEngine } from './LuaEngineSource';
 import { LuaSuspendError, PluginBridgeWorker } from './PluginBridgeWorker';
 import type { LuaWorkerRequest, LuaWorkerResponse, PluginInfo } from './PluginTypes';

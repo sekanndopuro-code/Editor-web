@@ -1,5 +1,3 @@
-// Built-in Lua plugins (5 core plugins from BuiltinPlugins.swift)
-
 export interface BuiltinPluginEntry {
   readonly fileName: string;
   readonly source: string;

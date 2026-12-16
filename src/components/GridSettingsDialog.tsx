@@ -1,19 +1,18 @@
-// GridSettingsDialog.swift :: GridSettingsDialog / GridDialogFrameShape / GridBarShape
 import React, { useRef, useState } from 'react';
 import { DesignScreen, panelLabelFontCss, panelMenuFontCss } from '../state/EditorConstants';
 import type { EditorState } from '../state/EditorState';
 
-const MIN_LINES = 1; // GridSettingsDialog.swift :: GridSettingsDialog.minLines
-const MAX_LINES = 64; // GridSettingsDialog.swift :: GridSettingsDialog.maxLines
-const DESIGN_W = 801.25; // GridSettingsDialog.swift :: GridSettingsDialog.designW
-const DESIGN_H = 356.25; // GridSettingsDialog.swift :: GridSettingsDialog.designH
-const LABEL_W = 166.5; // GridSettingsDialog.swift :: GridSettingsDialog.labelW
-const LABEL_GAP = 20.5; // GridSettingsDialog.swift :: GridSettingsDialog.labelGap
-const BAR_W = 584; // GridSettingsDialog.swift :: GridSettingsDialog.barW
-const BAR_H = 35; // GridSettingsDialog.swift :: GridSettingsDialog.barH
-const BOX_SIZE = 36.5; // GridSettingsDialog.swift :: GridSettingsDialog.boxSize
-const BUTTON_W = 192.75; // GridSettingsDialog.swift :: GridSettingsDialog.buttonW
-const BUTTON_H = 50.75; // GridSettingsDialog.swift :: GridSettingsDialog.buttonH
+const MIN_LINES = 1;
+const MAX_LINES = 64;
+const DESIGN_W = 801.25;
+const DESIGN_H = 356.25;
+const LABEL_W = 166.5;
+const LABEL_GAP = 20.5;
+const BAR_W = 584;
+const BAR_H = 35;
+const BOX_SIZE = 36.5;
+const BUTTON_W = 192.75;
+const BUTTON_H = 50.75;
 
 export const GridSettingsDialog: React.FC<{
   state: EditorState;
@@ -27,7 +26,7 @@ export const GridSettingsDialog: React.FC<{
   const draggingRef = useRef(false);
 
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
-  const dialogScale = Math.min(1, (designWidth - 24) / DESIGN_W, (designHeight - 24) / DESIGN_H); // GridSettingsDialog.swift :: body (scale)
+  const dialogScale = Math.min(1, (designWidth - 24) / DESIGN_W, (designHeight - 24) / DESIGN_H);
 
   const clamped = Math.min(Math.max(lines, MIN_LINES), MAX_LINES);
   const frac = (clamped - MIN_LINES) / (MAX_LINES - MIN_LINES);
@@ -40,7 +39,7 @@ export const GridSettingsDialog: React.FC<{
     const localX = ((clientX - rect.left) / Math.max(rect.width, 1)) * BAR_W;
     const f = Math.min(Math.max(localX / BAR_W, 0), 1);
     const span = MAX_LINES - MIN_LINES;
-    setLines(MIN_LINES + Math.round(f * span)); // GridSettingsDialog.swift :: bar drag
+    setLines(MIN_LINES + Math.round(f * span));
   };
 
   return (
@@ -53,7 +52,7 @@ export const GridSettingsDialog: React.FC<{
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: 'rgba(0, 0, 0, 0.25)',
-        backdropFilter: 'blur(18px)', // GridSettingsDialog.swift :: BackdropBlur
+        backdropFilter: 'blur(18px)',
         WebkitBackdropFilter: 'blur(18px)',
       }}
     >
@@ -66,7 +65,7 @@ export const GridSettingsDialog: React.FC<{
           transformOrigin: 'center center',
         }}
       >
-        {/* GridDialogFrameShape (GridSettingsDialog.swift :: GridDialogFrameShape) */}
+
         <svg
           width={DESIGN_W}
           height={DESIGN_H}
@@ -86,12 +85,11 @@ export const GridSettingsDialog: React.FC<{
           />
         </svg>
 
-        {/* Grid lines row (y: 46.25) */}
         <div
           style={{
             position: 'absolute',
             left: 0,
-            top: 46.25, // GridSettingsDialog.swift :: dialog
+            top: 46.25,
             height: BAR_H,
             display: 'flex',
             alignItems: 'center',
@@ -102,7 +100,7 @@ export const GridSettingsDialog: React.FC<{
               width: LABEL_W,
               textAlign: 'right',
               color: '#ffffff',
-              font: panelLabelFontCss(19, fontBoost), // GridSettingsDialog.swift :: linesRow
+              font: panelLabelFontCss(19, fontBoost),
               lineHeight: 1,
             }}
           >
@@ -178,7 +176,7 @@ export const GridSettingsDialog: React.FC<{
               style={{
                 position: 'relative',
                 color: '#ffffff',
-                font: panelMenuFontCss(23, fontBoost), // GridSettingsDialog.swift :: bar
+                font: panelMenuFontCss(23, fontBoost),
                 lineHeight: 1,
                 pointerEvents: 'none',
               }}
@@ -188,15 +186,14 @@ export const GridSettingsDialog: React.FC<{
           </div>
         </div>
 
-        {/* Grid align row (y: 117.75) */}
         <div
           onClick={() => setAlign((v) => !v)}
           style={{
             position: 'absolute',
             left: 0,
-            top: 117.75, // GridSettingsDialog.swift :: dialog
-            width: LABEL_W + LABEL_GAP + BOX_SIZE + 8, // GridSettingsDialog.swift :: alignRow
-            height: 44, // GridSettingsDialog.swift :: alignRow
+            top: 117.75,
+            width: LABEL_W + LABEL_GAP + BOX_SIZE + 8,
+            height: 44,
             display: 'flex',
             alignItems: 'center',
             cursor: 'pointer',
@@ -207,7 +204,7 @@ export const GridSettingsDialog: React.FC<{
               width: LABEL_W,
               textAlign: 'right',
               color: '#ffffff',
-              font: panelLabelFontCss(19, fontBoost), // GridSettingsDialog.swift :: alignRow
+              font: panelLabelFontCss(19, fontBoost),
               lineHeight: 1,
             }}
           >
@@ -219,7 +216,7 @@ export const GridSettingsDialog: React.FC<{
               marginLeft: LABEL_GAP,
               width: BOX_SIZE,
               height: BOX_SIZE,
-              border: '2.4px solid #ffffff', // GridSettingsDialog.swift :: checkbox
+              border: '2.4px solid #ffffff',
               boxSizing: 'border-box',
             }}
           >
@@ -231,10 +228,10 @@ export const GridSettingsDialog: React.FC<{
                 style={{ position: 'absolute', inset: -2.4, display: 'block' }}
               >
                 <polyline
-                  points="8.2,19.5 14.2,25.5 28.5,11.5" // GridSettingsDialog.swift :: checkbox
+                  points="8.2,19.5 14.2,25.5 28.5,11.5"
                   fill="none"
                   stroke="#ffffff"
-                  strokeWidth={3.2} // GridSettingsDialog.swift :: checkbox
+                  strokeWidth={3.2}
                   strokeLinecap="butt"
                   strokeLinejoin="miter"
                 />
@@ -243,14 +240,13 @@ export const GridSettingsDialog: React.FC<{
           </div>
         </div>
 
-        {/* 戻る / 完了 buttons (x: 197.5, y: 267, spacing: 21.5) */}
         <div
           style={{
             position: 'absolute',
-            left: 197.5, // GridSettingsDialog.swift :: dialog
-            top: 267, // GridSettingsDialog.swift :: dialog
+            left: 197.5,
+            top: 267,
             display: 'flex',
-            gap: 21.5, // GridSettingsDialog.swift :: dialog
+            gap: 21.5,
           }}
         >
           <GridActionButton
@@ -286,19 +282,19 @@ const GridActionButton: React.FC<{ title: string; onClick: () => void }> = ({ ti
       onPointerLeave={() => setPressed(false)}
       onPointerCancel={() => setPressed(false)}
       style={{
-        width: BUTTON_W, // GridSettingsDialog.swift :: buttonW
-        height: BUTTON_H, // GridSettingsDialog.swift :: buttonH
-        backgroundColor: 'rgba(0, 0, 0, 0.25)', // GridSettingsDialog.swift :: dialogButton
-        border: '1.75px solid #ffffff', // GridSettingsDialog.swift :: dialogButton
+        width: BUTTON_W,
+        height: BUTTON_H,
+        backgroundColor: 'rgba(0, 0, 0, 0.25)',
+        border: '1.75px solid #ffffff',
         color: '#ffffff',
         fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-        fontSize: 22, // GridSettingsDialog.swift :: dialogButton
-        fontWeight: 300, // GridSettingsDialog.swift :: dialogButton
+        fontSize: 22,
+        fontWeight: 300,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         cursor: 'pointer',
-        opacity: pressed ? 0.55 : 1, // GridSettingsDialog.swift :: GridDialogButtonStyle
+        opacity: pressed ? 0.55 : 1,
         padding: 0,
       }}
     >

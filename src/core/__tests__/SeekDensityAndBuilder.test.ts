@@ -6,9 +6,9 @@ import { SeekDensity } from '../SeekDensity';
 
 describe('SeekDensity', () => {
   it('bins note timestamps and normalizes capped ratios', () => {
-    const tm = new TimeMap([{ beat: Beat.zero, bpm: 60 }]); // 1 beat = 1 sec
+    const tm = new TimeMap([{ beat: Beat.zero, bpm: 60 }]);
     const notes: Note[] = [];
-    // 25 notes at t=0.1s (exceeds levelCap=20) + 10 notes at t=60s
+
     for (let i = 0; i < 25; i++) {
       notes.push({ id: nextNoteID(), beat: new Beat(0, 1, 10), x: 64, w: 64, segs: [], extra: {} });
     }
@@ -53,7 +53,7 @@ describe('buildPlayChart', () => {
             w: 64,
             seg: [
               { beat: [2, 0, 1], x: 40 },
-              { beat: [1, 0, 1], x: -20 }, // goes backwards in time -> path cuts off, ribbon keeps all
+              { beat: [1, 0, 1], x: -20 },
             ],
           },
         ],

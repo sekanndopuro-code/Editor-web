@@ -1,4 +1,3 @@
-// EditorView.swift :: DesignCanvas / FrameCanvas / EditorBackground / StripView / SeekPanel / LaneView / LaneWidthSlider / PopupLayer / EditorView
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SongPCM, unlockAudioContext } from '../audio/AudioEngine';
 import { BACKGROUND_MAX_LONG_SIDE, prepareBackgroundImage } from '../core/ImageNormalize';
@@ -90,16 +89,15 @@ class TestPlayErrorBoundary extends React.Component<
   }
 }
 
-// Popup layout constants from EditorView.swift
-const POPUP_WIDTH = 57.8; // EditorView.swift :: EditorView.popupWidth
-const POPUP_ROW_HEIGHT = 51.6; // EditorView.swift :: EditorView.popupRowHeight
-const POPUP_PAD = 10.4; // EditorView.swift :: EditorView.popupPad
-const MORE_WIDTH = 275; // EditorView.swift :: EditorView.moreWidth
-const MORE_ROW_HEIGHT = 45.6; // EditorView.swift :: EditorView.moreRowHeight
-const MORE_PAD = 2; // EditorView.swift :: EditorView.morePad
-const MORE_TEXT_X = 54.5; // EditorView.swift :: EditorView.moreTextX
-const MORE_TOP_ABOVE_BUTTON = 263; // EditorView.swift :: EditorView.moreTopAboveButton
-const MORE_ROW_COUNT = 10; // EditorView.swift :: EditorView.moreRowCount
+const POPUP_WIDTH = 57.8;
+const POPUP_ROW_HEIGHT = 51.6;
+const POPUP_PAD = 10.4;
+const MORE_WIDTH = 275;
+const MORE_ROW_HEIGHT = 45.6;
+const MORE_PAD = 2;
+const MORE_TEXT_X = 54.5;
+const MORE_TOP_ABOVE_BUTTON = 263;
+const MORE_ROW_COUNT = 10;
 const REVIEW_PAD = 4;
 const REVIEW_ROW_COUNT = 2;
 
@@ -108,13 +106,6 @@ function isTextEditableTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest('input, textarea, [contenteditable="true"]'));
 }
 
-/**
- * Suppresses iPadOS Safari's native long-press text-selection magnifying loupe ("虫眼鏡")
- * and callout menu on interactive canvas / drag surfaces. CSS `user-select: none` and
- * `touch-action: none` alone do not stop UIKit's gesture recognizer on PointerEvent-only
- * surfaces; a non-passive `touchstart`/`touchmove` `preventDefault()` cancels it while
- * leaving PointerEvents (`pointerdown`/`pointermove`/`pointerup`) intact.
- */
 function useSuppressSafariLoupe(
   ref: React.RefObject<HTMLElement | null>,
   options?: { skipButtons?: boolean }
@@ -152,8 +143,6 @@ function useSuppressSafariLoupe(
   }, [ref, skipButtons]);
 }
 
-// MARK: - FrameCanvas (EditorView.swift :: FrameCanvas)
-
 const FrameCanvas: React.FC<{
   state: EditorState;
   width: number;
@@ -173,7 +162,6 @@ const FrameCanvas: React.FC<{
 
   const isTestPlayOpen = state.testLaunch !== null;
 
-  // Release canvas backing store immediately on unmount (e.g. toggling spectrogram OFF on iPhone Safari).
   useEffect(() => {
     return () => {
       const canvas = canvasRef.current;
@@ -184,8 +172,6 @@ const FrameCanvas: React.FC<{
     };
   }, []);
 
-  // Release hidden editor canvas backing stores while fullscreen TestPlay is active
-  // to reduce peak GPU/RAM memory pressure on iPhone/iPad Safari.
   useEffect(() => {
     if (!isTestPlayOpen) return;
     const canvas = canvasRef.current;
@@ -200,15 +186,13 @@ const FrameCanvas: React.FC<{
     if (state.testLaunch !== null) return;
     const canvas = canvasRef.current;
     if (!canvas || width <= 0 || height <= 0) return;
-    // 描画解像度の上限 (SETTING「描画の細かさ」)。端末の倍率がそれ以下ならそのまま。
-    // iPad などの縮小表示 (designScale < 1) で 1.0 未満にぼやけないようにしつつ、
-    // 物理ピクセル解像度 (deviceDpr * designScale) を超える過剰描画を防ぐ。
+
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = Math.min(deviceDpr, dprCap);
     const targetScale = dpr * Math.max(1, designScale);
     let backingScale =
       designScale < 1 ? Math.max(1, Math.min(deviceDpr * designScale, targetScale)) : targetScale;
-    // Hard safety cap against Safari WebKit canvas OOM crashes on transient layout spikes
+
     const MAX_CANVAS_SIDE = 4096;
     const MAX_CANVAS_PIXELS = 12_000_000;
     const maxScaleBySide = Math.min(MAX_CANVAS_SIDE / width, MAX_CANVAS_SIDE / height);
@@ -258,14 +242,12 @@ const FrameCanvas: React.FC<{
   );
 };
 
-// MARK: - EditorBackground (EditorView.swift :: EditorBackground)
-
 const EditorBackground: React.FC<{ state: EditorState }> = ({ state }) => (
   <div
     style={{
       position: 'absolute',
       inset: 0,
-      backgroundColor: '#000000', // EditorView.swift :: EditorBackground
+      backgroundColor: '#000000',
       pointerEvents: 'none',
       overflow: 'hidden',
     }}
@@ -287,15 +269,13 @@ const EditorBackground: React.FC<{ state: EditorState }> = ({ state }) => (
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundColor: `rgba(0, 0, 0, ${state.bgDim})`, // EditorView.swift :: EditorBackground
+            backgroundColor: `rgba(0, 0, 0, ${state.bgDim})`,
           }}
         />
       </>
     )}
   </div>
 );
-
-// MARK: - ZoomButton & FXButton (EditorView.swift)
 
 const ZoomButton: React.FC<{
   isPlus: boolean;
@@ -304,7 +284,7 @@ const ZoomButton: React.FC<{
   designScale: number;
   onClick: () => void;
 }> = ({ isPlus, scale, compact, designScale, onClick }) => {
-  // EditorView.swift :: ZoomButton
+
   const hit = StripButtonLayout.hit(scale, compact, designScale);
   return (
     <button
@@ -327,8 +307,8 @@ const ZoomButton: React.FC<{
       <div
         style={{
           position: 'relative',
-          width: 39, // EditorView.swift :: ZoomButton
-          height: 45, // EditorView.swift :: ZoomButton
+          width: 39,
+          height: 45,
           transform: `scale(${scale})`,
           transformOrigin: 'left center',
         }}
@@ -347,7 +327,7 @@ const ZoomButton: React.FC<{
           style={{
             position: 'absolute',
             left: 19.5,
-            top: 22.5, // EditorView.swift :: ZoomButton
+            top: 22.5,
             transform: 'translate(-50%, -50%)',
             pointerEvents: 'none',
           }}
@@ -359,8 +339,8 @@ const ZoomButton: React.FC<{
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
-                width: 3.3, // EditorView.swift :: ZoomButton
-                height: 25, // EditorView.swift :: ZoomButton
+                width: 3.3,
+                height: 25,
                 backgroundColor: '#ffffff',
                 transform: 'translate(-50%, -50%)',
               }}
@@ -380,7 +360,7 @@ const FXButton: React.FC<{
   fontBoost: number;
   onClick: () => void;
 }> = ({ isOn, scale, compact, designScale, fontBoost, onClick }) => {
-  // EditorView.swift :: FXButton
+
   const hit = StripButtonLayout.hit(scale, compact, designScale);
   return (
     <button
@@ -403,8 +383,8 @@ const FXButton: React.FC<{
       <div
         style={{
           position: 'relative',
-          width: 39, // EditorView.swift :: FXButton
-          height: 45, // EditorView.swift :: FXButton
+          width: 39,
+          height: 45,
           transform: `scale(${scale})`,
           transformOrigin: 'left center',
         }}
@@ -423,11 +403,11 @@ const FXButton: React.FC<{
           style={{
             position: 'absolute',
             left: 19.5,
-            top: 22.5, // EditorView.swift :: FXButton
+            top: 22.5,
             transform: 'translate(-50%, -50%)',
-            font: panelMenuFontCss(21, Math.min(fontBoost, 1.2)), // EditorView.swift :: FXButton
+            font: panelMenuFontCss(21, Math.min(fontBoost, 1.2)),
             color: '#ffffff',
-            textShadow: isOn ? '0 0 1px rgba(0, 0, 0, 0.35)' : 'none', // EditorView.swift :: FXButton
+            textShadow: isOn ? '0 0 1px rgba(0, 0, 0, 0.35)' : 'none',
             lineHeight: 1,
             pointerEvents: 'none',
           }}
@@ -438,8 +418,6 @@ const FXButton: React.FC<{
     </button>
   );
 };
-
-// MARK: - StripView (EditorView.swift :: StripView)
 
 const StripView: React.FC<{
   state: EditorState;
@@ -497,7 +475,7 @@ const StripView: React.FC<{
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
-          // Ignore Safari pointer capture edge cases
+
         }
       }}
       onPointerMove={(e) => {
@@ -521,7 +499,7 @@ const StripView: React.FC<{
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
         } catch {
-          // Ignore Safari pointer capture release errors
+
         }
       }}
       onPointerCancel={(e) => {
@@ -536,7 +514,7 @@ const StripView: React.FC<{
       }}
       style={{
         position: 'relative',
-        zIndex: 1, // EditorView.swift :: EditorView (above LaneView)
+        zIndex: 1,
         width: stripWidth,
         height: designHeight,
         overflow: 'hidden',
@@ -558,7 +536,6 @@ const StripView: React.FC<{
         draw={(ctx, size) => StripRenderer.draw(ctx, size, state)}
       />
 
-      {/* Zoom - / + buttons and Zoom label */}
       <div
         style={{
           position: 'absolute',
@@ -586,11 +563,11 @@ const StripView: React.FC<{
         />
         <div
           style={{
-            marginLeft: 4 * layout.scale, // EditorView.swift :: StripView
-            marginTop: 3, // EditorView.swift :: StripView
+            marginLeft: 4 * layout.scale,
+            marginTop: 3,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             fontSize: layout.labelFont,
-            color: 'rgba(255, 255, 255, 0.7)', // EditorView.swift :: StripView
+            color: 'rgba(255, 255, 255, 0.7)',
             lineHeight: 1.1,
             pointerEvents: 'none',
           }}
@@ -599,7 +576,6 @@ const StripView: React.FC<{
         </div>
       </div>
 
-      {/* FX button */}
       <div
         style={{
           position: 'absolute',
@@ -620,8 +596,6 @@ const StripView: React.FC<{
   );
 };
 
-// MARK: - SeekPanel + PlayToggleButton (EditorView.swift :: SeekPanel / SeekView / PlayToggleButton)
-
 const SeekPanel: React.FC<{
   state: EditorState;
   designHeight: number;
@@ -634,12 +608,12 @@ const SeekPanel: React.FC<{
   const playPointerIdRef = useRef<number | null>(null);
 
   const H = designHeight;
-  const btnH = Math.min(H / 5, Math.max(60, H - 340)); // EditorView.swift :: SeekPanel
-  const btnW = SeekPanelConstants.totalWidth - 2; // EditorView.swift :: SeekPanel
-  const stubW = SeekPanelConstants.hexCenterX - SeekPanelConstants.playHexWidth / 2 + 1; // EditorView.swift :: SeekPanel
+  const btnH = Math.min(H / 5, Math.max(60, H - 340));
+  const btnW = SeekPanelConstants.totalWidth - 2;
+  const stubW = SeekPanelConstants.hexCenterX - SeekPanelConstants.playHexWidth / 2 + 1;
   const hexOffsetX = SeekPanelConstants.hexCenterX - btnW / 2;
 
-    SeekPanelConstants.playHexWidth - SeekPanelConstants.playBorder * 2 * 1.1547; // EditorView.swift :: PlayToggleButton
+    SeekPanelConstants.playHexWidth - SeekPanelConstants.playBorder * 2 * 1.1547;
   const hexFill = pressed ? SwiftColors.playHexPressed : SwiftColors.playHexFill;
   useSuppressSafariLoupe(seekDivRef);
 
@@ -650,7 +624,7 @@ const SeekPanel: React.FC<{
     const localY = (clientY - rect.top) / designScale;
     const regionTop = SeekRenderer.touchTopPad;
     const regionBottom = Math.max(regionTop + 1, H - SeekRenderer.touchBottomPad);
-    const f = 1.0 - (localY - regionTop) / (regionBottom - regionTop); // Aligned with SeekRenderer.yOf
+    const f = 1.0 - (localY - regionTop) / (regionBottom - regionTop);
     state.seek(f);
   };
 
@@ -658,7 +632,7 @@ const SeekPanel: React.FC<{
     <div
       style={{
         position: 'relative',
-        zIndex: 1, // EditorView.swift :: EditorView (above LaneView)
+        zIndex: 1,
         width: SeekPanelConstants.totalWidth,
         height: designHeight,
         flexShrink: 0,
@@ -676,7 +650,7 @@ const SeekPanel: React.FC<{
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
-              // Ignore Safari pointer capture edge cases
+
             }
             updateSeekFromClientY(e.clientY);
           }}
@@ -695,7 +669,7 @@ const SeekPanel: React.FC<{
                 e.currentTarget.releasePointerCapture(e.pointerId);
               }
             } catch {
-              // Ignore Safari pointer capture release errors
+
             }
           }}
           onPointerCancel={(e) => {
@@ -741,7 +715,7 @@ const SeekPanel: React.FC<{
             designScale={designScale}
             paintKey={() => {
               const cur = state.currentSec();
-              // Throttle time-label redraws to ~20fps during playback to keep low-end Android UI threads responsive
+
               const curKey = state.isPlaying ? String(Math.floor(cur * 20)) : state.timeString(cur);
               return `${state.compactLayout ? 1 : 0}|${state.timeString(state.totalSec)}|${curKey}`;
             }}
@@ -750,21 +724,19 @@ const SeekPanel: React.FC<{
         </div>
       </div>
 
-      {/* Horizontal white stub from Strip right edge to left vertex of play hexagon */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           top: H / 2 - 1.5,
           width: stubW,
-          height: 3, // EditorView.swift :: SeekPanel
+          height: 3,
           backgroundColor: '#ffffff',
           opacity: seeking ? 0 : 1,
           pointerEvents: 'none',
         }}
       />
 
-      {/* PlayToggleButton (EditorView.swift :: PlayToggleButton) */}
       <div
         onPointerDown={(e) => {
           if (seeking) return;
@@ -778,7 +750,7 @@ const SeekPanel: React.FC<{
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
           } catch {
-            // Ignore Safari pointer capture edge cases
+
           }
         }}
         onPointerUp={(e) => {
@@ -792,7 +764,7 @@ const SeekPanel: React.FC<{
               e.currentTarget.releasePointerCapture(e.pointerId);
             }
           } catch {
-            // Ignore Safari pointer capture release errors
+
           }
         }}
         onClick={() => {
@@ -817,7 +789,7 @@ const SeekPanel: React.FC<{
           width: btnW,
           height: btnH,
           opacity: seeking ? 0 : 1,
-          transition: 'opacity 0.12s ease-out', // EditorView.swift :: PlayToggleButton
+          transition: 'opacity 0.12s ease-out',
           pointerEvents: seeking ? 'none' : 'auto',
           display: 'flex',
           alignItems: 'center',
@@ -862,11 +834,9 @@ const SeekPanel: React.FC<{
   );
 };
 
-// MARK: - LaneWidthSlider (EditorView.swift :: LaneWidthSlider)
-
-const WIDTH_TOUCH_HEIGHT = 60; // EditorView.swift :: LaneWidthSlider.touchHeight
-const WIDTH_BAR_HEIGHT = 18; // EditorView.swift :: LaneWidthSlider.barHeight
-const WIDTH_BAR_BOTTOM = 19; // EditorView.swift :: LaneWidthSlider.barBottom
+const WIDTH_TOUCH_HEIGHT = 60;
+const WIDTH_BAR_HEIGHT = 18;
+const WIDTH_BAR_BOTTOM = 19;
 
 const LaneWidthSlider: React.FC<{
   state: EditorState;
@@ -875,7 +845,7 @@ const LaneWidthSlider: React.FC<{
   designScale: number;
 }> = ({ state, laneWidth, designHeight, designScale }) => {
   const g = new LaneGeo(laneWidth, designHeight, 0, 1);
-  // 判定線 (playY) より下をすべて幅スライダーの当たり判定にする
+
   const touchHeight = Math.max(WIDTH_TOUCH_HEIGHT, designHeight - g.playY);
   const trackL = g.trackL;
   const trackW = g.trackW;
@@ -902,13 +872,13 @@ const LaneWidthSlider: React.FC<{
         if (grabRef.current !== null) return;
         const lx = toLocalX(e.clientX);
         const tx = trackL + (state.snapWidth(state.widthUnits) / 255.0) * trackW;
-        const offset = Math.abs(lx - tx) <= 26 ? tx - lx : 0; // EditorView.swift :: LaneWidthSlider (26pt)
+        const offset = Math.abs(lx - tx) <= 26 ? tx - lx : 0;
         grabRef.current = { pointerId: e.pointerId, offset };
         state.widthSliderBegan();
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
-          // Ignore Safari pointer capture edge cases
+
         }
         const u = Math.round(((lx + offset - trackL) / trackW) * 255.0);
         const nv = Math.min(255, Math.max(1, u));
@@ -933,7 +903,7 @@ const LaneWidthSlider: React.FC<{
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
         } catch {
-          // Ignore Safari pointer capture release errors
+
         }
       }}
       onPointerCancel={(e) => {
@@ -966,16 +936,14 @@ const LaneWidthSlider: React.FC<{
           marginLeft: trackL,
           width: Math.max(0, hx - trackL),
           height: WIDTH_BAR_HEIGHT,
-          borderRadius: 4, // EditorView.swift :: LaneWidthSlider
-          backgroundColor: 'rgba(255, 255, 255, 0.5)', // EditorView.swift :: LaneWidthSlider
+          borderRadius: 4,
+          backgroundColor: 'rgba(255, 255, 255, 0.5)',
           pointerEvents: 'none',
         }}
       />
     </div>
   );
 };
-
-// MARK: - LaneView (EditorView.swift :: LaneView)
 
 const LaneView: React.FC<{
   state: EditorState;
@@ -1164,7 +1132,7 @@ const LaneView: React.FC<{
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
     } catch {
-      // Ignore synthetic/Safari pointer capture release errors
+
     }
   };
 
@@ -1175,11 +1143,11 @@ const LaneView: React.FC<{
         position: 'relative',
         width: laneWidth,
         height: designHeight,
-        zIndex: 0, // EditorView.swift :: EditorView (LaneView .zIndex(-1) -> below Strip/Seek/RightPanel at zIndex 1 without falling behind flex container)
+        zIndex: 0,
         flexShrink: 0,
       }}
     >
-      {/* Dedicated cached canvas strictly for spectrogram/waveform: only repaints on scroll/zoom/visual changes, never on note edits */}
+
       {(state.showSpectrogram || state.showWaveform) && (
         <div
           style={{
@@ -1228,7 +1196,6 @@ const LaneView: React.FC<{
         </div>
       )}
 
-      {/* Expanded canvas spilling under StripView, SeekPanel, and RightPanel */}
       <div
         style={{
           position: 'absolute',
@@ -1253,7 +1220,6 @@ const LaneView: React.FC<{
         />
       </div>
 
-      {/* Hit testing surface strictly inside Lane bounds */}
       <div
         ref={hitSurfaceRef}
         onPointerDown={(e) => {
@@ -1265,7 +1231,7 @@ const LaneView: React.FC<{
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
           } catch {
-            // Ignore Safari pointer capture edge cases
+
           }
 
           if (state.touchUndoRedo && e.pointerType !== 'mouse') {
@@ -1431,8 +1397,6 @@ const LaneView: React.FC<{
   );
 };
 
-// MARK: - Main EditorView (EditorView.swift :: DesignCanvas + EditorView)
-
 export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   const [, setVersion] = useState(0);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1180, h: 820 });
@@ -1453,7 +1417,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
       return;
     }
     let rafId = 0;
-    const durationMs = 220; // EditorView.swift :: withAnimation(.easeInOut(duration: 0.22))
+    const durationMs = 220;
     const startTime = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - startTime) / durationMs);
@@ -1548,8 +1512,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     if (!el) return;
     const update = () => {
       const r = el.getBoundingClientRect();
-      // Ignore transient collapsed dimensions during iOS rotation/toolbar transitions
-      // so designW = viewport.w / scaleForHeight(viewport.h) never explodes.
+
       if (r.width < 32 || r.height < 32) return;
       setViewport({ w: r.width, h: r.height });
     };
@@ -1559,7 +1522,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     return () => ro.disconnect();
   }, []);
 
-  // Keep screen awake during chart playback in the editor
   useEffect(() => {
     if (state.isPlaying) {
       acquireWakeLock('editor-play');
@@ -1571,7 +1533,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     };
   }, [state.isPlaying]);
 
-  // Android PWA back-gesture guard: close open overlays first, or require double-back to exit
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return;
     if (!window.history.state || !window.history.state.editorGuard) {
@@ -1635,7 +1596,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
     return () => window.removeEventListener('popstate', onPopState);
   }, [state]);
 
-  // Keyboard shortcuts: Space (play/pause), Cmd/Ctrl+Z (undo), Cmd/Ctrl+Shift+Z (redo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (state.testLaunch !== null) return;
@@ -1685,7 +1645,7 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
 
   const s = DesignScreen.scaleForHeight(viewport.h);
   const compact = s < DesignScreen.compactThreshold;
-  const designH = DesignScreen.height; // 820
+  const designH = DesignScreen.height;
   const designW = Math.min(4096, viewport.w / s);
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
 
@@ -1724,7 +1684,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   );
   const reviewRowHeight = compact ? 74 : 58;
 
-  // Popup geometry calculations verbatim from EditorView.swift :: EditorView.popupScale / moreMenuTop
   const popupScale = (): number => {
     const want = state.menuScale;
     const listH = (rows: number) => rows * POPUP_ROW_HEIGHT + POPUP_PAD * 2;
@@ -1936,10 +1895,9 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         touchAction: 'none',
       }}
     >
-      {/* Hide editor background & canvas tree while fullscreen TestPlay portal is open so Safari does zero background hit-testing/compositing */}
+
       {state.testLaunch === null && <EditorBackground state={state} />}
 
-      {/* DesignCanvas scaling 820pt height verbatim from EditorView.swift :: DesignCanvas */}
       <div
         style={{
           display: state.testLaunch !== null ? 'none' : undefined,
@@ -1987,7 +1945,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           />
         </div>
 
-        {/* Popup layer: Speed / Divide / More / Review */}
         {state.popup !== 'none' && (
           <div
             onClick={() => {
@@ -2003,9 +1960,9 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
-                right: rightW + RightPanelConstants.sideGap, // EditorView.swift :: popupLayer
+                right: rightW + RightPanelConstants.sideGap,
                 top: isMore ? moreMenuTop(pScale) : isReview ? reviewMenuTop(pScale) : undefined,
-                bottom: isTopAnchored ? undefined : RightPanelConstants.popupBottomInset, // EditorView.swift :: popupLayer
+                bottom: isTopAnchored ? undefined : RightPanelConstants.popupBottomInset,
                 transform: `scale(${pScale})`,
                 transformOrigin: isTopAnchored ? 'top right' : 'bottom right',
               }}
@@ -2055,10 +2012,8 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           </div>
         )}
 
-        {/* PluginDialogLayer: Lua error / message modal (EditorView.swift :: above popupLayer) */}
         <PluginDialogLayer state={state} />
 
-        {/* GridSettingsDialog */}
         {state.showGridDialog && (
           <GridSettingsDialog
             state={state}
@@ -2072,8 +2027,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           <TestStartDialog state={state} viewportW={viewport.w} viewportH={viewport.h} />
         )}
 
-
-        {/* SidePanelLayer: BPM list / Effect list (EditorView.swift :: SidePanelLayer above gridDialogLayer, below toastLayer) */}
         <SidePanelLayer
           state={state}
           designWidth={designW}
@@ -2083,7 +2036,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           fontBoost={fontBoost}
         />
 
-        {/* UIAdjustLayer (UIAdjust.swift :: UIAdjustLayer / EditorView.swift :: above SidePanelLayer) */}
         <UIAdjustLayer
           state={state}
           designWidth={designW}
@@ -2092,7 +2044,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           compact={compact}
         />
 
-        {/* Custom 1/n divide modal (replaces SwiftUI .alert without window.prompt) */}
         {showDivideInput && (
           <div
             onClick={() => setShowDivideInput(false)}
@@ -2179,29 +2130,28 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           </div>
         )}
 
-        {/* Toast layer (EditorView.swift :: EditorView.toastLayer) */}
         {state.toast && (
           <div
             style={{
               position: 'absolute',
               left: 0,
               right: 0,
-              bottom: 60, // EditorView.swift :: toastLayer
+              bottom: 60,
               display: 'flex',
               justifyContent: 'center',
-              paddingLeft: 24, // EditorView.swift :: toastLayer
-              paddingRight: 24, // EditorView.swift :: toastLayer
+              paddingLeft: 24,
+              paddingRight: 24,
               pointerEvents: 'none',
             }}
           >
             <div
               style={{
-                padding: '10px 16px', // EditorView.swift :: toastLayer
-                borderRadius: 20, // EditorView.swift :: toastLayer
-                backgroundColor: 'rgba(38, 38, 38, 0.95)', // EditorView.swift :: toastLayer (Color(white: 0.15).opacity(0.95))
-                border: '1px solid rgba(255, 255, 255, 0.3)', // EditorView.swift :: toastLayer
+                padding: '10px 16px',
+                borderRadius: 20,
+                backgroundColor: 'rgba(38, 38, 38, 0.95)',
+                border: '1px solid rgba(255, 255, 255, 0.3)',
                 color: '#ffffff',
-                fontSize: compact ? 17 : 14, // EditorView.swift :: toastLayer
+                fontSize: compact ? 17 : 14,
                 textAlign: 'center',
                 lineHeight: 1.35,
               }}
@@ -2211,7 +2161,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
           </div>
         )}
 
-        {/* Review notice (0 issue found) */}
         <ReviewNoticeLayer tick={state.reviewNoticeTick} compact={compact} />
       </div>
 
@@ -2221,7 +2170,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
         </TestPlayErrorBoundary>
       )}
 
-      {/* Touch effect overlay (EditorView.swift :: TouchEffectInstaller) */}
       <TouchEffectLayer
         enabled={state.touchEffect && state.testLaunch === null}
         containerRef={rootRef}
@@ -2231,8 +2179,6 @@ export const EditorView: React.FC<{ state: EditorState }> = ({ state }) => {
   );
 };
 
-// MARK: - Popups (EditorView.swift :: popupList / moreList)
-
 const PopupList: React.FC<{
   items: { title: string; selected: boolean; action: () => void }[];
   fontBoost: number;
@@ -2240,7 +2186,7 @@ const PopupList: React.FC<{
   const minW = fontBoost > 1 ? Math.round(POPUP_WIDTH * fontBoost * 1.35) : POPUP_WIDTH;
   const padX = fontBoost > 1 ? 10 : 3;
   return (
-    // EditorView.swift :: popupList
+
     <div
       style={{
         display: 'flex',
@@ -2248,8 +2194,8 @@ const PopupList: React.FC<{
         minWidth: minW,
         paddingTop: POPUP_PAD,
         paddingBottom: POPUP_PAD,
-        backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: popupList
-        border: '1.2px solid rgba(255, 255, 255, 0.7)', // EditorView.swift :: popupList
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        border: '1.2px solid rgba(255, 255, 255, 0.7)',
         boxSizing: 'border-box',
       }}
     >
@@ -2262,12 +2208,12 @@ const PopupList: React.FC<{
             width: '100%',
             minWidth: minW,
             height: POPUP_ROW_HEIGHT,
-            paddingLeft: padX, // EditorView.swift :: popupList
-            paddingRight: padX, // EditorView.swift :: popupList
+            paddingLeft: padX,
+            paddingRight: padX,
             background: 'transparent',
             border: 'none',
             color: item.selected ? SwiftColors.panelBlue : '#ffffff',
-            font: panelMenuFontCss(29, fontBoost), // EditorView.swift :: popupList
+            font: panelMenuFontCss(29, fontBoost),
             lineHeight: 1,
             display: 'flex',
             alignItems: 'center',
@@ -2289,7 +2235,7 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
   width,
   fontBoost,
 }) => {
-  // EditorView.swift :: moreList
+
   const moreItem = (
     title: string,
     icon: MoreMenuIconKind,
@@ -2298,7 +2244,7 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
     const fg = opts.active
       ? SwiftColors.panelBlue
       : opts.dim
-        ? 'rgba(255, 255, 255, 0.4)' // EditorView.swift :: moreItem
+        ? 'rgba(255, 255, 255, 0.4)'
         : '#ffffff';
     return (
       <button
@@ -2326,7 +2272,7 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
           style={{
             paddingLeft: MORE_TEXT_X,
             paddingRight: 14,
-            font: panelLabelFontCss(22, fontBoost), // EditorView.swift :: moreItem
+            font: panelLabelFontCss(22, fontBoost),
             color: fg,
             lineHeight: 1,
             whiteSpace: 'nowrap',
@@ -2344,8 +2290,8 @@ const MoreList: React.FC<{ state: EditorState; width: number; fontBoost: number 
         minWidth: width,
         paddingTop: MORE_PAD,
         paddingBottom: MORE_PAD,
-        backgroundColor: 'rgba(0, 0, 0, 0.5)', // EditorView.swift :: moreList
-        border: '0.7px solid rgba(255, 255, 255, 0.75)', // EditorView.swift :: moreList
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        border: '0.7px solid rgba(255, 255, 255, 0.75)',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',

@@ -12,11 +12,11 @@ function makeTestChartData(): ChartData {
   const chart = new EditorState().chart;
   chart.times = [{ beat: new Beat(0, 0, 1), bpm: 120 }];
   chart.notes = [
-    // Tap at beat 2 (1000ms)
+
     { id: 1, beat: new Beat(2, 0, 1), x: 128, w: 50, type: 0, segs: [], extra: {} },
-    // Wipe (type 4) at beat 3 (1500ms)
+
     { id: 2, beat: new Beat(3, 0, 1), x: 128, w: 50, type: 4, segs: [], extra: {} },
-    // Slide from beat 4 (2000ms) to beat 6 (3000ms)
+
     {
       id: 3,
       beat: new Beat(4, 0, 1),
@@ -56,10 +56,10 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
       eng.update(ms);
     }
 
-    expect(eng.score.n2).toBe(2); // tap + slide head BEST
+    expect(eng.score.n2).toBe(2);
     expect(eng.score.n1).toBe(0);
     expect(eng.score.combo).toBeGreaterThanOrEqual(3);
-    expect(hits).toBe(3); // tap + wipe + slide head
+    expect(hits).toBe(3);
     expect(eng.isFinished(4100)).toBe(true);
   });
 
@@ -80,7 +80,7 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
   });
 
   it('scales user offset by playbackRate so wall-clock offset stays constant in slow mode', () => {
-    // chart.offset = 0.2s (song-time), userOffsetMs = +80ms (wall-clock)
+
     expect(computeTestPlayOffsetSec(0.2, 80, 1.0)).toBeCloseTo(0.28, 6);
     expect(computeTestPlayOffsetSec(0.2, 80, 0.5)).toBeCloseTo(0.24, 6);
     expect(computeTestPlayOffsetSec(0.2, 80, 0.25)).toBeCloseTo(0.22, 6);
@@ -96,8 +96,8 @@ describe('TestPlay SlideCore & SlideLayout (Phase 4)', () => {
 
   it('does not emit an extra tail tick at endMs (single mid-slide tick only)', () => {
     const chart = new EditorState().chart;
-    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 150 }]; // 400ms/beat
-    // Exact 200ms slide (1/2 beat = 144/288): startMs=800, endMs=1000 -> intermediate tick at 900 only
+    chart.times = [{ beat: new Beat(0, 0, 1), bpm: 150 }];
+
     chart.notes = [
       {
         id: 10,

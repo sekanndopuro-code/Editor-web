@@ -1,7 +1,3 @@
-// Fullscreen TestPlay screen powered by OffscreenCanvas + WebGL2 Web Worker
-// (with automatic main-thread SlidePlaySession fallback) and pure passive PointerEvents.
-// Mounted via createPortal(..., document.body) while EditorView is hidden (display: none)
-// so iPadOS Safari / Android touch events never stall WebGL2 rendering.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GameAudio } from '../audio/AudioEngine';
@@ -32,7 +28,7 @@ export interface TestPlayLaunch {
 
 interface SessionSettings extends SlideSessionSettings {
   offsetMs: number;
-  /** 0 = follow editor renderDprCap; >0 = TestPlay-specific DPR cap (e.g. 1.0 / 1.25 / 1.5) */
+
   renderScale: number;
 }
 
@@ -57,11 +53,6 @@ export function computeTestPlayOffsetSec(
 const AUTO_SE_LOOKAHEAD_SEC = 0.35;
 const CLOCK_SYNC_INTERVAL_MS = 100;
 
-/**
- * Returns true on iOS/iPadOS (all browsers use WebKit) and macOS Safari.
- * WebKit's OffscreenCanvas + WebGL2-in-Worker implementation can crash or drop FPS
- * on some iPhone/iPad devices, so Safari/WebKit uses the stable main-thread WebGL2 path.
- */
 function isSafariWebKit(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -100,7 +91,7 @@ function writeSetting(key: string, val: string | number | boolean): void {
   try {
     window.localStorage.setItem(key, String(val));
   } catch {
-    // ignore storage errors
+
   }
 }
 
@@ -141,7 +132,6 @@ const TestPlayScreen: React.FC<{
     setLoadingSlow(false);
   }, [launch.id]);
 
-  // Show an escape-hatch button if loading takes longer than 1.5s so users are never stuck on black.
   useEffect(() => {
     if (!loading) {
       setLoadingSlow(false);
@@ -151,7 +141,6 @@ const TestPlayScreen: React.FC<{
     return () => window.clearTimeout(timer);
   }, [loading]);
 
-  // Keep screen awake during active TestPlay (especially AutoPlay / long songs)
   useEffect(() => {
     if (!paused && !finished) {
       acquireWakeLock('testplay');
@@ -177,24 +166,20 @@ const TestPlayScreen: React.FC<{
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
 
-  // Worker or main-thread fallback session
   const workerRef = useRef<Worker | null>(null);
   const fallbackSessionRef = useRef<SlidePlaySession | null>(null);
   const fallbackRafRef = useRef(0);
   const requestFallbackFrameRef = useRef<(() => void) | null>(null);
 
-  // Audio / silent clock state on main thread
   const runningRef = useRef(false);
   const pausedChartSecRef = useRef(launch.startSec - COUNT_IN_SEC);
   const silentStartHostRef = useRef(0);
   const silentStartChartRef = useRef(launch.startSec - COUNT_IN_SEC);
 
-  // Sample-accurate AutoPlay SE lookahead state (decoupled from visual FPS & Worker IPC)
   const autoKeyTimesRef = useRef<number[]>([]);
   const autoKeyDoneRef = useRef(-Infinity);
   const lastAudioLaunchSeqRef = useRef(-1);
 
-  // Cached canvas rect (updated only on resize, zero per-pointer layout reads)
   const canvasRectRef = useRef({ left: 0, top: 0, width: 1, height: 1 });
 
   const nowHostSec = () => performance.now() / 1000;
@@ -284,7 +269,6 @@ const TestPlayScreen: React.FC<{
       return;
     }
 
-    // Silent (no BGM) fallback: schedule against performance clock + AudioContext currentTime
     const hostSec = nowHostSec();
     const rate = playbackRateRef.current;
     const curChart = silentStartChartRef.current + (hostSec - silentStartHostRef.current) * rate;
@@ -447,7 +431,6 @@ const TestPlayScreen: React.FC<{
     onClose();
   }, [launch.audio, onClose]);
 
-  // Initialize OffscreenCanvas WebGL2 Worker (with automatic main-thread fallback) + audio clock sync
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -477,7 +460,6 @@ const TestPlayScreen: React.FC<{
       }, CLOCK_SYNC_INTERVAL_MS);
     };
 
-    // Precompute deduplicated note hit times (sec) for sample-accurate AutoPlay SE scheduling
     const rawTimes: number[] = [];
     const skipBefore = launch.skipBeforeMs;
     for (const n of launch.playable.slide.notes) {
@@ -551,7 +533,6 @@ const TestPlayScreen: React.FC<{
         };
         requestFallbackFrameRef.current = requestFallbackFrame;
 
-        // Render an initial frame immediately so the WebGL context is warmed even before assets settle.
         requestFallbackFrame();
 
         const atlasPromise = s.atlas
@@ -602,7 +583,7 @@ const TestPlayScreen: React.FC<{
           tryStartPlayback();
         });
       } catch {
-        // WebGL2 unavailable
+
         rendererReady = true;
         tryStartPlayback();
       }
@@ -630,7 +611,7 @@ const TestPlayScreen: React.FC<{
       try {
         worker?.terminate();
       } catch {
-        // ignore
+
       }
       worker = null;
       workerRef.current = null;
@@ -650,7 +631,7 @@ const TestPlayScreen: React.FC<{
         worker.onmessageerror = () => {
           fallbackFromWorker();
         };
-        // Watchdog: if the OffscreenCanvas WebGL2 Worker stalls on mobile GPUs, fall back to main thread.
+
         workerInitTimer = window.setTimeout(() => {
           fallbackFromWorker();
         }, 5000);
@@ -746,8 +727,6 @@ const TestPlayScreen: React.FC<{
       audio.onClockRebase = onClockRebase;
     }
 
-    // Prewarm AudioContext + SongPCM buffer in parallel with Worker/WebGL2 initialization,
-    // then start BGM and chart clock together once both are ready.
     const audioPrewarm = audio ? audio.prewarmForStart(350) : Promise.resolve();
     void audioPrewarm
       .catch(() => {})
@@ -791,7 +770,7 @@ const TestPlayScreen: React.FC<{
           try {
             w.terminate();
           } catch {
-            // ignore
+
           }
         };
         const timer = window.setTimeout(finishTerm, 150);
@@ -818,15 +797,12 @@ const TestPlayScreen: React.FC<{
     };
   }, [launch, forceFallback, beginAt, getChartSec, pauseGame, scheduleAutoPlayKeySounds, syncWorkerClock]);
 
-  // Immediate PointerEvents with coalesced slide tracking + ghost-touch purge guard.
-  // Attached to containerRef (clamping x to [0, canvasWidth]) so taps in phone notch/safe-area margins are never dropped.
-  // On non-Safari/Android devices, preventDefault on touchmove blocks Chrome gesture hijacking (pointercancel) during slides.
   useEffect(() => {
     const target: HTMLElement | null = containerRef.current ?? canvasRef.current;
     if (!target) return;
 
     const safari = isSafariWebKit();
-    const activeIds = activeIdsRef.current; // pointerId -> pointerType
+    const activeIds = activeIdsRef.current;
     activeIds.clear();
 
     const clampCoord = (v: number, max: number): number => (v < 0 ? 0 : v > max ? max : v);
@@ -941,8 +917,6 @@ const TestPlayScreen: React.FC<{
       );
     };
 
-    // Ghost-touch guard: if no physical fingers remain on screen, purge any leaked touch pointers
-    // (prevents dropped pointerup on Android/Samsung from leaving phantom fingers in SlideEngine slots).
     const onTouchPurge = (e: TouchEvent) => {
       if (e.touches.length > 0) return;
       let leaked = false;
@@ -961,8 +935,6 @@ const TestPlayScreen: React.FC<{
       }
     };
 
-    // On Android/non-Safari browsers, preventDefault on touchmove stops Chrome/One UI from hijacking
-    // multi-touch slides into browser gestures (pointercancel). Skipped on Safari to avoid UIProcess stalls.
     const onAndroidTouchMove = (e: TouchEvent) => {
       if (pausedRef.current || loadingRef.current || finishedRef.current) return;
       if (e.target instanceof Element && e.target.closest('button, input, label')) return;
@@ -1027,7 +999,6 @@ const TestPlayScreen: React.FC<{
         }}
       />
 
-      {/* Finish Result Banner */}
       {finished && !paused && (
         <div
           style={{
@@ -1116,7 +1087,6 @@ const TestPlayScreen: React.FC<{
         </div>
       )}
 
-      {/* Pause Overlay (TestPlay.swift :: PauseOverlay) */}
       {paused && !pauseMenuHidden && (
         <div
           style={{

@@ -1,9 +1,6 @@
-// IndexedDB persistence for user-imported Lua plugins and their bundled assets (images, etc.).
-// Mirrors Swift's Documents/Plugins/ directory layout: relative paths such as "<folder>/<file>.lua" or "<folder>/<sub/img.png>".
-
 export interface StoredPluginFile {
-  path: string; // e.g. "myplugin/main.lua" or "myplugin/icon.png"
-  folder: string; // parent directory path relative to Plugins root, e.g. "myplugin" or "myplugin/assets"
+  path: string;
+  folder: string;
   data: ArrayBuffer;
 }
 

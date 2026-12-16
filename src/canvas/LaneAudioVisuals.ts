@@ -1,17 +1,16 @@
-// Fast per-frame rendering for precomputed waveform mipmaps and lazy-materialized spectrogram tiles on the lane.
 import type { AudioVisualCache, SpectrogramData, WaveformData } from '../audio/AudioVisualCache';
 import { applyContrast } from '../audio/SpectrogramDSP';
 import type { EditorState, FXWarp, LaneGeo } from '../state/EditorState';
 import { fxRanges } from './RenderersFX';
 
 interface LinearSegment {
-  /** Chart time (sec) at start of segment */
+
   t0: number;
-  /** Chart time (sec) at end of segment */
+
   t1: number;
-  /** Screen Y at t0 */
+
   y0: number;
-  /** Screen Y at t1 */
+
   y1: number;
 }
 
@@ -54,7 +53,6 @@ function collectLinearSegments(g: LaneGeo, state: EditorState): LinearSegment[] 
     return segs;
   }
 
-  // FX mode: split by visible fxRanges, TimeMap BPM points, and EffectMap scroll points
   const f: FXWarp = g.fx;
   const ranges = fxRanges(g, f, state.totalSec, 4);
   if (ranges.length === 0) return [];
@@ -85,7 +83,7 @@ function collectLinearSegments(g: LaneGeo, state: EditorState): LinearSegment[] 
       const midT = 0.5 * (ta + tb);
       const scroll = f.map.scrollAt(midT);
       if (Math.abs(scroll) < 1e-6) continue;
-      // Evaluate p strictly inside segment (avoid jump discontinuity at left boundary ta)
+
       const pa = f.map.p(ta + 1e-7);
       const pb = f.map.p(tb - 1e-7);
       const ya = yOfP(pa);
@@ -147,7 +145,6 @@ function drawSpectrogramSegments(
       const img = cache.getTileImage(spec, ti, lastTile - firstTile + 1);
       if (!img) continue;
 
-      // Tile image top (row 0) = tile.t1, bottom (row H) = tile.t0
       const rawSy = ((tile.t1 - u1) / tileSpan) * tile.height;
       const rawSh = ((u1 - u0) / tileSpan) * tile.height;
       const sy = Math.min(Math.max(rawSy, 0), tile.height);
@@ -157,13 +154,13 @@ function drawSpectrogramSegments(
       const yU1 = seg.y0 + ((u1 - s0) / ds) * (seg.y1 - seg.y0);
 
       if (yU1 < yU0) {
-        // Normal upward time direction: yU1 is top, yU0 is bottom
+
         const dh = yU0 - yU1;
         if (dh > 0.1 && sh > 0.05) {
           ctx.drawImage(img, 0, sy, tile.width, sh, g.trackL, yU1, g.trackW, dh);
         }
       } else if (yU1 > yU0) {
-        // Reversed scroll in FX mode: flip vertically
+
         const dh = yU1 - yU0;
         if (dh > 0.1 && sh > 0.05) {
           ctx.save();
@@ -212,7 +209,6 @@ function drawWaveformSegments(
     const absDy = Math.abs(dy);
     if (absDy < 0.5) continue;
 
-    // Pick coarsest mipmap level where buckets are <= ~half the scanline window
     const secPerStep = (ds / absDy) * rowStep;
     let level = wf.levels[0];
     for (let l = wf.levels.length - 1; l >= 0; l--) {

@@ -1,4 +1,3 @@
-// Ported from Sources/UI/TestStartDialog.swift (mounted via Portal directly on document.body)
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorState } from '../state/EditorState';
@@ -10,7 +9,6 @@ const BACK_W = 192.75;
 const BACK_H = 50.75;
 const DESIGN_W = 620;
 const DESIGN_H = 360;
-
 
 export const TestStartDialog: React.FC<{
   state: EditorState;

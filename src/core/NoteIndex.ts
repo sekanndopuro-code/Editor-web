@@ -1,16 +1,12 @@
-// NoteIndex.swift :: NoteIndex (via 1.txt Phase 1)
 import type { Note, NoteID } from './ChartModel';
 
-/**
- * ノーツを「拍の範囲」で素早く探すための空間索引 (二分木)
- */
 export class NoteIndex {
   private los: number[] = [];
   private his: number[] = [];
   private order: number[] = [];
   private maxHi: number[] = [];
   private spatialBuilt = false;
-  private builtCount = -1; // NoteIndex.swift :: NoteIndex.builtCount
+  private builtCount = -1;
   private builtNotes: Note[] | null = null;
   private idMap: Map<NoteID, number> | null = null;
   private idMapNotes: Note[] | null = null;
@@ -51,12 +47,12 @@ export class NoteIndex {
     this.los = los;
     this.his = his;
     this.order = order;
-    this.maxHi = maxHi; // NoteIndex.swift :: NoteIndex.buildSpatial
+    this.maxHi = maxHi;
     this.build(0, len);
   }
 
   private build(l: number, r: number): number {
-    if (l >= r) return -Infinity; // NoteIndex.swift :: NoteIndex.build
+    if (l >= r) return -Infinity;
     const m = (l + r) >> 1;
     const a = this.build(l, m);
     const b = this.build(m + 1, r);

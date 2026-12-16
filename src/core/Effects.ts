@@ -1,5 +1,3 @@
-// Effects.swift :: EffectMap (via 1.txt Phase 1)
-
 export interface EffectEvent {
   t: number;
   scroll: number | null;
@@ -11,16 +9,13 @@ export interface TimeRange {
   hi: number;
 }
 
-/**
- * effect (scroll / jump) による「表示位置 P(t)」の関数
- */
 export class EffectMap {
   readonly starts: number[];
   readonly bases: number[];
   readonly slopes: number[];
   readonly negFrom: number;
 
-  static readonly none = new EffectMap([], [], [], Infinity); // Effects.swift :: EffectMap.none
+  static readonly none = new EffectMap([], [], [], Infinity);
 
   constructor(starts: number[], bases: number[], slopes: number[], negFrom: number) {
     this.starts = starts;
@@ -39,7 +34,7 @@ export class EffectMap {
     const merged: EffectEvent[] = [];
     for (const e of sorted) {
       const last = merged[merged.length - 1];
-      if (last && Math.abs(last.t - e.t) < 1e-9) { // Effects.swift :: EffectMap.make(_:)
+      if (last && Math.abs(last.t - e.t) < 1e-9) {
         if (e.scroll !== null) last.scroll = e.scroll;
         last.jumpMs += e.jumpMs;
       } else {
@@ -50,8 +45,8 @@ export class EffectMap {
     const starts: number[] = [];
     const bases: number[] = [];
     const slopes: number[] = [];
-    let slope = 1.0; // Effects.swift :: EffectMap.make(_:) initial scroll slope
-    let neg = Infinity; // Effects.swift :: EffectMap.make(_:) initial negFrom
+    let slope = 1.0;
+    let neg = Infinity;
 
     for (const e of merged) {
       let pHere: number;
@@ -62,8 +57,8 @@ export class EffectMap {
         pHere = e.t;
       }
       if (e.scroll !== null) slope = e.scroll;
-      const jumpSec = (e.jumpMs / 1000) * slope; // Effects.swift :: EffectMap.make(_:) ms -> sec
-      if (slope < 0 || jumpSec < 0) neg = Math.min(neg, e.t); // Effects.swift :: EffectMap.make(_:)
+      const jumpSec = (e.jumpMs / 1000) * slope;
+      if (slope < 0 || jumpSec < 0) neg = Math.min(neg, e.t);
       starts.push(e.t);
       bases.push(pHere + jumpSec);
       slopes.push(slope);
@@ -92,7 +87,7 @@ export class EffectMap {
 
   scrollAt(t: number): number {
     const k = this.segmentAt(t);
-    if (k === null) return 1.0; // Effects.swift :: EffectMap.scroll(at:)
+    if (k === null) return 1.0;
     return this.slopes[k];
   }
 
@@ -109,7 +104,7 @@ export class EffectMap {
       const s = this.slopes[k];
       const b = this.bases[k];
       if (!Number.isFinite(b) || !Number.isFinite(s)) continue;
-      if (s === 0) { // Effects.swift :: EffectMap.timeRanges(p:_:)
+      if (s === 0) {
         if (b >= lo && b <= hi) out.push({ lo: ts, hi: te });
         continue;
       }

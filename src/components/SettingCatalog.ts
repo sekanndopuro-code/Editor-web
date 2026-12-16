@@ -20,12 +20,12 @@ export const SETTING_TABS: readonly SettingTabMeta[] = [
 ] as const;
 
 export type SettingItemID =
-  // 音 (Audio)
+
   | 'musicVolume'
   | 'noteVolume'
   | 'noteSound'
   | 'sharpStretch'
-  // 編集 (Edit)
+
   | 'allowUnorderedSeg'
   | 'allowSegVerticalMove'
   | 'addSegPromoteHead'
@@ -35,16 +35,16 @@ export type SettingItemID =
   | 'allowNoteOverflow'
   | 'holdDeselectSec'
   | 'twoFingerUndoRedo'
-  // 表示 (View)
+
   | 'snapViewToLFB'
   | 'clampToSongLength'
   | 'bgDim'
   | 'touchEffect'
   | 'renderDprCap'
-  // 波形 (Visual)
+
   | 'waveform'
   | 'spectrogram'
-  // UI
+
   | 'smallTextScale'
   | 'menuScale'
   | 'noteHeightScale'
@@ -102,7 +102,7 @@ export const SETTING_DEFAULTS = {
 } as const;
 
 export const SETTING_ITEMS: readonly SettingItemMeta[] = [
-  // 音 (Audio)
+
   {
     id: 'musicVolume',
     category: 'audio',
@@ -132,7 +132,6 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     searchKeywords: ['立ち上がり', 'ドラム', '伸ばす', '窓', 'stretch', '再生速度'],
   },
 
-  // 編集 (Edit)
   {
     id: 'allowUnorderedSeg',
     category: 'edit',
@@ -206,7 +205,6 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     searchKeywords: ['undo', 'redo', 'ジェスチャー', '指', 'タップ', '戻す'],
   },
 
-  // 表示 (View)
   {
     id: 'snapViewToLFB',
     category: 'view',
@@ -246,7 +244,6 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     searchKeywords: ['解像度', 'dpr', 'retina', '画質', '軽い', 'パフォーマンス'],
   },
 
-  // 波形 (Visual)
   {
     id: 'waveform',
     category: 'visual',
@@ -262,7 +259,6 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     searchKeywords: ['スペクトログラム', 'spectrogram', 'メロディ', 'ピアノ', 'エッジ', '周波数', 'ドラム', 'センター', 'サイド', 'm/s', '揺らぎ', '星屑'],
   },
 
-  // UI
   {
     id: 'smallTextScale',
     category: 'ui',

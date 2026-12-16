@@ -1,5 +1,3 @@
-// KeySound.swift + KeySoundData.swift
-// ノーツサウンドは Safari ネイティブ展開できる 16-bit PCM WAV 4種類をオンデマンド読込します。
 import { getSharedAudioContext, SongPCM, unlockAudioContext } from './AudioEngine';
 import hitWavUrl from './sounds/hit.wav?url';
 import hit1WavUrl from './sounds/hit-1.wav?url';
@@ -8,7 +6,6 @@ import sampleNormalWavUrl from './sounds/sample-normal.wav?url';
 
 export type NoteSoundId = 'hit' | 'hit-1' | 'hit-2' | 'sample-normal';
 
-/** 設定画面に出す選択肢 (表示順) */
 export const NOTE_SOUND_OPTIONS: readonly { id: NoteSoundId; label: string }[] = [
   { id: 'hit', label: 'hit' },
   { id: 'hit-1', label: 'hit-1' },
@@ -16,7 +13,6 @@ export const NOTE_SOUND_OPTIONS: readonly { id: NoteSoundId; label: string }[] =
   { id: 'sample-normal', label: 'sample-normal' },
 ];
 
-/** 以前の内蔵音 (hit-1 の低音質版) の代わりになる初期値 */
 export const DEFAULT_NOTE_SOUND: NoteSoundId = 'hit-1';
 
 const HIT_SOUND_URLS: Record<NoteSoundId, string> = {
@@ -43,15 +39,10 @@ export function normalizeNoteSoundId(v: unknown): NoteSoundId {
   return DEFAULT_NOTE_SOUND;
 }
 
-/**
- * Parse an uncompressed 16-bit little-endian PCM RIFF/WAVE file directly into SongPCM
- * without invoking WASM Ogg decoding or decodeAudioData (instant & safe even while
- * Safari's AudioContext is still suspended before the first user gesture).
- */
 export function parseWav16ToPCM(data: Uint8Array, ctx: AudioContext): SongPCM | null {
   if (data.byteLength < 44) return null;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  // "RIFF" ... "WAVE"
+
   if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) {
     return null;
   }
@@ -69,13 +60,13 @@ export function parseWav16ToPCM(data: Uint8Array, ctx: AudioContext): SongPCM | 
     const body = pos + 8;
     if (body + chunkSize > data.byteLength) break;
     if (chunkId === 0x666d7420 && chunkSize >= 16) {
-      // "fmt "
+
       audioFormat = view.getUint16(body, true);
       numChannels = view.getUint16(body + 2, true);
       sampleRate = view.getUint32(body + 4, true);
       bitsPerSample = view.getUint16(body + 14, true);
     } else if (chunkId === 0x64617461) {
-      // "data"
+
       dataOffset = body;
       dataSize = chunkSize;
       break;
@@ -122,17 +113,15 @@ export function parseWav16ToPCM(data: Uint8Array, ctx: AudioContext): SongPCM | 
   return new SongPCM(left, right, frames, sampleRate, 'WAV PCM', audioBuffer, ctx);
 }
 
-/** KeySound.swift :: KeySound */
 export class KeySound {
   static readonly shared = new KeySound();
 
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
-  private _volume = 0.8; // KeySound.swift :: volume
+  private _volume = 0.8;
   private _soundId: NoteSoundId = DEFAULT_NOTE_SOUND;
   private scheduled = new Set<AudioBufferSourceNode>();
 
-  // 展開済みの音 (PCM を保持し、AudioContext 再作成時も再デコードせず同期的に AudioBuffer を再構築する)
   private pcms = new Map<NoteSoundId, SongPCM>();
   private loading = new Map<NoteSoundId, Promise<void>>();
   private failed = new Set<NoteSoundId>();
@@ -151,7 +140,7 @@ export class KeySound {
       try {
         this.gainNode.gain.setValueAtTime(clamped, this.ctx.currentTime);
       } catch {
-        // Ignore if AudioContext is unavailable
+
       }
     }
   }
@@ -166,7 +155,6 @@ export class KeySound {
     if (this.ensureConfigured()) void this.load(id);
   }
 
-  /** KeySound.swift :: KeySound.prepare() */
   prepare(): void {
     if (this.ensureConfigured()) {
       this.failed.delete(this._soundId);
@@ -188,7 +176,7 @@ export class KeySound {
           try {
             this.gainNode.disconnect();
           } catch {
-            // Ignore disconnect errors on stale context
+
           }
         }
         this.ctx = ctx;
@@ -228,9 +216,8 @@ export class KeySound {
     return p;
   }
 
-  /** 設定画面での試聴用: 展開が終わるのを待ってから1回鳴らす */
   async preview(): Promise<void> {
-    unlockAudioContext(); // ユーザー操作の中で同期的に解除する
+    unlockAudioContext();
     if (!this.ensureConfigured()) return;
     this.failed.delete(this._soundId);
     await this.load(this._soundId);
@@ -242,7 +229,6 @@ export class KeySound {
     return this.ctx.currentTime;
   }
 
-  /** KeySound.swift :: KeySound.playNow() */
   playNow(): void {
     if (this._volume <= 0.001) return;
     unlockAudioContext();
@@ -255,7 +241,6 @@ export class KeySound {
     src.start(0);
   }
 
-  /** KeySound.swift :: KeySound.play(atTime:) mapped onto shared AudioContext time */
   playAtCtxTime(whenCtx: number): void {
     if (this._volume <= 0.001) return;
     const buf = this.currentBuffer();
@@ -272,7 +257,6 @@ export class KeySound {
     }
   }
 
-  /** 選んでいる音の展開済みバッファ (まだなら展開を始めて null) */
   private currentBuffer(): AudioBuffer | null {
     if (!this.ensureConfigured() || !this.ctx) return null;
     const pcm = this.pcms.get(this._soundId);
@@ -281,19 +265,18 @@ export class KeySound {
     return null;
   }
 
-  /** KeySound.swift :: KeySound.cancelScheduled() */
   cancelScheduled(): void {
     for (const src of Array.from(this.scheduled)) {
       try {
         src.onended = null;
         src.stop();
       } catch {
-        // Ignore already-stopped nodes
+
       }
       try {
         src.disconnect();
       } catch {
-        // Ignore disconnect errors
+
       }
       this.scheduled.delete(src);
     }
@@ -306,7 +289,7 @@ export class KeySound {
       try {
         src.disconnect();
       } catch {
-        // Ignore disconnect errors
+
       }
     };
   }

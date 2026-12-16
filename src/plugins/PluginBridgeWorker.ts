@@ -1,6 +1,3 @@
-// PluginBridge.swift ported to run synchronously inside the Lua Web Worker against a chart snapshot.
-// Mutations stay isolated inside the Worker and are committed back to the main thread in 1 Undo step on completion.
-
 import { Beat } from '../core/Beat';
 import { TimeMap } from '../core/ChartModel';
 import {
@@ -176,8 +173,6 @@ export class PluginBridgeWorker {
     this.timeMap = new TimeMap(this.times);
   }
 
-  // MARK: - Beat / coercion helpers (PluginBridge.swift)
-
   static makeBeat(m: number, n: number, d: number): Beat {
     return makePluginBeat(m, n, d);
   }
@@ -213,8 +208,6 @@ export class PluginBridgeWorker {
   private beatArr(b: Beat): SerializedBeat {
     return beatToTriple(b);
   }
-
-  // MARK: - Note lookup & mutation tracking
 
   private noteIndex(idText: string): number | null {
     return resolveNoteIndex(idText, this.notes, this.indexMap);
@@ -269,8 +262,6 @@ export class PluginBridgeWorker {
     throw new LuaSuspendError(prompt);
   }
 
-  // MARK: - Bulk helpers
-
   private addHolds(v: number[], den: number): number {
     const n = Math.trunc(v.length / 3);
     if (n === 0) return 0;
@@ -322,8 +313,6 @@ export class PluginBridgeWorker {
     return n;
   }
 
-  // MARK: - Main native entry (PluginBridge.swift :: handle)
-
   handle(name: string, argsJSON: string): string {
     const res = this.handleDirect(name, this.parseArgs(argsJSON));
     return res === null || res === undefined ? NULL_JSON : this.json(res);
@@ -332,7 +321,7 @@ export class PluginBridgeWorker {
   handleDirect(name: string, a: unknown[]): unknown {
     switch (name) {
       case 'poll':
-        // Cancellation is handled immediately by worker.terminate() on the main thread
+
         return false;
 
       case 'log': {
@@ -467,7 +456,6 @@ export class PluginBridgeWorker {
       case 'clickBeatFree':
         return [0, 0, 1];
 
-      // ---- 情報の取得 ----
       case 'currentTimeMs':
         return this.currentSecValue * 1000.0;
 
@@ -620,7 +608,6 @@ export class PluginBridgeWorker {
         return [e.beat.m, e.beat.n, e.beat.d, e.kind, e.value];
       }
 
-      // ---- ノーツの編集 ----
       case 'addNote': {
         this.touch();
         const t = this.intv(a, 0);
@@ -796,7 +783,6 @@ export class PluginBridgeWorker {
         return null;
       }
 
-      // ---- BPM・エフェクト ----
       case 'addTime': {
         const b = PluginBridgeWorker.makeBeat(this.num(a, 0), this.num(a, 1), this.num(a, 2));
         if (b.value < 0) return null;
@@ -842,7 +828,6 @@ export class PluginBridgeWorker {
         return null;
       }
 
-      // ---- 画面 ----
       case 'setGrid':
         this.gridLines = Math.max(1, Math.min(255, this.intv(a, 0)));
         this.gridChanged = true;

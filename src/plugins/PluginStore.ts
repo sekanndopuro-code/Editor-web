@@ -1,6 +1,3 @@
-// PluginStore.swift ported to browser (IndexedDB persistence + JSZip package extraction + async inspection).
-// Keeps the 5 built-in plugins at the top and persists imported .lua / .zip packages (+ bundled images) across reloads.
-
 import { BUILTIN_PLUGINS } from './BuiltinPlugins';
 import { LuaEngine } from './LuaEngine';
 import {
@@ -13,30 +10,29 @@ import type { PluginInfo } from './PluginTypes';
 
 const MAX_ZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
 
-/** 設定画面の「保存データ」用。IndexedDB に保存されているプラグインを、一番上のフォルダ単位でまとめたもの。 */
 export interface PluginFileSummary {
-  path: string; // 保存パス (一番上のフォルダ名から)
-  name: string; // フォルダ内での名前 (サブフォルダがあれば含む)
+  path: string;
+  name: string;
   bytes: number;
   isLua: boolean;
-  title: string | null; // lua のとき、プラグイン一覧に出る名前
+  title: string | null;
 }
 
 export interface PluginPackageSummary {
-  folder: string; // 保存先の一番上のフォルダ名 (取り込んだ lua / zip の名前)
-  titles: string[]; // このフォルダにある lua プラグインの名前
+  folder: string;
+  titles: string[];
   luaCount: number;
-  assetCount: number; // lua 以外 (画像など) のファイル数
+  assetCount: number;
   bytes: number;
 }
 
 export class PluginItem {
-  readonly id: string; // "builtin/<fileName>" or "user/<relPath>"
+  readonly id: string;
   readonly fileName: string;
   readonly source: string;
   readonly isBuiltin: boolean;
-  readonly folder: string; // relative folder path for assets, "" for builtins
-  readonly relPath: string; // relative path from Plugins root, "" for builtins
+  readonly folder: string;
+  readonly relPath: string;
   info: PluginInfo | null;
 
   constructor(params: {
@@ -100,7 +96,7 @@ export function decodePluginSource(data: Uint8Array): string {
     const s = new TextDecoder('utf-8', { fatal: true }).decode(data);
     return s.startsWith('\uFEFF') ? s.slice(1) : s;
   } catch {
-    // Fallback to Shift_JIS (common in Japanese Lua chart plugins) then Latin-1
+
   }
   try {
     return new TextDecoder('shift_jis', { fatal: true }).decode(data);
@@ -155,9 +151,9 @@ export class PluginStore {
   items: PluginItem[] = [];
   private inspecting = new Set<string>();
   private listeners = new Set<() => void>();
-  private storedFiles = new Map<string, StoredPluginFile>(); // relPath -> StoredPluginFile
-  private iconUrlCache = new Map<string, string>(); // relPath -> blob URL
-  private spriteImageCache = new Map<string, HTMLImageElement>(); // relPath -> decoded HTMLImageElement
+  private storedFiles = new Map<string, StoredPluginFile>();
+  private iconUrlCache = new Map<string, string>();
+  private spriteImageCache = new Map<string, HTMLImageElement>();
   private missingAssets = new Set<string>();
   private initPromise: Promise<void>;
 
@@ -196,7 +192,7 @@ export class PluginStore {
   private resolveStoredAsset(folder: string, assetName: string): StoredPluginFile | null {
     const trimmed = assetName.trim();
     if (!trimmed) return null;
-    // Block directory traversal (../) just like PluginImageCache in PluginSession.swift
+
     const norm = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
     if (norm.split('/').includes('..')) return null;
 
@@ -358,7 +354,7 @@ export class PluginStore {
         window.localStorage.setItem(PluginStore.INFO_CACHE_KEY, JSON.stringify(cache));
       }
     } catch {
-      // ignore storage quota errors
+
     }
   }
 
@@ -404,10 +400,6 @@ export class PluginStore {
     });
   }
 
-  /**
-   * 選んだファイル (.lua / .zip / 画像など) を取り込む (PluginStore.swift :: importFiles)。
-   * 検査に通ったプラグインだけ一覧に加えて、ブラウザ (IndexedDB) に保存する。
-   */
   async importFiles(files: File[]): Promise<string> {
     await this.initPromise;
 
@@ -545,7 +537,6 @@ export class PluginStore {
       added.push(item.title);
     }
 
-    // Only persist valid .lua files and assets belonging to folders that contain >= 1 valid .lua
     const filesToPersist: StoredPluginFile[] = [];
     for (const sf of stagedFiles) {
       const topFolder = sf.path.split('/')[0];
@@ -564,7 +555,6 @@ export class PluginStore {
       await PluginStorage.putFiles(filesToPersist);
     }
 
-    // Prune any pre-existing empty package roots touched during overwrite
     const toDelete: string[] = [];
     for (const root of pkgRoots) {
       if (!this.hasUserLuaInRoot(root)) {
@@ -633,7 +623,6 @@ export class PluginStore {
     this.notify();
   }
 
-  /** 保存済みのファイルを、一番上のフォルダごとにまとめて返す (設定画面の一覧用)。 */
   getPackageSummaries(): PluginPackageSummary[] {
     const map = new Map<string, PluginPackageSummary>();
     for (const [p, f] of this.storedFiles.entries()) {
@@ -657,7 +646,6 @@ export class PluginStore {
     );
   }
 
-  /** フォルダの中のファイル (lua・画像など) を1つずつ返す。 */
   getPackageFiles(folder: string): PluginFileSummary[] {
     const titleByPath = new Map<string, string>();
     for (const it of this.items) {
@@ -685,7 +673,6 @@ export class PluginStore {
     return out;
   }
 
-  /** ファイルを1つだけ消す (lua なら一覧からも外れる)。ほかのファイルには触らない。 */
   async removeFile(path: string): Promise<void> {
     if (!path) return;
     await this.initPromise;
@@ -696,7 +683,6 @@ export class PluginStore {
     this.notify();
   }
 
-  /** 一番上のフォルダごと、プラグイン本体と画像などを全部消す (設定画面の「削除」)。 */
   async removePackage(folder: string): Promise<void> {
     if (!folder) return;
     await this.initPromise;

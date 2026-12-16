@@ -1,6 +1,3 @@
-// IndexedDB persistence for the active editing session (chart, song audio, background image).
-// Allows restoring the exact editing state across page reloads until Quit is pressed.
-
 export interface StoredSessionChart {
   mcText: string;
   mcName: string;
@@ -20,7 +17,6 @@ export interface LoadedEditorSession {
   bg: { fileName: string; data: Uint8Array } | null;
 }
 
-/** 設定画面の「保存データ」用。中身は読み出さず、名前とサイズだけ。 */
 export interface SessionStorageSummary {
   chart: { name: string; bytes: number; updatedAt: number } | null;
   audio: { fileName: string; bytes: number } | null;
@@ -44,7 +40,7 @@ function writePendingChartBackup(record: StoredSessionChart): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(PENDING_CHART_BACKUP_KEY, JSON.stringify(record));
   } catch {
-    // Ignore quota or storage restriction errors and fall back to IndexedDB.
+
   }
 }
 
@@ -53,7 +49,7 @@ function clearPendingChartBackup(): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.removeItem(PENDING_CHART_BACKUP_KEY);
   } catch {
-    // Ignore storage restriction errors.
+
   }
 }
 
@@ -173,7 +169,7 @@ function runWriteTransaction(
         try {
           db.close();
         } catch {
-          // Ignore close errors
+
         }
         resolve(result);
       };
@@ -208,7 +204,7 @@ async function clearStore(): Promise<void> {
       try {
         db.close();
       } catch {
-        // Ignore close errors
+
       }
       resolve();
     };
@@ -257,7 +253,7 @@ export const EditorSessionStorage = {
         try {
           db.close();
         } catch {
-          // Ignore close errors
+
         }
         resolve(value);
       };
@@ -326,7 +322,7 @@ export const EditorSessionStorage = {
         try {
           db.close();
         } catch {
-          // Ignore close errors
+
         }
         resolve(value);
       };
@@ -371,7 +367,7 @@ export const EditorSessionStorage = {
         try {
           db.close();
         } catch {
-          // Ignore close errors
+
         }
         resolve(value);
       };
@@ -447,8 +443,7 @@ export const EditorSessionStorage = {
         r3.onerror = () => captureError(r3.error);
       });
       if (fullRes.ok) return fullRes;
-      // Full session write failed (e.g. QuotaExceededError on large audio):
-      // clear stale audio/bg and persist the new chart so old media never mixes with the new chart.
+
       await runWriteTransaction((store, captureError) => {
         const r1 = store.put(chartRecord, KEY_CHART);
         r1.onerror = () => captureError(r1.error);

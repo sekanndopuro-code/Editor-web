@@ -110,10 +110,10 @@ describe('AudioVisualCache resilience', () => {
         const w = new MockWorker((msg, self) => {
           if (msg.type === 'computeSpectrogram') {
             if (idx === 0) {
-              // First worker crashes before completing
+
               queueMicrotask(() => self.emitError());
             } else {
-              // Second worker succeeds
+
               const res = computeSpectrogramRG(song.left, song.right, song.frames, song.sampleRate, msg.options)!;
               queueMicrotask(() => {
                 self.emitMessage({ type: 'started', songId: msg.songId, jobId: msg.jobId });
@@ -148,7 +148,7 @@ describe('AudioVisualCache resilience', () => {
     await waitUntil(() => cache.spectrogram !== null);
     expect(workers).toHaveLength(2);
     expect(workers[0].terminated).toBe(true);
-    // Second worker must receive setSong again because songSent was reset, and is terminated once idle
+
     expect(workers[1].messages.some((m) => m.type === 'setSong')).toBe(true);
     expect(workers[1].terminated).toBe(true);
     expect(cache.spectrogram!.tiles.length).toBeGreaterThan(0);
@@ -165,7 +165,7 @@ describe('AudioVisualCache resilience', () => {
     const cache = new AudioVisualCache(onReady, undefined, {
       startTimeoutMs: 30,
       workerFactory: () => {
-        // Silent zombie worker: never sends started or result
+
         const w = new MockWorker(() => {});
         workers.push(w);
         return w as unknown as Worker;
@@ -176,7 +176,7 @@ describe('AudioVisualCache resilience', () => {
     cache.ensureSpectrogram(true, DEFAULT_OPTS, DEFAULT_PARAMS);
 
     await waitUntil(() => cache.spectrogram !== null, 2000);
-    // Tried initial worker + 1 retry, terminated both, then computed on main thread
+
     expect(workers).toHaveLength(2);
     expect(workers[0].terminated).toBe(true);
     expect(workers[1].terminated).toBe(true);
@@ -207,7 +207,6 @@ describe('AudioVisualCache resilience', () => {
     cache.ensureSpectrogram(true, DEFAULT_OPTS, DEFAULT_PARAMS);
     expect(capturedJob).not.toBeNull();
 
-    // Turn spectrogram OFF before worker responds
     cache.ensureSpectrogram(false, DEFAULT_OPTS, DEFAULT_PARAMS);
     expect(capturedWorker!.terminated).toBe(true);
 
@@ -296,11 +295,10 @@ describe('AudioVisualCache resilience', () => {
     await waitUntil(() => cache.spectrogram !== null);
 
     const spec = cache.spectrogram!;
-    // No tiles should be eagerly materialized on commit
+
     expect(spec.tiles.every((t) => t.image === null)).toBe(true);
     expect(createdCanvases).toHaveLength(0);
 
-    // Access tiles 0, 1, 2 sequentially with cap = 2 -> tile 0 must be evicted and zeroed
     const img0 = cache.getTileImage(spec, 0);
     const img1 = cache.getTileImage(spec, 1);
     expect(img0).not.toBeNull();
@@ -322,7 +320,7 @@ describe('AudioVisualCache resilience', () => {
     const shortBuf = makeTestSong(44100, 0.1);
     const longSong = {
       ...shortBuf,
-      duration: 531, // 8m51s
+      duration: 531,
     } as unknown as SongPCM;
 
     const cache = new AudioVisualCache(() => {}, undefined, {

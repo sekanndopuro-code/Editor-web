@@ -1,7 +1,3 @@
-// PluginSession.swift ported for synchronous interactive tool plugin sessions (PluginType = 2).
-// Runs in an isolated LuaHost scope per session on the main thread so drag events stay frame-synced
-// and 1 click/drag gesture cleanly maps to 1 Undo step.
-
 import { installLuaEngine } from './LuaEngineSource';
 import { PluginBridgeMain } from './PluginBridgeMain';
 import type { PluginItem } from './PluginStore';
@@ -115,7 +111,7 @@ export class PluginSession {
     try {
       this.host?.stop();
     } catch {
-      // ignore teardown errors
+
     }
     this.host = null;
   }

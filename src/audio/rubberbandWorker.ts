@@ -1,4 +1,3 @@
-// Dedicated Web Worker for off-main-thread Rubber Band time-stretching and resampling.
 import type { RubberBandInterface } from './RubberBandWasm';
 import {
   SongPCMSource,
@@ -102,7 +101,7 @@ function disposeActive(): void {
 function schedulePump(): void {
   if (pumpTimer !== null || !active) return;
   if (active.eof || active.sentSeq >= active.targetSeq) return;
-  // Yield to the worker event loop between chunks so newer 'halt'/'start' messages preempt immediately.
+
   pumpTimer = setTimeout(pumpNextChunk, 0);
 }
 
@@ -112,8 +111,7 @@ function produceOneChunk(s: ActiveSession): {
   right: Float32Array;
   eof: boolean;
 } {
-  // Emit a smaller first chunk (2048 frames ≈ 42ms) so slow playback starts ~4x faster
-  // on mid/low-end mobile CPUs, then switch to 8192-frame chunks for steady streaming.
+
   const targetFrames = s.sentSeq === 0 ? FIRST_CHUNK_OUT_FRAMES : CHUNK_OUT_FRAMES;
   let written = 0;
 
@@ -251,7 +249,6 @@ async function startSession(msg: Extract<RubberBandWorkerInMessage, { type: 'sta
     return;
   }
 
-  // Bail immediately if a newer 'start' or 'halt' arrived while WASM was initializing
   if (msg.gen !== latestGen || !songView) return;
 
   try {
@@ -304,7 +301,7 @@ host.addEventListener('message', (ev) => {
         frames: msg.frames,
         sampleRate: msg.sampleRate,
       };
-      // Warm up WASM module early inside the worker as soon as a song loads
+
       void ensureRubberBand()
         .then(() => {
           host.postMessage({ type: 'warmed' });

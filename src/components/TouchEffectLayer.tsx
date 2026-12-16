@@ -1,4 +1,3 @@
-// TouchEffect.swift equivalent overlay: non-blocking white expanding rings on touch down + red translucent circles while held.
 import React, { useEffect, useRef } from 'react';
 
 interface Ring {
@@ -18,7 +17,7 @@ const RING_DURATION_MS = 320;
 const RING_START_RADIUS = 10;
 const RING_END_RADIUS = 42;
 const HOLD_DOT_RADIUS = 18;
-// Failsafe against iPadOS Safari dropping pointerup/pointercancel on multi-touch or system gestures
+
 const STALE_TOUCH_MS = 12_000;
 
 export const TouchEffectLayer: React.FC<{
@@ -96,14 +95,12 @@ export const TouchEffectLayer: React.FC<{
 
       const now = performance.now();
 
-      // Prune any stale touch pointers whose pointerup/pointercancel was dropped by Safari
       for (const [id, pt] of activeTouches) {
         if (now - pt.lastSeenMs > STALE_TOUCH_MS) {
           activeTouches.delete(id);
         }
       }
 
-      // White expanding ring on pointer down
       let keep = 0;
       for (let i = 0; i < rings.length; i++) {
         const ring = rings[i];
@@ -122,7 +119,6 @@ export const TouchEffectLayer: React.FC<{
       }
       rings.length = keep;
 
-      // Red translucent circle while pressed
       for (const pt of activeTouches.values()) {
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, HOLD_DOT_RADIUS, 0, Math.PI * 2);
@@ -133,7 +129,6 @@ export const TouchEffectLayer: React.FC<{
         ctx.stroke();
       }
 
-      // Keep animating only while expanding rings are alive; static held dots redraw on pointermove/up
       if (rings.length > 0) {
         rafId = requestAnimationFrame(draw);
       }
@@ -182,7 +177,6 @@ export const TouchEffectLayer: React.FC<{
       scheduleDraw();
     };
 
-    // Definitive iPadOS Safari leak guard: when no fingers remain on the screen, purge all touch pointers
     const onTouchEndOrCancel = (e: TouchEvent) => {
       if (e.touches.length > 0) return;
       let removed = false;
@@ -210,7 +204,7 @@ export const TouchEffectLayer: React.FC<{
     syncMetrics();
 
     const vv = window.visualViewport;
-    // Listen on window so portal overlays (e.g. TestStartDialog on document.body) also show touch effects
+
     window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
     window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onPointerEnd, { capture: true, passive: true });

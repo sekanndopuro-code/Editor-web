@@ -1,4 +1,3 @@
-// RenderersFX.swift :: FX mode lane rendering
 import { isSlideNote, isWipeNote } from '../core/ChartModel';
 import { NoteHeightConstants, SwiftColors } from '../state/EditorConstants';
 import type { EditorState, FXWarp, LaneGeo } from '../state/EditorState';
@@ -19,20 +18,20 @@ export interface FXRange {
   lo: number;
   hi: number;
   pxPerBeat: number;
-} // RenderersFX.swift :: FXRange
+}
 
-const FX_MAX_BARS = 600; // RenderersFX.swift :: LaneRenderer.fxMaxBars
-const FX_MAX_QUADS = 8000; // RenderersFX.swift :: LaneRenderer.fxMaxQuads
-export const FX_KEEP_BEATS = 4.0; // RenderersFX.swift :: LaneRenderer.fxKeepBeats
+const FX_MAX_BARS = 600;
+const FX_MAX_QUADS = 8000;
+export const FX_KEEP_BEATS = 4.0;
 
 export function fxRanges(g: LaneGeo, f: FXWarp, totalSec: number, margin = 24): FXRange[] {
-  // RenderersFX.swift :: LaneRenderer.fxRanges
+
   const pps = g.fxPxPerSec(f);
   if (!Number.isFinite(pps) || pps <= 0) return [];
   const pLo = f.pNow - (g.H - g.playY + margin) / pps;
   const pHi = f.pNow + (g.playY + margin) / pps;
-  const tMin = -1.0; // RenderersFX.swift :: fxRanges
-  const tMax = totalSec + 30; // RenderersFX.swift :: fxRanges
+  const tMin = -1.0;
+  const tMax = totalSec + 30;
   const out: FXRange[] = [];
   for (const r of f.map.timeRanges(pLo, pHi)) {
     const t0 = Math.max(r.lo, tMin);
@@ -56,7 +55,7 @@ function clipQuad(
   yMin: number,
   yMax: number
 ): { ya: number; xa: number; yb: number; xb: number } | null {
-  // RenderersFX.swift :: LaneRenderer.clipQuad
+
   if (!Number.isFinite(ya) || !Number.isFinite(yb) || !Number.isFinite(xa) || !Number.isFinite(xb)) {
     return null;
   }
@@ -76,7 +75,7 @@ function clipQuad(
 }
 
 function fxNumberText(v: number): string {
-  // RenderersFX.swift :: LaneRenderer.fxNumberText
+
   if (!Number.isFinite(v)) return '-';
   if (v === Math.round(v) && Math.abs(v) < 1e9) return String(Math.trunc(v));
   const abs = Math.abs(v);
@@ -88,22 +87,22 @@ function fxNumberText(v: number): string {
 }
 
 function drawFXHud(ctx: CanvasRenderingContext2D, g: LaneGeo, f: FXWarp): void {
-  // RenderersFX.swift :: LaneRenderer.drawFXHud
+
   const label = 'SC ' + fxNumberText(f.map.scrollAt(f.nowSec));
-  const px = g.trackL + 6; // RenderersFX.swift :: drawFXHud
-  const py = 6; // RenderersFX.swift :: drawFXHud
-  const pw = label.length * 7.6 + 14; // RenderersFX.swift :: drawFXHud
-  const ph = 20; // RenderersFX.swift :: drawFXHud
-  roundedRectPath(ctx, px, py, pw, ph, 4); // RenderersFX.swift :: drawFXHud (cornerRadius: 4)
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'; // RenderersFX.swift :: drawFXHud
+  const px = g.trackL + 6;
+  const py = 6;
+  const pw = label.length * 7.6 + 14;
+  const ph = 20;
+  roundedRectPath(ctx, px, py, pw, ph, 4);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
   ctx.fill();
 
   ctx.save();
-  ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace'; // RenderersFX.swift :: drawFXHud
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'; // RenderersFX.swift :: drawFXHud
+  ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(label, px + 7, py + ph / 2); // RenderersFX.swift :: drawFXHud
+  ctx.fillText(label, px + 7, py + ph / 2);
   ctx.restore();
 }
 
@@ -114,7 +113,7 @@ export function drawFXNotes(
   state: EditorState,
   ranges: FXRange[]
 ): void {
-  // RenderersFX.swift :: LaneRenderer.drawFXNotes
+
   if (ranges.length === 0) return;
   const pps = g.fxPxPerSec(f);
   const now = f.nowSec;
@@ -140,7 +139,7 @@ export function drawFXNotes(
   if (cand.length === 0) return;
 
   const yOf = (p: number) => g.playY - (p - f.pNow) * pps;
-  const topDist = g.playY / pps + 0.05; // RenderersFX.swift :: drawFXNotes
+  const topDist = g.playY / pps + 0.05;
   const negFrom = f.map.negFrom;
 
   const xs: number[] = [];
@@ -175,16 +174,16 @@ export function drawFXNotes(
       if (p < minP) minP = p;
     }
 
-    if (maxT <= keep - 1e-4) continue; // RenderersFX.swift :: drawFXNotes
-    // Use minP across all vertices so slides folding back into view via negative scroll/jump are not culled.
-    if (headT > now + 1e-4 && minP - f.pNow > topDist) continue; // RenderersFX.swift :: drawFXNotes
+    if (maxT <= keep - 1e-4) continue;
+
+    if (headT > now + 1e-4 && minP - f.pNow > topDist) continue;
     const gated = maxT > negFrom;
     const hw = ((n.w / 255.0) * g.trackW) / 2.0;
 
     ctx.fillStyle = SwiftColors.ribbonFill;
     for (let k = 1; k < xs.length; k++) {
       if (gated && Math.max(ts[k - 1], ts[k]) <= keep) continue;
-      const q = clipQuad(ys[k - 1], xs[k - 1], ys[k], xs[k], -24, g.H + 24); // RenderersFX.swift :: drawFXNotes (-24 ... H + 24)
+      const q = clipQuad(ys[k - 1], xs[k - 1], ys[k], xs[k], -24, g.H + 24);
       if (!q) continue;
       ctx.beginPath();
       ctx.moveTo(q.xa - hw, q.ya);
@@ -206,7 +205,7 @@ export function drawFXNotes(
     if (t < keep - 1e-4) continue;
     const wipe = isWipeNote(n);
     const y = yOf(f.map.p(t)) - NoteHeightConstants.lift(wipe, g.noteScale);
-    if (y < -24 || y > g.H + 24) continue; // RenderersFX.swift :: drawFXNotes
+    if (y < -24 || y > g.H + 24) continue;
     const hw = ((n.w / 255.0) * g.trackW) / 2.0;
     const cx = g.px(n.x);
     if (wipe) {
@@ -225,12 +224,12 @@ export function drawFX(
   state: EditorState,
   skipAudioVisuals = false
 ): void {
-  // RenderersFX.swift :: LaneRenderer.drawFX
+
   const f = g.fx;
   if (!f) return;
 
   ctx.fillStyle = SwiftColors.timePanel;
-  ctx.fillRect(0, 0, g.trackL, g.H); // RenderersFX.swift :: LaneRenderer.drawFX
+  ctx.fillRect(0, 0, g.trackL, g.H);
   if (!skipAudioVisuals) drawAudioVisuals(ctx, g, state);
   drawVLines(ctx, g, state.gridLines);
 
@@ -264,7 +263,7 @@ export function drawFX(
         r.hi,
         r.pxPerBeat,
         [r.lo, Math.max(r.lo, r.hi)],
-        state.compactLayout ? 28 : 20.5 // RenderersFX.swift :: LaneRenderer.drawFX
+        state.compactLayout ? 28 : 20.5
       );
     }
   }

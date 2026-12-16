@@ -48,32 +48,41 @@ function sideWindowFormSpacing(hitExtra: number): number {
   return Math.max(12, hitExtra * 2);
 }
 
-const SideWindowShapeSvg: React.FC<{ width: number; height: number }> = ({ width, height }) => (
-  <svg
-    width={width}
-    height={height}
-    viewBox={`0 0 ${width} ${height}`}
-    style={{
-      position: 'absolute',
-      inset: 0,
-      display: 'block',
-      overflow: 'visible',
-      pointerEvents: 'none',
-    }}
-  >
-    <rect
-      x={0.5}
-      y={0.5}
-      width={Math.max(0, width - 1)}
-      height={Math.max(0, height - 1)}
-      rx={4}
-      ry={4}
-      fill="rgba(18, 18, 20, 0.84)"
-      stroke="rgba(255, 255, 255, 0.24)"
-      strokeWidth={1}
-    />
-  </svg>
-);
+const SideWindowShapeSvg: React.FC<{ width: number; height: number }> = ({ width, height }) => {
+  const cham = 12;
+  const points = [
+    `0,0`,
+    `${width - cham},0`,
+    `${width},${cham}`,
+    `${width},${height - cham}`,
+    `${width - cham},${height}`,
+    `7.5,${height}`,
+    `7.5,99.75`,
+    `0,92.25`,
+  ].join(' ');
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'block',
+        overflow: 'visible',
+        pointerEvents: 'none',
+      }}
+    >
+      <polygon
+        points={points}
+        fill="rgba(0, 0, 0, 0.72)"
+        stroke="rgba(255, 255, 255, 0.35)"
+        strokeWidth={1}
+      />
+    </svg>
+  );
+};
 
 const SideTitle: React.FC<{ text: string; fontBoost: number }> = ({ text, fontBoost }) => (
 

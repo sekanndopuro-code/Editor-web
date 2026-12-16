@@ -31,7 +31,7 @@ export function smallestPrime(d: number): number {
 
 const LINE_STYLE_STYLES: readonly [string, number][] = [
   [rgba01(1, 1, 1, 0.8), 1.4],
-  [rgba01(0.176, 0.831, 0.749, 0.72), 1.1],
+  [rgba01(0.0, 0.9, 0.9, 0.7), 1.1],
   [rgba01(0.85, 0.3, 0.85, 0.6), 1.0],
   [rgba01(0.4, 0.85, 0.5, 0.5), 1.0],
   [rgba01(1, 1, 1, 0.3), 0.8],

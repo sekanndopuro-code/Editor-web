@@ -70,7 +70,6 @@ out vec4 outColor;
 void main() {
   vec4 c = texture(u_tex, v_uv) * v_tint;
   if (u_screenMode == 1) {
-    // Premultiply RGB by alpha for GPU Screen blend: dst + src*(1 - dst)
     outColor = vec4(c.rgb * c.a, c.a);
   } else {
     outColor = c;

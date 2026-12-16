@@ -1,9 +1,3 @@
-/* Service worker:
- * - Navigation / HTML: network-first (always picks up fresh GitHub Pages deploys when online,
- *   falls back to cached app shell when offline).
- * - Content-hashed /assets/* files: cache-first (immutable hashes -> instant reloads on iPad,
- *   old versions are purged automatically when CACHE version changes on deploy).
- */
 const CACHE = '__SW_CACHE_NAME__';
 const PRECACHE_URLS = __SW_PRECACHE_URLS__;
 
@@ -57,7 +51,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  if (req.headers.has('range')) return; // let media range requests go straight through
+  if (req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 

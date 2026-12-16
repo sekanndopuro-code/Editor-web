@@ -3,7 +3,7 @@ import type { EditorState } from '../state/EditorState';
 import { gcdInt, lineStyle, roundedRectPath, smallestPrime } from './LanePrimitives';
 
 const STRIP_BEAT_COLOR = rgba01(1, 1, 1, 0.95);
-const STRIP_HALF_COLOR = rgba01(0.20, 0.83, 0.60, 0.85);
+const STRIP_HALF_COLOR = rgba01(0.4, 0.81, 0.93, 1);
 const STRIP_NUMBER_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif';
 

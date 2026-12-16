@@ -72,15 +72,10 @@ export const GridSettingsDialog: React.FC<{
           viewBox={`0 0 ${DESIGN_W} ${DESIGN_H}`}
           style={{ position: 'absolute', inset: 0, display: 'block' }}
         >
-          <rect
-            x={0.75}
-            y={0.75}
-            width={DESIGN_W - 1.5}
-            height={DESIGN_H - 1.5}
-            rx={4}
-            ry={4}
-            fill="rgba(18, 18, 20, 0.84)"
-            stroke="rgba(255, 255, 255, 0.24)"
+          <polygon
+            points={`0,0 ${DESIGN_W - 12.5},0 ${DESIGN_W},12.5 ${DESIGN_W},${DESIGN_H} 7.5,${DESIGN_H} 7.5,99.75 0,92.25`}
+            fill="rgba(0, 0, 0, 0.5)"
+            stroke="rgba(255, 255, 255, 0.3)"
             strokeWidth={1.5}
           />
         </svg>
@@ -150,26 +145,16 @@ export const GridSettingsDialog: React.FC<{
                   <rect x={0} y={0} width={fillW} height={BAR_H} />
                 </clipPath>
               </defs>
-              <rect
-                x={0.5}
-                y={0.5}
-                width={BAR_W - 1}
-                height={BAR_H - 1}
-                rx={3}
-                ry={3}
-                fill="rgba(16, 185, 129, 0.72)"
+              <polygon
+                points={`0,0 ${BAR_W - 13.5},0 ${BAR_W},13.5 ${BAR_W},${BAR_H} 8,${BAR_H} 8,26.5 0,18`}
+                fill="rgba(255, 255, 255, 0.5)"
                 clipPath="url(#gridBarClipMask)"
               />
-              <rect
-                x={0.5}
-                y={0.5}
-                width={BAR_W - 1}
-                height={BAR_H - 1}
-                rx={3}
-                ry={3}
+              <polygon
+                points={`0,0 ${BAR_W - 13.5},0 ${BAR_W},13.5 ${BAR_W},${BAR_H} 8,${BAR_H} 8,26.5 0,18`}
                 fill="none"
-                stroke="rgba(255, 255, 255, 0.45)"
-                strokeWidth={1}
+                stroke="rgba(255, 255, 255, 0.6)"
+                strokeWidth={0.8}
               />
             </svg>
             <span

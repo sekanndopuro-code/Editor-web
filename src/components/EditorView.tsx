@@ -18,9 +18,11 @@ import {
 import { EditorState, LaneGeo } from '../state/EditorState';
 import { GridSettingsDialog } from './GridSettingsDialog';
 import {
+  HexagonShapeSvg,
   MoreMenuIcon,
   type MoreMenuIconKind,
   PlayGlyph,
+  ZoomButtonShapeSvg,
 } from './PanelIcons';
 import { ReviewNoticeLayer } from './ReviewNotice';
 import { BPMDetectOverlay } from './BPMDetectOverlay';
@@ -313,20 +315,15 @@ const ZoomButton: React.FC<{
           transformOrigin: 'left center',
         }}
       >
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            borderRadius: 4,
-            backgroundColor: SwiftColors.zoomButtonFill,
-            border: '1.5px solid rgba(255, 255, 255, 0.50)',
-            boxSizing: 'border-box',
-          }}
+        <ZoomButtonShapeSvg
+          fill={SwiftColors.zoomButtonFill}
+          stroke="#ffffff"
+          strokeWidth={1.5}
         />
         <div
           style={{
             position: 'absolute',
-            left: 19.5,
+            left: 16.5,
             top: 22.5,
             transform: 'translate(-50%, -50%)',
             pointerEvents: 'none',
@@ -389,20 +386,15 @@ const FXButton: React.FC<{
           transformOrigin: 'left center',
         }}
       >
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            borderRadius: 4,
-            backgroundColor: isOn ? SwiftColors.panelBlue : SwiftColors.zoomButtonFill,
-            border: isOn ? '1.5px solid #ffffff' : '1.5px solid rgba(255, 255, 255, 0.50)',
-            boxSizing: 'border-box',
-          }}
+        <ZoomButtonShapeSvg
+          fill={isOn ? SwiftColors.panelBlue : SwiftColors.zoomButtonFill}
+          stroke="#ffffff"
+          strokeWidth={1.5}
         />
         <span
           style={{
             position: 'absolute',
-            left: 19.5,
+            left: 16.5,
             top: 22.5,
             transform: 'translate(-50%, -50%)',
             font: panelMenuFontCss(21, Math.min(fontBoost, 1.2)),
@@ -613,7 +605,9 @@ const SeekPanel: React.FC<{
   const stubW = SeekPanelConstants.hexCenterX - SeekPanelConstants.playHexWidth / 2 + 1;
   const hexOffsetX = SeekPanelConstants.hexCenterX - btnW / 2;
 
+  const innerW =
     SeekPanelConstants.playHexWidth - SeekPanelConstants.playBorder * 2 * 1.1547;
+  const innerH = SeekPanelConstants.playHexHeight - SeekPanelConstants.playBorder * 2;
   const hexFill = pressed ? SwiftColors.playHexPressed : SwiftColors.playHexFill;
   useSuppressSafariLoupe(seekDivRef);
 
@@ -807,15 +801,13 @@ const SeekPanel: React.FC<{
             pointerEvents: 'none',
           }}
         >
-          <div
-            style={{
-              position: 'absolute',
-              inset: 6,
-              borderRadius: 8,
-              backgroundColor: hexFill,
-              border: '2px solid rgba(255, 255, 255, 0.85)',
-              boxSizing: 'border-box',
-            }}
+          <HexagonShapeSvg
+            width={SeekPanelConstants.playHexWidth}
+            height={SeekPanelConstants.playHexHeight}
+            fill="#ffffff"
+            innerWidth={innerW}
+            innerHeight={innerH}
+            innerFill={hexFill}
           />
           <div
             style={{

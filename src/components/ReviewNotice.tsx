@@ -33,6 +33,9 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
   const fontBoost = compact ? DesignScreen.compactFontBoost : 1;
   const W = 168;
   const H = 34;
+  const cham = 6;
+  const step = 3.5;
+  const upper = 17;
 
   return (
     <div
@@ -57,15 +60,10 @@ export const ReviewNoticeLayer: React.FC<{ tick: number; compact: boolean }> = (
         viewBox={`0 0 ${W} ${H}`}
         style={{ position: 'absolute', inset: 0, display: 'block' }}
       >
-        <rect
-          x={0.5}
-          y={0.5}
-          width={W - 1}
-          height={H - 1}
-          rx={4}
-          ry={4}
-          fill="rgba(18, 18, 20, 0.82)"
-          stroke="rgba(255, 255, 255, 0.24)"
+        <polygon
+          points={`0,0 ${W - cham},0 ${W},${cham} ${W},${H} ${step},${H} ${step},${upper + step} 0,${upper}`}
+          fill="rgba(0, 0, 0, 0.5)"
+          stroke="rgba(255, 255, 255, 0.3)"
           strokeWidth={1}
         />
       </svg>

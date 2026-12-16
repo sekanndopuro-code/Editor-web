@@ -4,11 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 
-/**
- * Stamps dist/sw.js with a content-hashed cache version and precache manifest covering
- * the app shell, workers, WASM, hitsound WAVs, and core lazy chunks (excluding the 3MB
- * on-demand HEIC converter so PWA install stays fast).
- */
 function serviceWorkerManifestPlugin(): Plugin {
   let outDir = 'dist';
   return {
@@ -31,8 +26,8 @@ function serviceWorkerManifestPlugin(): Plugin {
             continue;
           }
           if (rel === 'sw.js' || rel === 'index.html') continue;
-          if (rel.startsWith('assets/heic-to-')) continue; // large optional HEIC decoder: runtime-cached on use
-          if (rel.startsWith('skins/')) continue; // TestPlay skin atlas: lazy-loaded & runtime-cached on use
+          if (rel.startsWith('assets/heic-to-')) continue;
+          if (rel.startsWith('skins/')) continue;
           precache.push(`./${rel}`);
         }
       };
@@ -68,10 +63,7 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

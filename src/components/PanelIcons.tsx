@@ -521,6 +521,54 @@ export const MoreMenuIcon: React.FC<{ kind: MoreMenuIconKind; color: string; row
   );
 };
 
+export const ZoomButtonShapeSvg: React.FC<{
+  fill: string;
+  stroke: string;
+  strokeWidth?: number;
+}> = ({ fill, stroke, strokeWidth = 1.5 }) => (
+  <svg width={39} height={45} viewBox="0 0 39 45" style={{ position: 'absolute', inset: 0, display: 'block' }}>
+    <polygon
+      points="0.5,0.75 24.65,0.75 37.7,22.5 24.65,44.25 0.5,44.25"
+      fill={fill}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+      strokeLinejoin="miter"
+    />
+  </svg>
+);
+
+export const HexagonShapeSvg: React.FC<{
+  width: number;
+  height: number;
+  fill: string;
+  innerWidth?: number;
+  innerHeight?: number;
+  innerFill?: string;
+}> = ({ width, height, fill, innerWidth, innerHeight, innerFill }) => {
+  const hexPoints = (x0: number, y0: number, w: number, h: number): string => {
+    const q = w * 0.25;
+    const midY = y0 + h / 2;
+    return `${x0},${midY} ${x0 + q},${y0} ${x0 + w - q},${y0} ${x0 + w},${midY} ${x0 + w - q},${y0 + h} ${x0 + q},${y0 + h}`;
+  };
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ position: 'absolute', inset: 0, display: 'block' }}
+    >
+      <polygon points={hexPoints(0, 0, width, height)} fill={fill} />
+      {innerWidth !== undefined && innerHeight !== undefined && innerFill !== undefined && (
+        <polygon
+          points={hexPoints((width - innerWidth) / 2, (height - innerHeight) / 2, innerWidth, innerHeight)}
+          fill={innerFill}
+        />
+      )}
+    </svg>
+  );
+};
+
 export const PlayGlyph: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => {
 
   const tint = SwiftColors.playGlyphTint;

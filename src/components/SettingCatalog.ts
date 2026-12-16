@@ -121,7 +121,7 @@ export const SETTING_ITEMS: readonly SettingItemMeta[] = [
     title: 'ノーツサウンドの種類',
     noteText:
       'ノーツサウンドは、再生中にノーツが再生ラインに触れる瞬間と、テストプレイで叩いた瞬間に鳴ります。0% で消せます。',
-    searchKeywords: ['ノーツ', '音色', 'click', 'tick', 'wood', 'soft', '効果音'],
+    searchKeywords: ['ノーツ', '音色', 'hit', 'sample', '効果音'],
   },
   {
     id: 'sharpStretch',

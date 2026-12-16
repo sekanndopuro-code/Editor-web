@@ -10,6 +10,8 @@ const BACK_H = 50.75;
 const DESIGN_W = 620;
 const DESIGN_H = 360;
 
+const CHOICE_CLIP = `polygon(0 0, calc(100% - 13.5px) 0, 100% 13.5px, 100% 100%, 8px 100%, 8px 26.5px, 0 18px)`;
+
 export const TestStartDialog: React.FC<{
   state: EditorState;
   viewportW: number;
@@ -38,9 +40,9 @@ export const TestStartDialog: React.FC<{
         position: 'relative',
         width: BAR_W,
         height: BAR_H,
-        background: pressedIdx === idx ? 'rgba(16, 185, 129, 0.34)' : 'rgba(18, 18, 20, 0.84)',
-        border: pressedIdx === idx ? '1px solid rgba(16, 185, 129, 0.90)' : '1px solid rgba(255, 255, 255, 0.30)',
-        borderRadius: 4,
+        background: pressedIdx === idx ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.68)',
+        border: 'none',
+        clipPath: CHOICE_CLIP,
         color: '#ffffff',
         fontSize: 20,
         fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
@@ -49,6 +51,7 @@ export const TestStartDialog: React.FC<{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.35)',
         padding: 0,
       }}
     >
@@ -100,8 +103,7 @@ export const TestStartDialog: React.FC<{
             width: BACK_W,
             height: BACK_H,
             background: 'rgba(0, 0, 0, 0.28)',
-            border: '1.5px solid rgba(255, 255, 255, 0.65)',
-            borderRadius: 4,
+            border: '1.75px solid #ffffff',
             color: '#ffffff',
             fontSize: 22,
             fontWeight: 300,

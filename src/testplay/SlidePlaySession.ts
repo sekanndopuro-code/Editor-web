@@ -134,7 +134,6 @@ export class SlidePlaySession {
   private holdFX = new Map<number, HitFX>();
   private judgeGrade = -1;
   private judgeBorn = 0;
-  private judgeSubKind: 'fast' | 'late' | null = null;
   private drawHead = 0;
   private finishTriggered = false;
   private lastWallSec = 0;
@@ -199,7 +198,6 @@ export class SlidePlaySession {
       if (ev.kind === 'head') {
         this.judgeGrade = SlideJudgeText.frame(ev.grade);
         this.judgeBorn = wall;
-        this.judgeSubKind = (ev.grade === 4 || ev.grade === 8) ? (ev.early ? 'fast' : 'late') : null;
         if (ev.grade !== 1) {
           this.spawnHitFX(ev.x, wall);
         }
@@ -236,7 +234,6 @@ export class SlidePlaySession {
     this.touchRings.length = 0;
     this.activeTouchPts.clear();
     this.judgeGrade = -1;
-    this.judgeSubKind = null;
     this.drawHead = 0;
     this.finishTriggered = false;
     this.lastScoreKey = -1;
@@ -567,12 +564,70 @@ export class SlidePlaySession {
     this.planeTexBuf.append(this.tapBuf);
     this.planeTexBuf.append(this.wipeBuf);
     this.planeTexBuf.append(this.headBuf);
+    if (this.judgeGrade >= 0 && atlas) {
+      const jFrame = atlas.frames[`score${this.judgeGrade}`];
+      if (jFrame) {
+        const age = Math.max(0, wallSec - this.judgeBorn);
+        const hold = 0.165;
+        const fade = 0.165;
+        const alpha = age < hold ? 1.0 : Math.max(0.0, 1.0 - (age - hold) / fade);
+        if (alpha > 0.001) {
+          const pop = age < hold ? 1.0 + 0.15 * (1.0 - age / hold) : 1.0;
+          const jw = SlideJudgeText.size.w * pop;
+          const jh = SlideJudgeText.size.h * pop;
+          const jx = fw * 0.5;
+          const jy = 1080.0 - SlideJudgeText.centerY;
+          this.planeTexBuf.pushAtlasSprite(
+            jFrame,
+            atlas.width,
+            atlas.height,
+            jx - jw * 0.5,
+            jy - jh * 0.5,
+            jx + jw * 0.5,
+            jy + jh * 0.5,
+            0,
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            alpha
+          );
+        }
+      }
+    }
     this.renderer.drawTextured(this.planeTexBuf, proj3D, false, false);
 
     const allFX = this.allFX;
     allFX.length = 0;
     for (let f = 0; f < this.fxLive.length; f++) allFX.push(this.fxLive[f]);
     for (const hfx of this.holdFX.values()) allFX.push(hfx);
+    if (atlas && allFX.length > 0) {
+      const wLight2 = SlideHitLight.size2.w;
+      const hLight2 = SlideHitLight.size2.h;
+      const lyJudge = SlidePlane.planeHeight;
+      for (let f = 0; f < allFX.length; f++) {
+        const fx = allFX[f];
+        const age = Math.max(0, (wallSec - fx.born) * 1000);
+        let f2 = Math.floor(age / SlideHitLight.frameMs2);
+        if (fx.loop) f2 %= SlideHitLight.count2;
+        if (f2 >= SlideHitLight.count2) continue;
+        const frame = atlas.frames[`light2_${f2}`];
+        if (!frame) continue;
+        const lx = fx.x * toLX;
+        this.light2Buf.pushAtlasSprite(
+          frame,
+          atlas.width,
+          atlas.height,
+          lx - wLight2 * 0.5,
+          lyJudge - hLight2 * 0.5,
+          lx + wLight2 * 0.5,
+          lyJudge + hLight2 * 0.5
+        );
+      }
+      this.renderer.drawTextured(this.light2Buf, proj3D, false, true);
+    }
 
     if (atlas) {
       if (atlas.frames.pause) {
@@ -636,67 +691,6 @@ export class SlidePlaySession {
         pushGlyphIndices(this.hudTexBuf, atlas, this.comboGlyphs, cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
       }
       pushGlyphIndices(this.hudTexBuf, atlas, this.accGlyphs, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
-
-      if (this.judgeGrade >= 0) {
-        const jFrame = atlas.frames[`score${this.judgeGrade}`];
-        if (jFrame) {
-          const age = Math.max(0, wallSec - this.judgeBorn);
-          const hold = 0.16;
-          const fade = 0.18;
-          const baseAlpha = age < hold ? 1.0 : Math.max(0.0, 1.0 - (age - hold) / fade);
-          const alpha = baseAlpha * 0.88;
-          if (alpha > 0.001) {
-            const pop = age < hold ? 1.0 + 0.06 * (1.0 - age / hold) : 1.0;
-            const anchor = plane.screen(fw * 0.5, SlideJudgeText.centerY);
-            const jw = 232 * u * pop;
-            const jh = 74 * u * pop;
-            const jx = anchor.x;
-            const jy = anchor.y;
-            this.hudTexBuf.pushAtlasSprite(
-              jFrame,
-              atlas.width,
-              atlas.height,
-              jx - jw * 0.5,
-              jy - jh * 0.5,
-              jx + jw * 0.5,
-              jy + jh * 0.5,
-              0,
-              0,
-              1,
-              1,
-              1,
-              1,
-              1,
-              alpha
-            );
-            if (this.judgeSubKind) {
-              const subFrame = atlas.frames[this.judgeSubKind];
-              if (subFrame) {
-                const jwSub = 104 * u * pop;
-                const jhSub = 29 * u * pop;
-                const jySub = jy - jh * 0.56;
-                this.hudTexBuf.pushAtlasSprite(
-                  subFrame,
-                  atlas.width,
-                  atlas.height,
-                  jx - jwSub * 0.5,
-                  jySub - jhSub * 0.5,
-                  jx + jwSub * 0.5,
-                  jySub + jhSub * 0.5,
-                  0,
-                  0,
-                  1,
-                  1,
-                  1,
-                  1,
-                  1,
-                  alpha
-                );
-              }
-            }
-          }
-        }
-      }
       this.renderer.drawTextured(this.hudTexBuf, ortho2D, false, false);
     }
 

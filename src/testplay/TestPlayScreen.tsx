@@ -1042,8 +1042,8 @@ const TestPlayScreen: React.FC<{
               ACC {finished.acc.toFixed(2)}% &nbsp; MAX COMBO {finished.maxCombo}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-around', fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
-              <span>PERFECT: {finished.n2}</span>
-              <span>GREAT: {finished.n4}</span>
+              <span>BEST: {finished.n2}</span>
+              <span>COOL: {finished.n4}</span>
               <span>GOOD: {finished.n8}</span>
               <span>MISS: {finished.n1}</span>
             </div>

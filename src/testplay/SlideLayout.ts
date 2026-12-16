@@ -145,7 +145,7 @@ export const SlideJudgeText = {
 export const SlideHitLight = {
   size2: { w: 900.0, h: 600.0 },
   size: { w: 900.0, h: 900.0 },
-  visualScale: 0.52,
+  visualScale: 1.0,
   offsetY2D: 4.0,
   frameMs2: 24.0,
   frameMs: 16.67,

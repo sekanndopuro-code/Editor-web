@@ -582,64 +582,6 @@ export class SlidePlaySession {
     this.planeTexBuf.append(this.tapBuf);
     this.planeTexBuf.append(this.wipeBuf);
     this.planeTexBuf.append(this.headBuf);
-    if (this.judgeGrade >= 0 && atlas) {
-      const jFrame = atlas.frames[`score${this.judgeGrade}`];
-      if (jFrame) {
-        const age = Math.max(0, wallSec - this.judgeBorn);
-        const hold = 0.165;
-        const fade = 0.165;
-        const alpha = age < hold ? 1.0 : Math.max(0.0, 1.0 - (age - hold) / fade);
-        if (alpha > 0.001) {
-          const pop = age < hold ? 1.0 + 0.15 * (1.0 - age / hold) : 1.0;
-          const jw = SlideJudgeText.size.w * pop;
-          const jh = SlideJudgeText.size.h * pop;
-          const jx = fw * 0.5;
-          const jy = 1080.0 - SlideJudgeText.centerY;
-          this.planeTexBuf.pushAtlasSprite(
-            jFrame,
-            atlas.width,
-            atlas.height,
-            jx - jw * 0.5,
-            jy - jh * 0.5,
-            jx + jw * 0.5,
-            jy + jh * 0.5,
-            0,
-            0,
-            1,
-            1,
-            1,
-            1,
-            1,
-            alpha
-          );
-          if (this.judgeSubKind) {
-            const subFrame = atlas.frames[this.judgeSubKind];
-            if (subFrame) {
-              const jwSub = 190 * pop;
-              const jhSub = 52 * pop;
-              const jySub = jy - jh * 0.62;
-              this.planeTexBuf.pushAtlasSprite(
-                subFrame,
-                atlas.width,
-                atlas.height,
-                jx - jwSub * 0.5,
-                jySub - jhSub * 0.5,
-                jx + jwSub * 0.5,
-                jySub + jhSub * 0.5,
-                0,
-                0,
-                1,
-                1,
-                1,
-                1,
-                1,
-                alpha
-              );
-            }
-          }
-        }
-      }
-    }
     this.renderer.drawTextured(this.planeTexBuf, proj3D, false, false);
 
     // 3) Collect active hit FX (rendered purely in 2D ortho space below to avoid perspective squash)
@@ -711,6 +653,67 @@ export class SlidePlaySession {
         pushGlyphIndices(this.hudTexBuf, atlas, this.comboGlyphs, cssW * 0.5, SlideHUD.comboY * u, u, true, 1, 1, 1);
       }
       pushGlyphIndices(this.hudTexBuf, atlas, this.accGlyphs, cssW * 0.5, SlideHUD.accY * u, u, false, 0xc2 / 255, 0x49 / 255, 0x54 / 255);
+      // 2D Judge text (PERFECT / GREAT / GOOD / MISS + FAST / LATE) — flat, centered, understated
+      if (this.judgeGrade >= 0) {
+        const jFrame = atlas.frames[`score${this.judgeGrade}`];
+        if (jFrame) {
+          const age = Math.max(0, wallSec - this.judgeBorn);
+          const hold = 0.16;
+          const fade = 0.18;
+          const baseAlpha = age < hold ? 1.0 : Math.max(0.0, 1.0 - (age - hold) / fade);
+          const alpha = baseAlpha * 0.88;
+          if (alpha > 0.001) {
+            const pop = age < hold ? 1.0 + 0.06 * (1.0 - age / hold) : 1.0;
+            const anchor = plane.screen(fw * 0.5, SlideJudgeText.centerY);
+            const jw = 232 * u * pop;
+            const jh = 74 * u * pop;
+            const jx = anchor.x;
+            const jy = anchor.y;
+            this.hudTexBuf.pushAtlasSprite(
+              jFrame,
+              atlas.width,
+              atlas.height,
+              jx - jw * 0.5,
+              jy - jh * 0.5,
+              jx + jw * 0.5,
+              jy + jh * 0.5,
+              0,
+              0,
+              1,
+              1,
+              1,
+              1,
+              1,
+              alpha
+            );
+            if (this.judgeSubKind) {
+              const subFrame = atlas.frames[this.judgeSubKind];
+              if (subFrame) {
+                const jwSub = 104 * u * pop;
+                const jhSub = 29 * u * pop;
+                const jySub = jy - jh * 0.56;
+                this.hudTexBuf.pushAtlasSprite(
+                  subFrame,
+                  atlas.width,
+                  atlas.height,
+                  jx - jwSub * 0.5,
+                  jySub - jhSub * 0.5,
+                  jx + jwSub * 0.5,
+                  jySub + jhSub * 0.5,
+                  0,
+                  0,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  alpha
+                );
+              }
+            }
+          }
+        }
+      }
       this.renderer.drawTextured(this.hudTexBuf, ortho2D, false, false);
     }
 

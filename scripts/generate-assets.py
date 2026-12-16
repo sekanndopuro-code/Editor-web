@@ -20,7 +20,7 @@ import wave
 from pathlib import Path
 from typing import Callable, Dict, List, Sequence, Tuple
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ---------------------------------------------------------------------------
 # Color & vector helpers
@@ -306,6 +306,53 @@ def draw_word_gradient(
 # ---------------------------------------------------------------------------
 
 
+
+def _load_inter_font(weight: str, px: int) -> ImageFont.FreeTypeFont:
+    candidates = [
+        f"/usr/share/fonts/opentype/inter/InterDisplay-{weight}.otf",
+        f"/usr/share/fonts/opentype/inter/Inter-{weight}.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, px)
+    return ImageFont.load_default()  # type: ignore[return-value]
+
+
+def render_clean_word(
+    size: Tuple[int, int],
+    text: str,
+    color: RGBA,
+    font_px: int,
+    weight: str = "Medium",
+    tracking: float = 0.08,
+) -> Image.Image:
+    w, h = size
+    ss = 4
+    sw, sh = w * ss, h * ss
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    font = _load_inter_font(weight, int(round(font_px * ss)))
+    track_px = font_px * tracking * ss
+
+    advances = [d.textlength(ch, font=font) for ch in text]
+    total_w = sum(advances) + track_px * max(0, len(text) - 1)
+    bbox = d.textbbox((0, 0), text, font=font)
+    text_h = bbox[3] - bbox[1]
+    x = (sw - total_w) * 0.5
+    y = (sh - text_h) * 0.5 - bbox[1]
+
+    # Subtle dark backing for legibility without heavy outline or glow
+    shadow_col = (12, 12, 14, int(round(color[3] * 0.35)))
+    cx = x
+    for ch, adv in zip(text, advances):
+        d.text((cx, y + 1.5 * ss), ch, font=font, fill=shadow_col)
+        d.text((cx, y), ch, font=font, fill=color)
+        cx += adv + track_px
+
+    return img.resize((w, h), Image.Resampling.LANCZOS)
+
+
 def make_bar0() -> Image.Image:
     # Minimal dark lane border with crisp emerald edge (zero blur)
     w, h = 62, 1080
@@ -493,34 +540,25 @@ def make_pause() -> Image.Image:
 
 def make_num(idx: int) -> Image.Image:
     chars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "%", ".", "-"]
-    ch = chars[idx]
-    w, h, ss = 70, 79, 4
-    sw, sh = w * ss, h * ss
-    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    gw = 46 * ss
-    gh = 58 * ss
-    gx = (sw - gw) * 0.5
-    gy = (sh - gh) * 0.5
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=8.0 * ss, color=(255, 255, 255, 255))
-    return img.resize((w, h), Image.Resampling.LANCZOS)
+    return render_clean_word(
+        (70, 79),
+        chars[idx],
+        color=(255, 255, 255, 245),
+        font_px=54,
+        weight="Medium",
+        tracking=0.0,
+    )
 
 
 def make_combo(idx: int) -> Image.Image:
-    # Crisp flat white combo digits (zero blur/glow)
-    ch = str(idx)
-    w, h, ss = 136, 159, 4
-    sw, sh = w * ss, h * ss
-    gw = 90 * ss
-    gh = 118 * ss
-    gx = (sw - gw) * 0.5
-    gy = (sh - gh) * 0.5
-
-    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=21.0 * ss, color=(18, 18, 20, 115))
-    draw_glyph(d, ch, gx, gy, gw, gh, stroke=15.0 * ss, color=(255, 255, 255, 255))
-    return img.resize((w, h), Image.Resampling.LANCZOS)
+    return render_clean_word(
+        (136, 159),
+        str(idx),
+        color=(255, 255, 255, 240),
+        font_px=112,
+        weight="SemiBold",
+        tracking=0.0,
+    )
 
 
 def make_light_pulse(frame_idx: int) -> Image.Image:
@@ -770,82 +808,54 @@ def build_all_skins() -> Dict[str, Image.Image]:
     for i in range(10):
         skins[f"combo{i}"] = make_combo(i)
 
-    skins["score0"] = draw_word_gradient(
+    skins["score0"] = render_clean_word(
         (344, 110),
         "PERFECT",
-        top_col=(255, 255, 255, 255),
-        bot_col=(255, 255, 255, 255),
-        glow_rgb=(255, 255, 255),
-        glow_intensity=0.0,
-        char_w=34,
-        char_h=56,
-        gap=9,
-        stroke=7.5,
+        color=(255, 255, 255, 232),
+        font_px=46,
+        weight="Medium",
+        tracking=0.14,
     )
-    skins["score1"] = draw_word_gradient(
+    skins["score1"] = render_clean_word(
         (344, 110),
         "GREAT",
-        top_col=(52, 211, 153, 255),
-        bot_col=(52, 211, 153, 255),
-        glow_rgb=(52, 211, 153),
-        glow_intensity=0.0,
-        char_w=42,
-        char_h=56,
-        gap=12,
-        stroke=8.0,
+        color=(110, 231, 183, 228),
+        font_px=46,
+        weight="Medium",
+        tracking=0.14,
     )
-    skins["score2"] = draw_word_gradient(
+    skins["score2"] = render_clean_word(
         (344, 110),
         "GOOD",
-        top_col=(161, 161, 170, 245),
-        bot_col=(161, 161, 170, 245),
-        glow_rgb=(161, 161, 170),
-        glow_intensity=0.0,
-        char_w=46,
-        char_h=56,
-        gap=14,
-        stroke=8.0,
+        color=(212, 212, 216, 215),
+        font_px=46,
+        weight="Medium",
+        tracking=0.14,
     )
-    skins["score3"] = draw_word_gradient(
+    skins["score3"] = render_clean_word(
         (344, 110),
         "MISS",
-        top_col=(251, 113, 133, 245),
-        bot_col=(251, 113, 133, 245),
-        glow_rgb=(251, 113, 133),
-        glow_intensity=0.0,
-        char_w=44,
-        char_h=54,
-        gap=13,
-        stroke=7.5,
+        color=(253, 164, 175, 225),
+        font_px=46,
+        weight="Medium",
+        tracking=0.14,
     )
 
-    skins["fast"] = draw_word_gradient(
+    skins["fast"] = render_clean_word(
         (160, 44),
         "FAST",
-        top_col=(147, 197, 253, 255),
-        bot_col=(147, 197, 253, 255),
-        glow_rgb=(147, 197, 253),
-        glow_intensity=0.0,
-        char_w=20,
-        char_h=22,
-        gap=7,
-        stroke=3.6,
-        pill_bg=(18, 18, 20, 210),
-        pill_border=(147, 197, 253, 180),
+        color=(147, 197, 253, 220),
+        font_px=24,
+        weight="SemiBold",
+        tracking=0.16,
     )
-    skins["late"] = draw_word_gradient(
+    skins["late"] = render_clean_word(
         (160, 44),
         "LATE",
-        top_col=(252, 165, 165, 255),
-        bot_col=(252, 165, 165, 255),
-        glow_rgb=(252, 165, 165),
-        glow_intensity=0.0,
-        char_w=20,
-        char_h=22,
-        gap=7,
-        stroke=3.6,
-        pill_bg=(18, 18, 20, 210),
-        pill_border=(252, 165, 165, 180),
+        color=(252, 165, 165, 220),
+        font_px=24,
+        weight="SemiBold",
+        tracking=0.16,
     )
 
     for i in range(16):
